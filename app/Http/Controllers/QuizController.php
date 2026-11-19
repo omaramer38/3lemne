@@ -1,0 +1,748 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Support\Facades\Auth;
+use App\Models\Quiz;
+use App\Models\Subject;
+use App\Models\QuizAttempt;
+use App\Models\QuizResponse;
+use App\Services\QuestionBankService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Carbon\Carbon;
+
+class QuizController extends Controller
+{
+    private function validateConcurrencyLimit(array $validated, Subject $subject, ?Quiz $excludeQuiz = null)
+    {
+        if ($this->shouldBlockQuizSchedulingForSystemLoad()) {
+            throw ValidationException::withMessages([
+                'start_time' => __('System is currently under high load. Please schedule your quiz later to ensure stability.')
+            ]);
+        }
+        // Pre-fetch group and subject student counts in bulk to eliminate N+1 queries
+        $groupStudentCounts = DB::table('student_subjects')
+            ->whereNotNull('group_id')
+            ->selectRaw('group_id, count(*) as total')
+            ->groupBy('group_id')
+            ->pluck('total', 'group_id');
+
+        $subjectStudentCounts = DB::table('student_subjects')
+            ->selectRaw('subject_id, count(*) as total')
+            ->groupBy('subject_id')
+            ->pluck('total', 'subject_id');
+
+        $proposedSlots = [];
+        if (!empty($validated['groups'])) {
+            foreach ($validated['groups'] as $groupData) {
+                $groupId = $groupData['group_id'];
+                $proposedSlots[] = [
+                    'start' => Carbon::parse($groupData['start_time']),
+                    'end'   => Carbon::parse($groupData['end_time']),
+                    'student_count' => (int) ($groupStudentCounts[$groupId] ?? 0),
+                ];
+            }
+        } else {
+            $proposedSlots[] = [
+                'start' => Carbon::parse($validated['start_time']),
+                'end'   => Carbon::parse($validated['end_time']),
+                'student_count' => (int) ($subjectStudentCounts[$subject->id] ?? 0),
+            ];
+        }
+
+        // Scope to this teacher's quizzes once — avoids re-querying inside the slots loop
+        $teacherQuizzesQuery = Quiz::whereHas('subject', fn ($q) => $q->where('user_id', Auth::id()));
+        if ($excludeQuiz) {
+            $teacherQuizzesQuery->where('id', '!=', $excludeQuiz->id);
+        }
+        $existingQuizzes = $teacherQuizzesQuery->with('groups')->get();
+
+        foreach ($proposedSlots as $slot) {
+            $slotStart = $slot['start'];
+            $slotEnd   = $slot['end'];
+
+            $overlappingStudentsCount = 0;
+
+            foreach ($existingQuizzes as $quiz) {
+                if ($quiz->groups->isNotEmpty()) {
+                    foreach ($quiz->groups as $group) {
+                        $gStart = Carbon::parse($group->pivot->start_time);
+                        $gEnd   = Carbon::parse($group->pivot->end_time);
+                        if ($gStart->lt($slotEnd) && $gEnd->gt($slotStart)) {
+                            $overlappingStudentsCount += (int) ($groupStudentCounts[$group->id] ?? 0);
+                        }
+                    }
+                } else {
+                    $qStart = Carbon::parse($quiz->start_time);
+                    $qEnd   = Carbon::parse($quiz->end_time);
+                    if ($qStart->lt($slotEnd) && $qEnd->gt($slotStart)) {
+                        $overlappingStudentsCount += (int) ($subjectStudentCounts[$quiz->subject_id] ?? 0);
+                    }
+                }
+            }
+
+            if (($overlappingStudentsCount + $slot['student_count']) > 800) {
+                throw ValidationException::withMessages([
+                    'start_time' => __('Sorry, the quiz cannot be added at this time because the total number of concurrent students in the system will exceed the allowed limit (800 students). Please choose another time.')
+                ]);
+            }
+
+            // SMART LIMIT: Platform-wide concurrent limit > 500
+            $globalActiveStudents = DB::table('student_subjects')
+                ->whereIn('subject_id', function ($q) use ($slotStart, $slotEnd, $excludeQuiz) {
+                    $q->select('subject_id')
+                      ->from('quizzes')
+                      ->where('start_time', '<', $slotEnd)
+                      ->where('end_time', '>', $slotStart);
+                      
+                    if ($excludeQuiz) {
+                        $q->where('id', '!=', $excludeQuiz->id);
+                    }
+                })->count();
+                
+            if (($globalActiveStudents + $slot['student_count']) > 500) {
+                throw ValidationException::withMessages([
+                    'start_time' => __('Too many active students expected platform-wide at this time (> 500). Please schedule your quiz later.')
+                ]);
+            }
+        }
+    }
+
+    private function shouldBlockQuizSchedulingForSystemLoad(): bool
+    {
+        if (!app()->isProduction()) {
+            return false;
+        }
+
+        $status = app(\App\Services\SystemLoadMonitor::class)->getSystemLoadStatus();
+
+        return $status === \App\Services\SystemLoadMonitor::STATUS_CRITICAL;
+    }
+
+    private function validateQuiz(Request $request, Subject $subject): array
+    {
+        $validator = Validator::make($request->all(), [
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'start_time' => 'required|date_format:Y-m-d\TH:i',
+            'end_time' => 'required|date_format:Y-m-d\TH:i|after:start_time',
+            'duration_minutes' => 'required|integer|min:1|max:480',
+            'questions' => 'required|array|min:1',
+            'questions.*.type' => 'nullable|string|in:multiple_choice,essay',
+            'questions.*.bank_question_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('questions', 'id')->where(fn ($query) => $query->where('subject_id', $subject->id)),
+            ],
+            'questions.*.text' => 'required|string|max:1000',
+            'questions.*.model_answer' => 'nullable|string|max:5000',
+            'questions.*.points' => 'required|numeric|min:0.5',
+            'questions.*.image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'questions.*.existing_image' => 'nullable|string',
+            'questions.*.options' => 'nullable|array',
+            'questions.*.correct_option' => 'nullable|integer|min:0',
+            'questions.*.correct_options' => 'nullable|array',
+            'groups' => 'nullable|array',
+            'groups.*.group_id' => [
+                'required',
+                'distinct',
+                Rule::exists('groups', 'id')->where(fn ($query) => $query->where('subject_id', $subject->id)),
+            ],
+            'groups.*.start_time' => 'required|date_format:Y-m-d\TH:i',
+            'groups.*.end_time' => 'required|date_format:Y-m-d\TH:i|after:groups.*.start_time',
+        ], [
+            'title.required' => __('يرجى إدخال عنوان الكويز.'),
+            'start_time.required' => __('يرجى تحديد وقت بدء الكويز.'),
+            'end_time.required' => __('يرجى تحديد وقت نهاية الكويز.'),
+            'end_time.after' => __('وقت نهاية الكويز يجب أن يكون بعد وقت البدء.'),
+            'duration_minutes.required' => __('يرجى تحديد مدة الكويز بالدقائق.'),
+            'duration_minutes.min' => __('مدة الكويز يجب أن تكون دقيقة واحدة على الأقل.'),
+            'questions.required' => __('يجب إضافة سؤال واحد على الأقل للكويز.'),
+            'questions.min' => __('يجب إضافة سؤال واحد على الأقل للكويز.'),
+            'questions.*.text.required' => __('نص السؤال مطلوب.'),
+            'questions.*.points.required' => __('درجة السؤال مطلوبة.'),
+            'questions.*.points.min' => __('درجة السؤال يجب أن تكون 0.5 على الأقل.'),
+        ]);
+
+        $validator->after(function ($validator) use ($request) {
+            $questions = $request->input('questions', []);
+            foreach ($questions as $idx => $q) {
+                $qNumber = $idx + 1;
+                $type = $q['type'] ?? 'multiple_choice';
+
+                if ($type === 'multiple_choice') {
+                    $options = $q['options'] ?? [];
+                    if (!is_array($options) || count($options) < 2 || count($options) > 6) {
+                        $validator->errors()->add("questions.{$idx}.options", __("السؤال رقم {$qNumber}: يجب أن يحتوي على خيارين إلى 6 خيارات."));
+                    } else {
+                        foreach ($options as $optIdx => $opt) {
+                            if (empty(trim($opt['text'] ?? ''))) {
+                                $validator->errors()->add("questions.{$idx}.options.{$optIdx}.text", __("السؤال رقم {$qNumber}: نص الخيار رقم " . ($optIdx + 1) . " مطلوب."));
+                            }
+                        }
+                    }
+
+                    $hasSingle = isset($q['correct_option']) && is_numeric($q['correct_option']);
+                    $hasMultiple = isset($q['correct_options']) && is_array($q['correct_options']) && count($q['correct_options']) > 0;
+                    if (!$hasSingle && !$hasMultiple) {
+                        $validator->errors()->add("questions.{$idx}.correct_option", __("السؤال رقم {$qNumber}: يرجى تحديد الإجابة الصحيحة بالنقر على الدائرة أو المربع بجانب الخيار."));
+                    }
+                } elseif ($type === 'essay') {
+                    if (empty(trim($q['model_answer'] ?? ''))) {
+                        $validator->errors()->add("questions.{$idx}.model_answer", __("السؤال رقم {$qNumber}: الإجابة النموذجية مطلوبة ليتمكن الذكاء الاصطناعي من تصحيح إجابات الطلاب."));
+                    }
+                }
+            }
+        });
+
+        $validated = $validator->validate();
+
+        // Strip options for essay questions to ensure clean data
+        foreach ($validated['questions'] as $idx => $qData) {
+            if (($qData['type'] ?? 'multiple_choice') === 'essay') {
+                $validated['questions'][$idx]['options'] = [];
+            }
+        }
+
+        $validated['start_time'] = str_replace('T', ' ', $validated['start_time']);
+        $validated['end_time'] = str_replace('T', ' ', $validated['end_time']);
+
+        return $validated;
+    }
+
+    public function __construct(
+        private readonly QuestionBankService $questionBankService
+    ) {
+        $this->middleware('auth');
+        $this->middleware('role:teacher');
+    }
+
+    public function index(Subject $subject)
+    {
+        $this->authorize('view', $subject);
+        $quizzes = $subject->quizzes()->with('attempts.student')->paginate(10);
+        return view('quizzes.index', compact('subject', 'quizzes'));
+    }
+
+    public function create(Subject $subject)
+    {
+        $this->authorize('view', $subject);
+        $subject->loadMissing('units:id,subject_id,name');
+        return view('quizzes.create', compact('subject'));
+    }
+
+    public function store(Request $request, Subject $subject)
+    {
+        $this->authorize('view', $subject);
+
+        $validated = $this->validateQuiz($request, $subject);
+        $this->validateConcurrencyLimit($validated, $subject);
+
+        $quiz = $subject->quizzes()->create([
+            'user_id'          => Auth::id(),
+            'title'            => $validated['title'],
+            'description'      => $validated['description'] ?? null,
+            'start_time'       => $validated['start_time'],
+            'end_time'         => $validated['end_time'],
+            'duration_minutes' => $validated['duration_minutes'],
+            'total_score'      => 0, // will be updated after questions are saved
+        ]);
+
+        foreach ($validated['questions'] as $order => $questionData) {
+            $this->storeQuizQuestion($request, $subject, $quiz, $questionData, $order, false);
+        }
+
+        // Auto-calculate total_score as sum of all question points
+        $quiz->update(['total_score' => collect($validated['questions'])->sum('points')]);
+
+        $groupSyncData = [];
+        if (!empty($validated['groups'])) {
+            foreach ($validated['groups'] as $groupSetting) {
+                $groupSyncData[$groupSetting['group_id']] = [
+                    'start_time' => str_replace('T', ' ', $groupSetting['start_time']),
+                    'end_time' => str_replace('T', ' ', $groupSetting['end_time']),
+                ];
+            }
+        }
+        $quiz->groups()->sync($groupSyncData);
+
+        return redirect()->route('quizzes.show', [$subject, $quiz])
+            ->with('success', __('Quiz created successfully!'));
+    }
+
+    public function show(Subject $subject, Quiz $quiz)
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('view', $quiz);
+
+        $quiz->load(['questions.options', 'attempts.student.user', 'groups']);
+        return view('quizzes.show', compact('subject', 'quiz'));
+    }
+
+    public function edit(Subject $subject, Quiz $quiz)
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('update', $quiz);
+
+        $quiz->load(['questions.options', 'groups']);
+        return view('quizzes.edit', compact('subject', 'quiz'));
+    }
+
+    public function update(Request $request, Subject $subject, Quiz $quiz)
+    {
+        $this->authorize('update', $quiz);
+
+        $validated = $this->validateQuiz($request, $subject);
+        $this->validateConcurrencyLimit($validated, $subject, $quiz);
+        $oldImagePaths = $quiz->questions()
+            ->whereNotNull('image_path')
+            ->pluck('image_path')
+            ->all();
+        $retainedImagePaths = [];
+
+        $quiz->update([
+            'title'            => $validated['title'],
+            'description'      => $validated['description'] ?? null,
+            'start_time'       => $validated['start_time'],
+            'end_time'         => $validated['end_time'],
+            'duration_minutes' => $validated['duration_minutes'],
+            'total_score'      => 0, // will be updated after questions are saved
+        ]);
+
+        $quiz->bankQuestions()->detach();
+        $quiz->questions()->delete();
+
+        foreach ($validated['questions'] as $order => $questionData) {
+            $imagePath = $this->storeQuizQuestion($request, $subject, $quiz, $questionData, $order, true);
+
+            if ($imagePath) {
+                $retainedImagePaths[] = $imagePath;
+            }
+        }
+
+        // Auto-calculate total_score as sum of all question points
+        $quiz->update(['total_score' => collect($validated['questions'])->sum('points')]);
+
+        foreach (array_diff($oldImagePaths, $retainedImagePaths) as $obsoleteImage) {
+            Storage::disk('public')->delete($obsoleteImage);
+        }
+
+        $groupSyncData = [];
+        if (!empty($validated['groups'])) {
+            foreach ($validated['groups'] as $groupSetting) {
+                $groupSyncData[$groupSetting['group_id']] = [
+                    'start_time' => str_replace('T', ' ', $groupSetting['start_time']),
+                    'end_time' => str_replace('T', ' ', $groupSetting['end_time']),
+                ];
+            }
+        }
+        $quiz->groups()->sync($groupSyncData);
+
+        return redirect()->route('quizzes.show', [$subject, $quiz])
+            ->with('success', __('Quiz updated successfully!'));
+    }
+
+    public function destroy(Subject $subject, Quiz $quiz)
+    {
+        $this->authorize('delete', $quiz);
+
+        $quiz->delete();
+        return redirect()->route('quizzes.index', $subject)
+            ->with('success', __('Quiz deleted successfully!'));
+    }
+
+    public function results(Subject $subject, Quiz $quiz)
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('view', $quiz);
+
+        $quiz->loadMissing('groups');
+        $attemptsQuery = $quiz->attempts()
+            ->with(['student.user', 'student.subjects', 'responses.option.question'])
+            ->where('is_completed', true);
+
+        $search = trim((string) request('search'));
+        $status = request('status', 'all');
+        $groupId = request('group_id');
+        $scoreBelow = request('score_below');
+        $scoreAbove = request('score_above');
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $attemptsQuery->whereHas('student', function ($query) use ($safe) {
+                $query->where('full_name', 'like', "%{$safe}%")
+                    ->orWhere('phone', 'like', "%{$safe}%")
+                    ->orWhere('parents_phone', 'like', "%{$safe}%");
+            });
+        }
+
+        if ($status === 'entered') {
+            $attemptsQuery->where('status', '!=', 'absent');
+        } elseif ($status === 'missed') {
+            $attemptsQuery->where('status', 'absent');
+        } elseif ($status === 'submitted') {
+            $attemptsQuery->where('status', 'submitted');
+        } elseif ($status === 'timed_out') {
+            $attemptsQuery->where('status', 'timed_out');
+        }
+
+        if ($groupId !== null && $groupId !== '') {
+            $attemptsQuery->whereHas('student.subjects', function ($query) use ($subject, $groupId) {
+                $query->whereKey($subject->id)
+                    ->where('student_subjects.group_id', $groupId);
+            });
+        }
+
+        if ($scoreBelow !== null && $scoreBelow !== '') {
+            $attemptsQuery->where('score', '<=', (float) $scoreBelow);
+        }
+
+        if ($scoreAbove !== null && $scoreAbove !== '') {
+            $attemptsQuery->where('score', '>=', (float) $scoreAbove);
+        }
+
+        $attempts = $attemptsQuery
+            ->orderBy('score', 'desc')
+            ->paginate(20)
+            ->withQueryString();
+
+        $availableGroups = $quiz->groups->isNotEmpty()
+            ? $quiz->groups->sortBy('name')->values()
+            : $subject->groups()->orderBy('name')->get();
+
+        return view('quizzes.results', compact('subject', 'quiz', 'attempts', 'availableGroups'));
+    }
+
+    public function analysis(Subject $subject, Quiz $quiz)
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('view', $quiz);
+
+        $groupId = request('group_id');
+        $quiz->loadMissing('groups');
+
+        $attemptsQuery = $quiz->attempts()->where('status', '!=', 'absent');
+        if ($groupId !== null && $groupId !== '') {
+            $attemptsQuery->whereHas('student.subjects', function ($query) use ($subject, $groupId) {
+                $query->whereKey($subject->id)
+                    ->where('student_subjects.group_id', $groupId);
+            });
+        }
+        $attemptIds = $attemptsQuery->pluck('id');
+
+        $quiz->load(['questions.options', 'questions.responses' => function ($query) use ($attemptIds) {
+            $query->whereIn('quiz_attempt_id', $attemptIds);
+        }]);
+
+        $totalParticipants = $attemptIds->count();
+
+        $questionsData = $quiz->questions->map(function ($question) {
+            $responses = $question->responses;
+            $correctOptionIds = $question->options->where('is_correct', true)->pluck('id')->sort()->values()->all();
+
+            // Group responses by attempt to see how each student did on this question
+            $responsesByAttempt = $responses->groupBy('quiz_attempt_id');
+            
+            $correctAttemptsCount = 0;
+            $incorrectAttemptsCount = 0;
+
+            foreach ($responsesByAttempt as $attemptId => $attemptResponses) {
+                $selectedOptionIds = $attemptResponses->pluck('quiz_option_id')->sort()->values()->all();
+                
+                // A student is correct only if their selection exactly matches the set of correct options
+                if (!empty($correctOptionIds) && $selectedOptionIds === $correctOptionIds) {
+                    $correctAttemptsCount++;
+                } else {
+                    $incorrectAttemptsCount++;
+                }
+            }
+
+            $optionsStats = $question->options->map(function ($option) use ($responses) {
+                return (object) [
+                    'text' => $option->option_text,
+                    'is_correct' => $option->is_correct,
+                    // Count how many unique students (attempts) picked this specific option
+                    'count' => $responses->where('quiz_option_id', $option->id)->unique('quiz_attempt_id')->count(),
+                ];
+            });
+
+            return (object) [
+                'id' => $question->id,
+                'text' => $question->question_text,
+                'image_path' => $question->image_path,
+                'correct_count' => $correctAttemptsCount,
+                'incorrect_count' => $incorrectAttemptsCount,
+                'options_stats' => $optionsStats,
+                'total_responses' => $responsesByAttempt->count(), // Total students who answered
+            ];
+        });
+
+        $availableGroups = $quiz->groups->isNotEmpty()
+            ? $quiz->groups->sortBy('name')->values()
+            : $subject->groups()->orderBy('name')->get();
+
+        return view('quizzes.analysis', compact('subject', 'quiz', 'questionsData', 'totalParticipants', 'availableGroups'));
+    }
+
+    public function showAttempt(Subject $subject, Quiz $quiz, QuizAttempt $attempt)
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('view', $quiz);
+
+        $attempt->load(['student.user', 'responses']);
+        $questions = $attempt->randomizedQuestions();
+        $responses = $attempt->responses->groupBy('quiz_question_id');
+
+        return view('quizzes.attempt_details', compact('subject', 'quiz', 'attempt', 'questions', 'responses'));
+    }
+
+    private function processImage(UploadedFile $file, string $path): string
+    {
+        // Security: detect MIME type from actual file bytes, not the user-supplied extension.
+        // Laravel's 'image|mimes:...' rule already validated this, but we re-verify defensively.
+        $mimeType = $file->getMimeType();
+        $tempPath = $file->getRealPath();
+
+        // Build a GD resource using the function that matches the real MIME type.
+        // We guard every call with function_exists() so the code works even when GD
+        // is compiled without WebP support or is absent altogether.
+        $image = false;
+        if ($mimeType === 'image/jpeg' && function_exists('imagecreatefromjpeg')) {
+            $image = @imagecreatefromjpeg($tempPath);
+        } elseif ($mimeType === 'image/png' && function_exists('imagecreatefrompng')) {
+            $image = @imagecreatefrompng($tempPath);
+        } elseif ($mimeType === 'image/webp' && function_exists('imagecreatefromwebp')) {
+            $image = @imagecreatefromwebp($tempPath);
+        }
+
+        // GD could not load the image (extension missing or corrupt file).
+        // Store the original as-is; Laravel's validation already confirmed it is a safe image.
+        if (!$image) {
+            $ext = match ($mimeType) {
+                'image/jpeg' => 'jpg',
+                'image/png'  => 'png',
+                'image/webp' => 'webp',
+                default      => 'jpg',
+            };
+            return Storage::disk('public')->putFileAs($path, $file, uniqid() . '.' . $ext);
+        }
+
+        // Resize proportionally if wider than 1200 px.
+        $origWidth  = imagesx($image);
+        $origHeight = imagesy($image);
+        $maxWidth   = 1200;
+
+        if ($origWidth > $maxWidth) {
+            $newWidth  = $maxWidth;
+            $newHeight = (int) round($origHeight * ($maxWidth / $origWidth));
+            $canvas    = imagecreatetruecolor($newWidth, $newHeight);
+
+            // Preserve alpha transparency (required for PNG and WebP).
+            imagealphablending($canvas, false);
+            imagesavealpha($canvas, true);
+            $transparent = imagecolorallocatealpha($canvas, 255, 255, 255, 127);
+            imagefill($canvas, 0, 0, $transparent);
+
+            imagecopyresampled($canvas, $image, 0, 0, 0, 0, $newWidth, $newHeight, $origWidth, $origHeight);
+            imagedestroy($image);
+            $image = $canvas;
+        }
+
+        // Attempt WebP encoding first (best size/quality ratio).
+        if (function_exists('imagewebp')) {
+            $filename = uniqid() . '.webp';
+            $fullPath = "{$path}/{$filename}";
+
+            ob_start();
+            $ok      = imagewebp($image, null, 80);
+            $content = ob_get_clean();
+
+            if ($ok && $content !== '' && $content !== false) {
+                imagedestroy($image);
+                Storage::disk('public')->put($fullPath, $content);
+                return $fullPath;
+            }
+        }
+
+        // Fall back to JPEG at 85% quality (works on all GD builds).
+        $filename = uniqid() . '.jpg';
+        $fullPath = "{$path}/{$filename}";
+
+        ob_start();
+        $ok      = imagejpeg($image, null, 85);
+        $content = ob_get_clean();
+        imagedestroy($image);
+
+        if ($ok && $content !== '' && $content !== false) {
+            Storage::disk('public')->put($fullPath, $content);
+            return $fullPath;
+        }
+
+        // Final safety net: store the original file untouched.
+        $ext = match ($mimeType) {
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+            default      => 'jpg',
+        };
+        return Storage::disk('public')->putFileAs($path, $file, uniqid() . '.' . $ext);
+    }
+
+    private function storeQuizQuestion(
+        Request $request,
+        Subject $subject,
+        Quiz $quiz,
+        array $questionData,
+        int $order,
+        bool $allowExistingImage
+    ): ?string {
+        $file = $request->file("questions.{$order}.image");
+        $imagePath = null;
+
+        if ($file) {
+            $imagePath = $this->processImage($file, "quizzes/{$quiz->id}/questions");
+        } elseif ($allowExistingImage && !empty($questionData['existing_image'])) {
+            $safePathPrefix = "quizzes/{$quiz->id}/questions/";
+            if (str_starts_with($questionData['existing_image'], $safePathPrefix)) {
+                $imagePath = $questionData['existing_image'];
+            }
+        }
+
+        $type = $questionData['type'] ?? 'multiple_choice';
+        $modelAnswer = $questionData['model_answer'] ?? null;
+        $bankQuestion = null;
+
+        if ($type === 'essay') {
+            if (!empty($questionData['bank_question_id'])) {
+                $bankQuestion = \App\Models\Question::where('subject_id', $subject->id)
+                    ->findOrFail($questionData['bank_question_id']);
+            } else {
+                $bankQuestion = $this->questionBankService->createQuestionIfNotExists(
+                    $subject->id,
+                    $questionData['text'],
+                    [],
+                    Auth::id(),
+                    null,
+                    $questionData['points'],
+                    $imagePath,
+                    'essay',
+                    $modelAnswer
+                );
+            }
+
+            $question = $quiz->questions()->create([
+                'question_id'    => $bankQuestion->id,
+                'question_text'  => $bankQuestion->question_text,
+                'type'           => 'essay',
+                'model_answer'   => $modelAnswer,
+                'points'         => $questionData['points'],
+                'image_path'     => $imagePath,
+                'question_order' => $order,
+            ]);
+
+            $quiz->bankQuestions()->syncWithoutDetaching([$bankQuestion->id]);
+
+            return $imagePath;
+        }
+
+        if (!empty($questionData['bank_question_id'])) {
+            $bankQuestion = \App\Models\Question::with('answers')
+                ->where('subject_id', $subject->id)
+                ->findOrFail($questionData['bank_question_id']);
+        } else {
+            $bankAnswers = collect($questionData['options'] ?? [])
+                ->map(function ($optionText, $optionOrder) use ($questionData) {
+                    $isCorrect = false;
+                    if (isset($questionData['correct_options'])) {
+                        $isCorrect = in_array((string)$optionOrder, $questionData['correct_options']);
+                    } else {
+                        $isCorrect = (int) $optionOrder === (int) ($questionData['correct_option'] ?? -1);
+                    }
+
+                    return [
+                        'text'       => $optionText['text'],
+                        'is_correct' => $isCorrect,
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $bankQuestion = $this->questionBankService->createQuestionIfNotExists(
+                $subject->id,
+                $questionData['text'],
+                $bankAnswers,
+                Auth::id(),
+                null,
+                $questionData['points'],
+                $imagePath,
+                'multiple_choice'
+            );
+        }
+
+        $question = $quiz->questions()->create([
+            'question_id'    => $bankQuestion->id,
+            'question_text'  => $bankQuestion->question_text,
+            'type'           => 'multiple_choice',
+            'model_answer'   => null,
+            'points'         => $questionData['points'],
+            'image_path'     => $imagePath,
+            'question_order' => $order,
+        ]);
+
+        foreach ($bankQuestion->answers as $optionOrder => $answer) {
+            $question->options()->create([
+                'option_text'   => $answer->answer_text,
+                'is_correct'    => $answer->is_correct,
+                'option_order'  => $optionOrder,
+            ]);
+        }
+
+        $quiz->bankQuestions()->syncWithoutDetaching([$bankQuestion->id]);
+
+        return $imagePath;
+    }
+
+    public function overrideEssayGrade(Request $request, Subject $subject, Quiz $quiz, QuizAttempt $attempt, QuizResponse $response)
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('view', $quiz);
+
+        if ($attempt->quiz_id !== $quiz->id || $response->quiz_attempt_id !== $attempt->id) {
+            abort(404);
+        }
+
+        $question = $response->question;
+        $maxPoints = $question ? (float) $question->points : 100;
+
+        $validated = $request->validate([
+            'score' => "required|numeric|min:0|max:{$maxPoints}",
+            'ai_feedback' => 'nullable|string|max:1000',
+        ]);
+
+        $response->update([
+            'score' => $validated['score'],
+            'ai_feedback' => $validated['ai_feedback'] ?? $response->ai_feedback,
+            'is_manually_graded' => true,
+            'graded_at' => now(),
+        ]);
+
+        $attempt->recalculateAndSave();
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => __('Essay grade updated successfully.'),
+                'score' => $response->score,
+                'total_score' => $attempt->score,
+            ]);
+        }
+
+        return back()->with('success', __('Essay grade updated successfully.'));
+    }
+}

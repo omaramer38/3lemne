@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /profile/
+Disallow: /dashboard/
+Disallow: /student/
+Disallow: /my-subjects/
+Disallow: /subjects/
+
+Sitemap: https://3lemne.com/sitemap.xml

@@ -1,0 +1,228 @@
+<?php
+
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\CouponController;
+use App\Http\Controllers\Admin\PlanController;
+use App\Http\Controllers\Admin\TeacherController;
+use App\Http\Controllers\LandingPageController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SubjectController;
+use App\Http\Controllers\SubscriptionCheckoutController;
+use App\Http\Controllers\SessionController;
+use App\Http\Controllers\TeacherScheduleController;
+use App\Http\Controllers\StudentController;
+use App\Http\Controllers\MaterialController;
+use App\Http\Controllers\PlaylistController;
+use App\Http\Controllers\QuestionBankController;
+use App\Http\Controllers\QuizController;
+use App\Http\Controllers\AssignmentController;
+use App\Http\Controllers\StudentPlaylistController;
+use App\Http\Controllers\StudentQuizController;
+use App\Http\Controllers\StudentAssignmentController;
+use App\Http\Controllers\StudentProfileController;
+use App\Http\Controllers\Auth\StudentAuthController;
+use App\Http\Controllers\PublicQuizController;
+use App\Http\Controllers\PublicVideoController;
+use App\Http\Controllers\ImageProxyController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', LandingPageController::class)->name('landing');
+
+// ─── Student Auth (phone + password login) ────────────────────────────────────
+Route::middleware('guest')->group(function () {
+    Route::get('/student/login', [StudentAuthController::class, 'showLogin'])->name('student.login');
+    Route::post('/student/login', [StudentAuthController::class, 'login'])->middleware('throttle:5,1');
+});
+Route::post('/student/logout', [StudentAuthController::class, 'logout'])->name('student.logout')->middleware('auth');
+
+Route::middleware('auth')->get('/dashboard', function () {
+    $user = auth()->user();
+
+    return match ($user->role) {
+        'admin' => redirect()->route('admin.dashboard'),
+        'student' => redirect()->route('student.dashboard'),
+        default => redirect()->route('subjects.index'),
+    };
+})->name('dashboard');
+
+Route::get('/plans/{plan}/subscribe', [SubscriptionCheckoutController::class, 'show'])->name('checkout.show');
+Route::post('/plans/{plan}/subscribe', [SubscriptionCheckoutController::class, 'checkout'])->name('checkout.store')->middleware('throttle:5,1');
+Route::get('/subscriptions/{subscription}/result', [SubscriptionCheckoutController::class, 'result'])->name('checkout.result')->middleware('auth');
+Route::match(['post', 'get'], '/payments/paymob/webhook', [SubscriptionCheckoutController::class, 'webhook'])->name('checkout.webhook');
+
+Route::get('/q/{token}', [PublicQuizController::class, 'entry'])->name('public.quizzes.entry');
+Route::post('/q/{token}/verify', [PublicQuizController::class, 'verify'])->name('public.quizzes.verify')->middleware('throttle:10,1');
+Route::get('/q/{token}/attempt/{attemptToken}', [PublicQuizController::class, 'take'])->name('public.quizzes.take');
+Route::post('/q/{token}/attempt/{attemptToken}/submit', [PublicQuizController::class, 'submit'])->name('public.quizzes.submit');
+Route::get('/q/{token}/attempt/{attemptToken}/result', [PublicQuizController::class, 'result'])->name('public.quizzes.result');
+
+Route::get('/v/{token}', [PublicVideoController::class, 'entry'])->name('public.videos.entry');
+Route::post('/v/{token}/verify', [PublicVideoController::class, 'verify'])->name('public.videos.verify')->middleware('throttle:10,1');
+Route::get('/v/{token}/watch', [PublicVideoController::class, 'watch'])->name('public.videos.watch');
+Route::get('/student/playlists/{playlist}', [StudentPlaylistController::class, 'show'])->name('student.playlists.show');
+Route::post('/student/playlists/{playlist}/verify', [StudentPlaylistController::class, 'verify'])->name('student.playlists.verify');
+Route::get('/student/materials/{material}/watch', [StudentPlaylistController::class, 'watch'])->name('student.materials.watch');
+
+Route::get('/set-locale/{locale}', [\App\Http\Controllers\PreferenceController::class, 'setLocale'])->name('set-locale');
+Route::get('/set-theme/{theme}', [\App\Http\Controllers\PreferenceController::class, 'setTheme'])->name('set-theme');
+
+// Public image proxy — serves files from storage/app/public without needing a symlink.
+// Security is enforced inside ImageProxyController (directory whitelist + MIME check).
+Route::get('/img/{path}', [ImageProxyController::class, 'serve'])
+    ->where('path', '.*')
+    ->name('img.serve');
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    // Admin routes
+    Route::middleware('role:admin')
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function () {
+            Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+            Route::get('/system-health', [\App\Http\Controllers\Admin\SystemHealthController::class, 'index'])->name('system-health');
+            Route::post('/system-health/pause-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'pauseQuizzes'])->name('system-health.pause');
+            Route::post('/system-health/resume-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'resumeQuizzes'])->name('system-health.resume');
+            
+            Route::get('/system-incidents', [\App\Http\Controllers\Admin\IncidentController::class, 'index'])->name('system-incidents.index');
+            Route::get('/analytics/teachers', [\App\Http\Controllers\Admin\AnalyticsController::class, 'teachers'])->name('analytics.teachers');
+            Route::resource('teachers', TeacherController::class)->except(['show']);
+            Route::resource('plans', PlanController::class)->except(['show']);
+            Route::resource('coupons', CouponController::class)->except(['show']);
+            Route::resource('announcements', \App\Http\Controllers\Admin\AnnouncementController::class)->except(['show']);
+            Route::resource('tutorials', \App\Http\Controllers\Admin\SystemTutorialController::class)->except(['show']);
+            
+            // Platform management
+            Route::get('/quizzes', [\App\Http\Controllers\Admin\PlatformController::class, 'quizzes'])->name('platform.quizzes');
+            Route::get('/assignments', [\App\Http\Controllers\Admin\PlatformController::class, 'assignments'])->name('platform.assignments');
+            Route::get('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizDetails'])->name('platform.quizzes.show');
+            Route::get('/quizzes/{quiz}/analysis', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAnalysis'])->name('platform.quizzes.analysis');
+            Route::get('/quizzes/{quiz}/attempts/{attempt}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAttemptDetails'])->name('platform.quizzes.attempts.show');
+            Route::patch('/quizzes/{quiz}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleQuizStatus'])->name('platform.quizzes.toggle');
+            Route::post('/quizzes/{quiz}/reset', [\App\Http\Controllers\Admin\PlatformController::class, 'resetQuizAttempts'])->name('platform.quizzes.reset');
+            Route::delete('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyQuiz'])->name('platform.quizzes.destroy');
+            Route::get('/materials', [\App\Http\Controllers\Admin\PlatformController::class, 'materials'])->name('platform.materials');
+            Route::patch('/materials/{material}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleMaterialStatus'])->name('platform.materials.toggle');
+            Route::post('/settings/toggle-video-system', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleGlobalVideoSystem'])->name('platform.settings.toggleVideo');
+            Route::delete('/materials/{material}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyMaterial'])->name('platform.materials.destroy');
+            Route::get('/students', [\App\Http\Controllers\Admin\PlatformController::class, 'students'])->name('platform.students');
+            Route::get('/students/{student}', [\App\Http\Controllers\Admin\PlatformController::class, 'studentDetails'])->name('platform.students.show');
+            Route::get('/subjects', [\App\Http\Controllers\Admin\PlatformController::class, 'subjects'])->name('platform.subjects');
+            
+            Route::prefix('playlists')->name('platform.playlists.')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'index'])->name('index');
+                Route::get('/{playlist}', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'show'])->name('show');
+                Route::patch('/{playlist}/toggle', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'toggle'])->name('toggle');
+            });
+
+            Route::get('/subscriptions', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptions'])->name('platform.subscriptions');
+            Route::patch('/teachers/{user}/locale', [TeacherController::class, 'updateLocale'])->name('teachers.updateLocale');
+
+            Route::prefix('settings')->name('settings.')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Admin\SettingsController::class, 'index'])->name('index');
+                Route::patch('/update', [\App\Http\Controllers\Admin\SettingsController::class, 'update'])->name('update');
+            });
+        });
+
+    Route::post('/announcements/dismiss', [ProfileController::class, 'dismissAnnouncement'])->name('announcements.dismiss');
+
+    // Profile routes
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    // Teacher routes
+    Route::middleware(['role:teacher', 'subscribed'])->group(function () {
+        Route::get('/how-to-use', [\App\Http\Controllers\TutorialController::class, 'index'])->name('tutorials.index');
+        Route::post('/tutorials/dismiss', [\App\Http\Controllers\TutorialController::class, 'dismiss'])->name('tutorials.dismiss');
+        
+        Route::get('/weekly-schedule', [TeacherScheduleController::class, 'index'])->name('schedule.weekly');
+        Route::resource('subjects', SubjectController::class);
+            Route::post('/subjects/{subject}/students', [SubjectController::class, 'addStudent'])->name('subjects.addStudent');
+            Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel');
+            Route::resource('sessions', SessionController::class);
+            Route::resource('students', StudentController::class);
+            Route::get('/subjects/{subject}/students/{student}', [StudentController::class, 'showForSubject'])->name('subject.students.show');
+            Route::patch('/subjects/{subject}/students/{student}', [StudentController::class, 'updateForSubject'])->name('subject.students.update');
+            Route::post('/subjects/{subject}/students/{student}/payments', [StudentController::class, 'storePayment'])->name('subject.students.payments.store');
+            Route::post('/subjects/{subject}/students/{student}/playlist-payments', [StudentController::class, 'storePlaylistPayment'])->name('subject.students.playlist-payments.store');
+            Route::patch('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'updatePlaylistPayment'])->name('subject.students.playlist-payments.update');
+            Route::delete('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'destroyPlaylistPayment'])->name('subject.students.playlist-payments.destroy');
+            Route::post('/subjects/{subject}/materials', [MaterialController::class, 'store'])->name('materials.store');
+            Route::delete('/materials/{material}', [MaterialController::class, 'destroy'])->name('materials.destroy');
+            Route::get('/materials/{material}/serve', [MaterialController::class, 'serve'])->name('materials.serve');
+            Route::delete('/subjects/{subject}/students/{student}', [SubjectController::class, 'removeStudent'])->name('subjects.removeStudent');
+
+            // Groups
+            Route::post('/subjects/{subject}/groups', [\App\Http\Controllers\GroupController::class, 'store'])->name('groups.store');
+            Route::delete('/groups/{group}', [\App\Http\Controllers\GroupController::class, 'destroy'])->name('groups.destroy');
+
+            // Playlists
+            Route::post('/subjects/{subject}/playlists', [\App\Http\Controllers\PlaylistController::class, 'store'])->name('playlists.store');
+            Route::delete('/playlists/{playlist}', [\App\Http\Controllers\PlaylistController::class, 'destroy'])->name('playlists.destroy');
+            Route::patch('/playlists/{playlist}/access', [\App\Http\Controllers\PlaylistController::class, 'manageAccess'])->name('playlists.manageAccess');
+            Route::get('/playlists/{playlist}/edit-data', [PlaylistController::class, 'editData'])->name('playlists.editData');
+            Route::patch('/playlists/{playlist}', [PlaylistController::class, 'update'])->name('playlists.update');
+
+            // Question Bank routes
+            Route::get('/subjects/{subject}/question-bank', [QuestionBankController::class, 'index'])->name('question-bank.index');
+            Route::post('/subjects/{subject}/question-bank', [QuestionBankController::class, 'store'])->name('question-bank.store');
+            Route::patch('/subjects/{subject}/question-bank/{question}', [QuestionBankController::class, 'update'])->name('question-bank.update');
+            Route::delete('/subjects/{subject}/question-bank/{question}', [QuestionBankController::class, 'destroy'])->name('question-bank.destroy');
+            Route::post('/subjects/{subject}/question-bank/units', [QuestionBankController::class, 'storeUnit'])->name('question-bank.units.store');
+            Route::get('/subjects/{subject}/question-bank-search', [QuestionBankController::class, 'apiSearch'])->name('question-bank.api-search');
+            Route::get('/subjects/{subject}/question-bank/export-pdf', [QuestionBankController::class, 'exportPdf'])->name('question-bank.export-pdf');
+            Route::post('/subjects/{subject}/question-bank/import-word', [QuestionBankController::class, 'importWord'])->name('question-bank.import-word');
+
+            // Quiz routes for teachers
+            Route::get('/subjects/{subject}/quizzes', [QuizController::class, 'index'])->name('quizzes.index');
+            Route::get('/subjects/{subject}/quizzes/create', [QuizController::class, 'create'])->name('quizzes.create');
+            Route::post('/subjects/{subject}/quizzes', [QuizController::class, 'store'])->name('quizzes.store');
+            Route::get('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'show'])->name('quizzes.show');
+            Route::get('/subjects/{subject}/quizzes/{quiz}/edit', [QuizController::class, 'edit'])->name('quizzes.edit');
+            Route::patch('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'update'])->name('quizzes.update');
+            Route::delete('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'destroy'])->name('quizzes.destroy');
+            Route::get('/subjects/{subject}/quizzes/{quiz}/results', [QuizController::class, 'results'])->name('quizzes.results');
+            Route::get('/subjects/{subject}/quizzes/{quiz}/analysis', [QuizController::class, 'analysis'])->name('quizzes.analysis');
+            Route::get('/subjects/{subject}/quizzes/{quiz}/attempts/{attempt}', [QuizController::class, 'showAttempt'])->name('quizzes.attempts.show');
+            Route::post('/subjects/{subject}/quizzes/{quiz}/attempts/{attempt}/responses/{response}/override', [QuizController::class, 'overrideEssayGrade'])->name('quizzes.attempts.responses.override');
+
+            // Assignment routes for teachers
+            Route::get('/subjects/{subject}/assignments', [AssignmentController::class, 'index'])->name('assignments.index');
+            Route::get('/subjects/{subject}/assignments/create', [AssignmentController::class, 'create'])->name('assignments.create');
+            Route::post('/subjects/{subject}/assignments', [AssignmentController::class, 'store'])->name('assignments.store');
+            Route::get('/subjects/{subject}/assignments/{assignment}', [AssignmentController::class, 'show'])->name('assignments.show');
+            Route::get('/subjects/{subject}/assignments/{assignment}/edit', [AssignmentController::class, 'edit'])->name('assignments.edit');
+            Route::patch('/subjects/{subject}/assignments/{assignment}', [AssignmentController::class, 'update'])->name('assignments.update');
+            Route::delete('/subjects/{subject}/assignments/{assignment}', [AssignmentController::class, 'destroy'])->name('assignments.destroy');
+            Route::post('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/override', [AssignmentController::class, 'overrideGrade'])->name('assignments.submissions.override');
+            Route::post('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/regrade', [AssignmentController::class, 'regradeAi'])->name('assignments.submissions.regrade');
+            Route::delete('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/file', [AssignmentController::class, 'deleteFile'])->name('assignments.submissions.deleteFile');
+            Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/download', [AssignmentController::class, 'downloadFile'])->name('assignments.submissions.download');
+            Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/preview', [AssignmentController::class, 'previewFile'])->name('assignments.submissions.preview');
+        });
+
+    // Student dashboard and subject routes
+    Route::middleware('role:student')->group(function () {
+        Route::get('/student/dashboard', [\App\Http\Controllers\StudentDashboardController::class, 'index'])->name('student.dashboard');
+        Route::get('/my-subjects/{subject}', [\App\Http\Controllers\StudentDashboardController::class, 'showSubject'])->name('student.subjects.show');
+        Route::get('/subjects/{subject}/my-quizzes', [StudentQuizController::class, 'list'])->name('student.quizzes.list');
+        Route::post('/subjects/{subject}/my-quizzes/{quiz}/start', [StudentQuizController::class, 'start'])->name('quizzes.start');
+        Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}', [StudentQuizController::class, 'take'])->name('quizzes.take');
+        Route::post('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/submit', [StudentQuizController::class, 'submit'])->name('quizzes.submit');
+        Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/result', [StudentQuizController::class, 'result'])->name('quizzes.result');
+
+        // Student assignments
+        Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index');
+        Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show');
+        Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit');
+        Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment');
+
+        // Student profile & analytics
+        Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');
+        Route::put('/student/profile/password', [StudentProfileController::class, 'updatePassword'])->name('student.profile.password');
+        Route::get('/student/profile/export-pdf', [StudentProfileController::class, 'exportPdf'])->name('student.profile.export-pdf');
+    });
+});
+
+
+require __DIR__.'/auth.php';

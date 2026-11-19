@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+
+class Subject extends Model
+{
+    protected $fillable = [
+        'user_id',
+        'name',
+        'description',
+    ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function sessions(): HasMany
+    {
+        return $this->hasMany(Session::class);
+    }
+
+    public function materials(): HasMany
+    {
+        return $this->hasMany(Material::class);
+    }
+
+    public function students(): BelongsToMany
+    {
+        return $this->belongsToMany(Student::class, 'student_subjects')->withPivot('group_id')->withTimestamps();
+    }
+
+    public function quizzes(): HasMany
+    {
+        return $this->hasMany(Quiz::class);
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(Assignment::class);
+    }
+
+    public function units(): HasMany
+    {
+        return $this->hasMany(Unit::class);
+    }
+
+    public function bankQuestions(): HasMany
+    {
+        return $this->hasMany(Question::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(StudentPayment::class);
+    }
+
+    public function playlistPayments(): HasMany
+    {
+        return $this->hasMany(PlaylistPayment::class);
+    }
+
+    public function groups(): HasMany
+    {
+        return $this->hasMany(Group::class);
+    }
+
+    public function playlists(): HasMany
+    {
+        return $this->hasMany(Playlist::class);
+    }
+
+    public function currentMonthProfit()
+    {
+        $monthlyPayments = $this->payments()
+            ->whereMonth('paid_at', now()->month)
+            ->whereYear('paid_at', now()->year)
+            ->sum('amount');
+
+        $playlistPayments = $this->playlistPayments()
+            ->whereMonth('paid_at', now()->month)
+            ->whereYear('paid_at', now()->year)
+            ->sum('amount');
+
+        return $monthlyPayments + $playlistPayments;
+    }
+
+    public function lastMonthProfit()
+    {
+        $lastMonth = now()->subMonth();
+
+        $monthlyPayments = $this->payments()
+            ->whereMonth('paid_at', $lastMonth->month)
+            ->whereYear('paid_at', $lastMonth->year)
+            ->sum('amount');
+
+        $playlistPayments = $this->playlistPayments()
+            ->whereMonth('paid_at', $lastMonth->month)
+            ->whereYear('paid_at', $lastMonth->year)
+            ->sum('amount');
+
+        return $monthlyPayments + $playlistPayments;
+    }
+}

@@ -1,0 +1,347 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Quiz;
+use App\Models\Assignment;
+use App\Models\Material;
+use App\Models\StudentPayment;
+use App\Models\User;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\Subscription;
+use App\Models\Plan;
+use Illuminate\Http\Request;
+
+class PlatformController extends Controller
+{
+    public function quizzes(Request $request)
+    {
+        $query = Quiz::with(['subject.user'])->withCount(['attempts', 'questions']);
+
+        if ($request->filled('search')) {
+            $safe = addcslashes($request->search, '%_\\');
+            $query->where('title', 'like', "%{$safe}%");
+        }
+
+        if ($request->filled('teacher_id')) {
+            $query->where('user_id', $request->teacher_id);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('is_active', $request->status == 'active');
+        }
+
+        // Date filter
+        if ($request->filled('date_filter')) {
+            $now = now();
+            if ($request->date_filter === 'active_now') {
+                $query->where('start_time', '<=', $now)
+                      ->where('end_time', '>=', $now);
+            } elseif ($request->date_filter === 'upcoming') {
+                $query->where('start_time', '>', $now);
+            } elseif ($request->date_filter === 'started') {
+                $query->where('start_time', '<=', $now);
+            }
+        }
+
+        $quizzes = $query->latest()->paginate(20)->withQueryString();
+        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+
+        return view('admin.platform.quizzes', compact('quizzes', 'teachers'));
+    }
+
+    public function quizDetails(Quiz $quiz)
+    {
+        $quiz->load(['subject.user', 'questions']);
+        $attempts = $quiz->attempts()->with(['student', 'responses.option.question'])->latest()->paginate(50);
+        
+        $stats = [
+            'total' => $quiz->attempts()->count(),
+            'completed' => $quiz->attempts()->where('is_completed', true)->count(),
+            'avg_score' => $quiz->attempts()->where('is_completed', true)->avg('score') ?? 0,
+        ];
+
+        return view('admin.platform.quiz_details', compact('quiz', 'attempts', 'stats'));
+    }
+
+    public function assignments(Request $request)
+    {
+        $query = Assignment::with(['subject.user', 'teacher'])
+            ->withCount(['submissions as total_submissions', 'submissions as graded_submissions' => function ($q) {
+                $q->whereIn('status', ['graded', 'missed']);
+            }]);
+
+        if ($request->filled('search')) {
+            $safe = addcslashes($request->search, '%_\\');
+            $query->where('title', 'like', "%{$safe}%");
+        }
+
+        if ($request->filled('teacher_id')) {
+            $query->where('user_id', $request->teacher_id);
+        }
+
+        $assignments = $query->latest('due_time')->paginate(20)->withQueryString();
+        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+
+        return view('admin.platform.assignments', compact('assignments', 'teachers'));
+    }
+
+    public function quizAnalysis(Quiz $quiz)
+    {
+        $quiz->load(['questions.options', 'questions.responses', 'subject.user']);
+        
+        $attemptIds = $quiz->attempts()->where('status', '!=', 'absent')->pluck('id');
+        $totalParticipants = $attemptIds->count();
+
+        $questionsData = $quiz->questions->map(function ($question) use ($attemptIds) {
+            $responses = $question->responses()->whereIn('quiz_attempt_id', $attemptIds)->get();
+            $correctOptionId = $question->options->where('is_correct', true)->first()?->id;
+
+            $correctCount = $responses->where('quiz_option_id', $correctOptionId)->count();
+            $incorrectCount = $responses->where('quiz_option_id', '!=', $correctOptionId)->count();
+
+            $optionsStats = $question->options->map(function ($option) use ($responses) {
+                return (object) [
+                    'text' => $option->option_text,
+                    'is_correct' => $option->is_correct,
+                    'count' => $responses->where('quiz_option_id', $option->id)->count(),
+                ];
+            });
+
+            return (object) [
+                'id' => $question->id,
+                'text' => $question->question_text,
+                'image_path' => $question->image_path,
+                'correct_count' => $correctCount,
+                'incorrect_count' => $incorrectCount,
+                'options_stats' => $optionsStats,
+                'total_responses' => $responses->count(),
+            ];
+        });
+
+        return view('admin.platform.quiz_analysis', compact('quiz', 'questionsData', 'totalParticipants'));
+    }
+
+    public function quizAttemptDetails(Quiz $quiz, \App\Models\QuizAttempt $attempt)
+    {
+        $attempt->load(['student.user', 'responses']);
+        $questions = $attempt->randomizedQuestions();
+        $responses = $attempt->responses->keyBy('quiz_question_id');
+
+        return view('admin.platform.quiz_attempt_details', compact('quiz', 'attempt', 'questions', 'responses'));
+    }
+
+    public function toggleQuizStatus(Quiz $quiz)
+    {
+        $isActive = !$quiz->is_active;
+        $quiz->update(['is_active' => $isActive]);
+
+        if (!$isActive) {
+            // Force submit all incomplete attempts
+            $incompleteAttempts = $quiz->attempts()->where('is_completed', false)->get();
+            foreach ($incompleteAttempts as $attempt) {
+                $attempt->update([
+                    'score'        => $attempt->calculateScore(),
+                    'is_completed' => true,
+                    'submitted_at' => now(),
+                    'status'       => 'timed_out',
+                ]);
+            }
+        }
+
+        return back()->with('success', 'تم ' . ($isActive ? 'تفعيل' : 'إلغاء تفعيل') . ' الكويز بنجاح. ' . (!$isActive ? 'وتم إغلاق الكويز وإنهاء كافة محاولات الطلاب النشطة حالياً فوراً.' : ''));
+    }
+
+    public function resetQuizAttempts(Quiz $quiz)
+    {
+        $quiz->attempts()->delete();
+        \Cache::forget($quiz->public_cache_key);
+        return back()->with('success', 'تم تصفير جميع محاولات الكويز بنجاح.');
+    }
+
+    public function materials(Request $request)
+    {
+        $query = Material::with(['subject.user', 'playlist'])->withCount('views');
+
+        if ($request->filled('search')) {
+            $safe = addcslashes($request->search, '%_\\');
+            $query->where('name', 'like', "%{$safe}%");
+        }
+
+        if ($request->filled('teacher_id')) {
+            $query->whereHas('subject', function($q) use ($request) {
+                $q->where('user_id', $request->teacher_id);
+            });
+        }
+
+        if ($request->filled('type')) {
+            $query->where('file_type', $request->type);
+        }
+
+        $materials = $query->latest()->paginate(20)->withQueryString();
+        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+        $videoSystemActive = \App\Models\Setting::get('video_system_active', '1');
+
+        // Attach file sizes
+        foreach ($materials as $material) {
+            $material->file_size_bytes = ($material->file_type !== 'youtube_video' && \Storage::disk('public')->exists($material->file_path))
+                ? \Storage::disk('public')->size($material->file_path)
+                : null;
+        }
+
+        return view('admin.platform.materials', compact('materials', 'teachers', 'videoSystemActive'));
+    }
+
+    public function toggleMaterialStatus(Material $material)
+    {
+        $material->update(['is_active' => !$material->is_active]);
+        return back()->with('success', 'Material status updated successfully.');
+    }
+
+    public function toggleGlobalVideoSystem()
+    {
+        $current = \App\Models\Setting::get('video_system_active', '1');
+        \App\Models\Setting::set('video_system_active', $current == '1' ? '0' : '1', 'video');
+        
+        return back()->with('success', 'Global video system status updated.');
+    }
+
+    public function destroyQuiz(Quiz $quiz)
+    {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($quiz) {
+            $attemptIds = $quiz->attempts()->pluck('id');
+            \Illuminate\Support\Facades\DB::table('quiz_responses')
+                ->whereIn('quiz_attempt_id', $attemptIds)->delete();
+            $quiz->attempts()->delete();
+            $quiz->groups()->detach();
+            $questionIds = $quiz->questions()->pluck('id');
+            \Illuminate\Support\Facades\DB::table('quiz_options')
+                ->whereIn('quiz_question_id', $questionIds)->delete();
+            $quiz->questions()->delete();
+            $quiz->forceDelete();
+        });
+        return back()->with('success', 'تم حذف الكويز نهائياً من المنصة.');
+    }
+
+    public function destroyMaterial(Material $material)
+    {
+        // Delete video views first
+        $material->views()->delete();
+        // Delete physical file if exists
+        if ($material->file_path && \Storage::disk('public')->exists($material->file_path)) {
+            \Storage::disk('public')->delete($material->file_path);
+        }
+        
+        $material->delete();
+        return back()->with('success', 'Material/File deleted successfully from platform.');
+    }
+
+    public function students(Request $request)
+    {
+        $query = Student::with('user')->withCount('subjects');
+
+        if ($request->filled('search')) {
+            $safe = addcslashes($request->search, '%_\\');
+            $query->where(function($q) use ($safe) {
+                $q->where('full_name', 'like', "%{$safe}%")
+                  ->orWhere('phone', 'like', "%{$safe}%");
+            });
+        }
+
+        if ($request->filled('teacher_id')) {
+            $query->where('user_id', $request->teacher_id);
+        }
+
+        $students = $query->latest()->paginate(50)->withQueryString();
+        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+
+        return view('admin.platform.students', compact('students', 'teachers'));
+    }
+
+    public function studentDetails(Student $student)
+    {
+        $student->load(['user', 'subjects.user', 'payments', 'playlistPayments.playlist', 'quizAttempts.quiz']);
+
+        $stats = [
+            'total_paid' => $student->payments->sum('amount') + $student->playlistPayments->sum('amount'),
+            'subjects_count' => $student->subjects->count(),
+            'quizzes_taken' => $student->quizAttempts->count(),
+            'avg_score' => $student->quizAttempts->avg('score'),
+        ];
+
+        // Group payments by type
+        $paymentSummary = $student->payments->groupBy('type')->map(fn($group) => $group->sum('amount'));
+        $playlistTotal = $student->playlistPayments->sum('amount');
+
+        return view('admin.platform.student_details', compact('student', 'stats', 'paymentSummary', 'playlistTotal'));
+    }
+
+    public function subjects(Request $request)
+    {
+        $query = Subject::with('user')
+            ->withCount(['students', 'quizzes', 'materials'])
+            ->withSum('payments as total_revenue', 'amount')
+            ->withSum('playlistPayments as playlist_revenue', 'amount');
+
+        if ($request->filled('search')) {
+            $safe = addcslashes($request->search, '%_\\');
+            $query->where('name', 'like', "%{$safe}%");
+        }
+
+        if ($request->filled('teacher_id')) {
+            $query->where('user_id', $request->teacher_id);
+        }
+
+        $subjects = $query->latest()->paginate(20)->withQueryString();
+        $subjects->getCollection()->transform(function ($subject) {
+            $subject->total_revenue = (int) ($subject->total_revenue ?? 0) + (int) ($subject->playlist_revenue ?? 0);
+
+            return $subject;
+        });
+        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+
+        return view('admin.platform.subjects', compact('subjects', 'teachers'));
+    }
+    public function subscriptions(Request $request)
+    {
+        $query = Subscription::with(['user', 'plan']);
+
+        if ($request->filled('search')) {
+            $safe = addcslashes($request->search, '%_\\');
+            $query->whereHas('user', function($q) use ($safe) {
+                $q->where('name', 'like', "%{$safe}%")
+                  ->orWhere('email', 'like', "%{$safe}%");
+            });
+        }
+
+        if ($request->filled('method')) {
+            $query->where('method', $request->method);
+        }
+
+        if ($request->filled('plan_id')) {
+            $query->where('plan_id', $request->plan_id);
+        }
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('date_from')) {
+            $query->whereDate('created_at', '>=', $request->date_from);
+        }
+
+        if ($request->filled('date_to')) {
+            $query->whereDate('created_at', '<=', $request->date_to);
+        }
+
+        $subscriptions = $query->latest()->paginate(25)->withQueryString();
+        $plans = Plan::orderBy('name')->get();
+        $totalRevenue = Subscription::where('status', 'paid')->sum('amount');
+        $methods = ['cash', 'card', 'transfer', 'others'];
+        $statuses = ['paid', 'pending', 'failed'];
+
+        return view('admin.platform.subscriptions', compact('subscriptions', 'plans', 'totalRevenue', 'methods', 'statuses'));
+    }
+}

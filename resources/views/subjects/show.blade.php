@@ -1,0 +1,1403 @@
+@extends('layouts.app')
+
+@section('content')
+<div class="space-y-6 pb-40">
+    <!-- Header -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <div class="flex items-center gap-3 mb-2">
+                <a href="{{ route('subjects.index') }}" class="text-blue-600 hover:text-blue-700">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </a>
+                <h1 class="text-3xl font-bold text-gray-800">{{ $subject->name }}</h1>
+            </div>
+            <p class="text-gray-600">{{ $subject->description ?? __('Manage sessions, students and materials.') }}</p>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="openEditModal()" class="px-4 py-2 bg-white border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center gap-2">
+                <i data-lucide="edit" class="w-4 h-4"></i> {{ __('Edit') }}
+            </button>
+            <button onclick="deleteSubject()" class="px-4 py-2 bg-red-50 text-red-600 border border-red-100 rounded-lg hover:bg-red-100 flex items-center gap-2">
+                <i data-lucide="trash-2" class="w-4 h-4"></i> {{ __('Delete') }}
+            </button>
+            <form id="delete-subject-form" action="{{ route('subjects.destroy', $subject) }}" method="POST" class="hidden">
+                @csrf
+                @method('DELETE')
+            </form>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="border-b border-gray-200 overflow-x-auto">
+        <nav class="flex gap-8 whitespace-nowrap">
+            @foreach(['sessions' => __('Sessions'), 'students' => __('Students'), 'groups' => __('Groups'), 'playlists' => __('Playlists'), 'materials' => __('Materials'), 'quizzes' => __('Quizzes'), 'assignments' => __('Assignments'), 'analytics' => __('Analytics')] as $id => $label)
+                <button onclick="switchTab('{{ $id }}')" 
+                    class="tab-btn py-4 px-1 border-b-2 font-medium text-sm transition" 
+                    data-tab="{{ $id }}">
+                    {{ $label }}
+                </button>
+            @endforeach
+        </nav>
+    </div>
+
+    <div class="py-4">
+        <!-- Sessions -->
+        <div id="sessions" class="tab-content hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                @forelse($subject->sessions as $session)
+                    <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                        <div class="flex justify-between items-start mb-4">
+                            <h3 class="font-bold text-gray-800 text-lg">{{ $session->title }}</h3>
+                            <span class="px-2 py-1 text-[10px] font-bold uppercase rounded {{ $session->status === 'inactive' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700' }}">
+                                {{ $session->status === 'inactive' ? __('Canceled') : __('Active') }}
+                            </span>
+                        </div>
+                        <div class="space-y-2 text-sm text-gray-500">
+                            <p class="flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4"></i> {{ $session->date?->format('d M Y') ?? __('No date') }}</p>
+                            <p class="flex items-center gap-2"><i data-lucide="map-pin" class="w-4 h-4"></i> {{ $session->location }}</p>
+                        </div>
+                        <div class="mt-4 pt-4 border-t border-gray-50 flex justify-end">
+                            <form action="{{ route('sessions.cancel', $session) }}" method="POST">
+                                @csrf @method('PATCH')
+                                <button type="submit" class="text-xs font-bold {{ $session->status === 'inactive' ? 'text-green-600' : 'text-red-600' }}">
+                                    {{ $session->status === 'inactive' ? __('Restore') : __('Cancel Session') }}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @empty
+                    <p class="col-span-full text-center py-10 text-gray-500">{{ __('No sessions yet.') }}</p>
+                @endforelse
+            </div>
+        </div>
+
+        <!-- Students -->
+        <div id="students" class="tab-content hidden space-y-4">
+            <div class="flex flex-col md:flex-row gap-4 justify-between items-center mb-6">
+                <div class="flex gap-2 w-full md:w-auto">
+                    <input type="text" id="studentsSearch" placeholder="{{ __('Search students...') }}" class="px-4 py-2 border border-gray-200 rounded-lg w-full">
+                    <select id="studentsPaymentFilter" class="px-4 py-2 border border-gray-200 rounded-lg">
+                        <option value="all">{{ __('All Payments') }}</option>
+                        <option value="paid">{{ __('Paid') }}</option>
+                        <option value="unpaid">{{ __('Unpaid') }}</option>
+                    </select>
+
+                    <select id="studentsGroupFilter" class="px-2 py-2 border border-gray-200 rounded-lg">
+                        <option value="all">{{ __('All Groups') }}</option>
+                        @foreach($subject->groups as $group)
+                            <option value="{{ $group->id }}">{{ $group->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                
+                <button onclick="openAddStudentModal()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2 whitespace-nowrap">
+                    <i data-lucide="plus" class="w-4 h-4"></i> {{ __('Add Student') }}
+                </button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="studentsList">
+                @forelse($subject->students as $student)
+                @php
+                    $paidThisMonth = $student->payments->contains(function ($payment) use ($subject) {
+                        return $payment->subject_id === $subject->id 
+                            && $payment->paid_at 
+                            && $payment->paid_at->month === now()->month;
+                    });
+
+                    $group = $student->group ?? null; // لو عندك relation group
+                @endphp
+
+                <div class="student-card bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center"
+                    data-payment-status="{{ $paidThisMonth ? 'paid' : 'unpaid' }}"
+                    data-group-id="{{ $student->pivot->group_id ?? 'none' }}">
+
+                    <!-- Left Side -->
+                    <div class="flex items-center gap-3">
+
+                        <!-- Avatar -->
+                        <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-full flex items-center justify-center font-bold shadow-sm">
+                            {{ mb_strtoupper(mb_substr($student->full_name, 0, 1, 'UTF-8'), 'UTF-8') }}
+                        </div>
+
+                        <!-- Info -->
+                        <div>
+                            <h4 class="font-bold text-gray-800">{{ $student->full_name }}</h4>
+
+                            <!-- Group -->
+                            <p class="text-xs text-gray-500">
+                                {{ $subject->groups->firstWhere('id', $student->pivot->group_id)?->name ?? __('No Group') }}
+                            </p>
+
+                            <!-- Payment status -->
+                            <span class="text-[10px] font-bold uppercase {{ $paidThisMonth ? 'text-green-600' : 'text-red-600' }}">
+                                {{ $paidThisMonth ? __('Paid') : __('Unpaid') }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Actions -->
+                    <div class="flex gap-2">
+                        <a href="{{ route('subject.students.show', [$subject, $student]) }}"
+                        class="p-2 text-gray-400 hover:text-blue-600 transition">
+                            <i data-lucide="eye" class="w-4 h-4"></i>
+                        </a>
+
+                        <form action="{{ route('subjects.removeStudent', [$subject, $student]) }}"
+                            method="POST"
+                            onsubmit="return confirm('{{ __('Remove student?') }}')">
+                            @csrf @method('DELETE')
+
+                            <button type="submit"
+                                    class="p-2 text-gray-400 hover:text-red-600 transition">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </form>
+                    </div>
+
+                </div>
+            @empty
+                <p class="col-span-full text-center py-10 text-gray-500">{{ __('No students yet.') }}</p>
+            @endforelse
+            </div>
+        </div>
+
+        <!-- Playlists -->
+        <div id="playlists" class="tab-content hidden space-y-6">
+            <div class="flex justify-between items-center">
+                <h2 class="text-xl font-bold text-gray-800">{{ __('Playlists') }}</h2>
+                <button onclick="openAddPlaylistModal()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">{{ __('New Playlist') }}</button>
+            </div>
+            <div class="space-y-4">
+                @forelse($subject->playlists as $playlist)
+                    <div class="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                        <div class="p-6 bg-gray-50 border-b border-gray-200 flex flex-col md:flex-row md:justify-between md:items-center gap-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-gray-800">{{ $playlist->name }}</h3>
+                                <div class="mt-2 text-sm text-gray-500 space-y-1">
+                                    <p>{{ $playlist->materials_count }} {{ __('Videos') }} · {{ __('Subscribers') }}: {{ $playlist->students_count }} · {{ __('Views') }}: {{ $playlist->views_count }}</p>
+                                    <p>{{ __('Scope') }}: {{ __(['all' => 'All Students', 'groups' => 'Groups', 'students' => 'Students'][$playlist->access_scope] ?? $playlist->access_scope) }} · {{ __('Created') }}: {{ $playlist->created_at->format('d M Y') }}</p>
+                                    <p>{{ __('Price') }}: {{ number_format($playlist->price ?? 0) }} {{ __('EGP') }} · {{ __('Target') }}: {{ $playlist->groups->isNotEmpty() ? $playlist->groups->pluck('name')->join(', ') : __('All groups') }}</p>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2 items-center">
+                                <button type="button" onclick="openPlaylistAnalytics({{ $playlist->id }})" class="px-3 py-1.5 bg-indigo-600 text-white text-xs font-bold rounded-lg hover:bg-indigo-700 flex items-center gap-2">
+                                    <i data-lucide="bar-chart-2" class="w-3.5 h-3.5"></i> {{ __('Analysis') }}
+                                </button>
+                                <button onclick="copyToClipboard('{{ route('student.playlists.show', $playlist) }}')" class="px-3 py-1.5 bg-green-600 text-white text-xs font-bold rounded-lg hover:bg-green-700 flex items-center gap-2">
+                                    <i data-lucide="link" class="w-3.5 h-3.5"></i> {{ __('Copy Link') }}
+                                </button>
+                                <button onclick="openEditPlaylistModal({{ $playlist->id }})" class="px-3 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800">
+                                    {{ __('Edit') }}
+                                </button>
+                                <button onclick="openAddVideoToPlaylistModal({{ $playlist->id }})" class="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700">{{ __('Add Video') }}</button>
+                                <form action="{{ route('playlists.destroy', $playlist) }}" method="POST">
+                                    @csrf @method('DELETE')
+                                    <button type="submit" class="p-2 text-gray-400 hover:text-red-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                            @foreach($playlist->materials as $material)
+                                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
+                                    <div class="flex items-center gap-3">
+                                        <i data-lucide="{{ $material->file_type === 'youtube_video' ? 'play' : 'file' }}" class="w-5 h-5 text-gray-400"></i>
+                                        <span class="text-sm font-medium text-gray-700">{{ $material->name }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-1">
+                                        @if($material->file_type !== 'youtube_video')
+                                            {{-- Open in new tab --}}
+                                            <a href="{{ route('materials.serve', $material) }}"
+                                               target="_blank"
+                                               rel="noopener noreferrer"
+                                               title="{{ __('Open in new tab') }}"
+                                               class="p-1.5 text-gray-400 hover:text-blue-600 transition rounded-lg hover:bg-blue-50">
+                                                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                                            </a>
+                                            {{-- Download --}}
+                                            <a href="{{ route('materials.serve', ['material' => $material, 'download' => 1]) }}"
+                                               title="{{ __('Download') }}"
+                                               class="p-1.5 text-gray-400 hover:text-green-600 transition rounded-lg hover:bg-green-50">
+                                                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                            </a>
+                                        @endif
+                                        <form action="{{ route('materials.destroy', $material) }}" method="POST">
+                                            @csrf @method('DELETE')
+                                            <button type="submit"
+                                                    title="{{ __('Delete') }}"
+                                                    class="p-1.5 text-gray-400 hover:text-red-600 transition rounded-lg hover:bg-red-50">
+                                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @empty
+                    <p class="text-center py-10 text-gray-500">{{ __('No playlists yet.') }}</p>
+                @endforelse
+            </div>
+        </div>
+
+        <!-- Materials -->
+        <div id="materials" class="tab-content hidden space-y-6">
+            <div class="grid md:grid-cols-3 gap-6">
+                <div class="bg-white p-6 rounded-xl border border-gray-200">
+                    <h3 class="font-bold mb-4">{{ __('Upload File') }}</h3>
+                    <form action="{{ route('materials.store', $subject) }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+                        @csrf
+                        <input type="text" name="name" placeholder="{{ __('File Title') }}" required class="w-full px-3 py-2 border rounded-lg">
+                        <input type="file" name="file" required class="w-full text-sm">
+                        <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700">{{ __('Upload') }}</button>
+                    </form>
+                </div>
+                <div class="md:col-span-2 space-y-3">
+                    @foreach($subject->materials as $material)
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center">
+                            <div class="flex items-center gap-3">
+                                <i data-lucide="{{ $material->file_type === 'youtube_video' ? 'play' : 'file' }}" class="w-5 h-5 text-gray-400"></i>
+                                <span class="font-medium">{{ $material->name }}</span>
+                                @if($material->file_type !== 'youtube_video')
+                                    <span class="text-xs text-gray-400 uppercase font-bold">{{ $material->file_type }}</span>
+                                @endif
+                            </div>
+                            <div class="flex items-center gap-2">
+                                @if($material->file_type !== 'youtube_video')
+                                    {{-- Open in new tab --}}
+                                    <a href="{{ route('materials.serve', $material) }}"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       title="{{ __('Open in new tab') }}"
+                                       class="p-2 text-gray-400 hover:text-blue-600 transition rounded-lg hover:bg-blue-50">
+                                        <i data-lucide="external-link" class="w-4 h-4"></i>
+                                    </a>
+                                    {{-- Download --}}
+                                    <a href="{{ route('materials.serve', ['material' => $material, 'download' => 1]) }}"
+                                       title="{{ __('Download') }}"
+                                       class="p-2 text-gray-400 hover:text-green-600 transition rounded-lg hover:bg-green-50">
+                                        <i data-lucide="download" class="w-4 h-4"></i>
+                                    </a>
+                                @endif
+                                <form action="{{ route('materials.destroy', $material) }}" method="POST">
+                                    @csrf @method('DELETE')
+                                    <button type="submit"
+                                            title="{{ __('Delete') }}"
+                                            class="p-2 text-gray-400 hover:text-red-600 transition rounded-lg hover:bg-red-50">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+
+        
+        <!-- Groups -->
+        <div id="groups" class="tab-content hidden space-y-4">
+
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold">{{ __('Groups') }}</h2>
+                <button onclick="openAddGroupModal()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">
+                    {{ __('New Group') }}
+                </button>
+            </div>
+
+            <div class="grid md:grid-cols-3 gap-4">
+
+                @foreach($subject->groups as $group)
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition p-5">
+
+                        <!-- Header -->
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="font-bold text-lg text-gray-800">{{ $group->name }}</h3>
+
+                            <form action="{{ route('groups.destroy', $group) }}" method="POST">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="text-red-500 hover:text-red-700 transition">
+                                    <i data-lucide="trash-2" class="w-5 h-5"></i>
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- Students -->
+                        <div class="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3 mb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="p-2 bg-blue-50 rounded-lg">
+                                    <i data-lucide="users" class="w-5 h-5 text-blue-600"></i>
+                                </div>
+
+                                <div>
+                                    <p class="text-xs text-gray-500">{{ __('Students') }}</p>
+                                    <p class="text-sm font-bold text-gray-800">
+                                        {{ $group->students()->count() }}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Profits -->
+                        <div class="text-xs text-gray-400 font-bold uppercase tracking-widest mb-2">
+                            {{ __('Profits') }}
+                        </div>
+
+                        <div class="space-y-2 text-sm">
+                            <p class="flex justify-between">
+                                <span class="text-gray-500">{{ __('This Month') }}</span>
+                                <span class="text-green-600 font-bold">
+                                    {{ number_format($group->current_month_profit ?? 0) }} {{ __('EGP') }}
+                                </span>
+                            </p>
+
+                            <p class="flex justify-between">
+                                <span class="text-gray-500">{{ __('Last Month') }}</span>
+                                <span class="text-blue-600 font-bold">
+                                    {{ number_format($group->last_month_profit ?? 0) }} {{ __('EGP') }}
+                                </span>
+                            </p>
+                        </div>
+
+                    </div>
+                @endforeach
+
+            </div>
+        </div>
+
+        <!-- Quizzes -->
+        <div id="quizzes" class="tab-content hidden space-y-6">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold">{{ __('Quizzes') }}</h2>
+
+                <div class="flex gap-2 flex-wrap">
+                    <a href="{{ route('question-bank.index', $subject) }}" class="px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-1 text-sm">
+                        <i data-lucide="library" class="w-4 h-4"></i>
+                        {{ __('Question Bank') }}
+                    </a>
+                    <a href="{{ route('quizzes.create', $subject) }}" class="px-3 py-2 bg-blue-600 text-white rounded-lg">
+                        {{ __('Create Quiz') }}
+                    </a>
+                    <a href="{{ route('quizzes.index', $subject) }}" class="px-4 py-2 bg-blue-600 text-white rounded-lg">
+                        {{ __('View All Quizzes') }}
+                    </a>
+                </div>
+            </div>
+            <div class="grid md:grid-cols-2 gap-4">
+                @foreach($subject->quizzes as $quiz)
+                    <div class="bg-white p-6 rounded-xl border border-gray-200">
+                        <div class="flex justify-between mb-4">
+                            <h3 class="font-bold text-lg">{{ $quiz->title }}</h3>
+                            <div class="flex gap-2">
+                                <a href="{{ route('quizzes.show', [$subject, $quiz]) }}" class="text-gray-400 hover:text-blue-600"><i data-lucide="eye" class="w-4 h-4"></i></a>
+                                <form action="{{ route('quizzes.destroy', [$subject, $quiz]) }}" method="POST">
+                                    @csrf @method('DELETE')
+                                    <button type="submit" class="text-gray-400 hover:text-red-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="text-sm text-gray-500">
+                            <p>{{ $quiz->duration_minutes }} mins • {{ $quiz->start_time->format('d M, H:i') }}</p>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+
+        <!-- Assignments -->
+        <div id="assignments" class="tab-content hidden space-y-6">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-800">{{ __('Assignments') }}</h2>
+                    <p class="text-sm text-gray-500">{{ __('Homework assignments with deadlines, automated AI grading and manual overrides.') }}</p>
+                </div>
+                <div class="flex gap-2 flex-wrap">
+                    <a href="{{ route('assignments.create', $subject) }}" class="px-4 py-2 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition flex items-center gap-1.5 shadow-sm">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>{{ __('Create Assignment') }}</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                @forelse($subject->assignments as $assignment)
+                    @php
+                        $isOpen = $assignment->isOpen();
+                        $isClosed = $assignment->isClosed();
+                    @endphp
+                    <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-start justify-between gap-3 mb-2">
+                                <h3 class="font-bold text-gray-900 line-clamp-1">{{ $assignment->title }}</h3>
+                                @if ($isOpen)
+                                    <span class="px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                                        {{ __('Open') }}
+                                    </span>
+                                @elseif($isClosed)
+                                    <span class="px-2 py-0.5 text-xs font-bold rounded-full bg-gray-100 text-gray-600 border border-gray-200 shrink-0">
+                                        {{ __('Closed') }}
+                                    </span>
+                                @else
+                                    <span class="px-2 py-0.5 text-xs font-bold rounded-full bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+                                        {{ __('Upcoming') }}
+                                    </span>
+                                @endif
+                            </div>
+
+                            <p class="text-xs text-gray-500 line-clamp-2 mb-3">{{ $assignment->description ?: __('No description.') }}</p>
+
+                            <div class="space-y-1.5 text-xs text-gray-600 border-t border-b border-gray-100 py-2.5 mb-3">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">{{ __('Due Date:') }}</span>
+                                    <span class="font-bold text-red-600">{{ $assignment->due_time->format('d M, H:i') }}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">{{ __('Max Points:') }}</span>
+                                    <span class="font-bold text-gray-900">{{ number_format($assignment->total_points, 1) }}</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-400">{{ __('Submissions:') }}</span>
+                                    <span class="font-bold text-blue-600">{{ $assignment->graded_submissions ?? 0 }} / {{ $assignment->total_submissions ?? 0 }}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 pt-1">
+                            <a href="{{ route('assignments.show', [$subject, $assignment]) }}" class="flex-1 py-2 px-3 text-center bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition">
+                                {{ __('Submissions & Grades') }}
+                            </a>
+                            <a href="{{ route('assignments.edit', [$subject, $assignment]) }}" class="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="{{ __('Edit') }}">
+                                <i data-lucide="edit-3" class="w-4 h-4"></i>
+                            </a>
+                            <form action="{{ route('assignments.destroy', [$subject, $assignment]) }}" method="POST" onsubmit="return confirm('{{ __('Are you sure you want to delete this assignment?') }}');">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="{{ __('Delete') }}">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @empty
+                    <div class="col-span-full bg-white border border-gray-200 rounded-2xl p-8 text-center text-gray-500">
+                        <i data-lucide="file-text" class="w-10 h-10 mx-auto mb-2 text-gray-400"></i>
+                        <p class="font-medium text-sm">{{ __('No assignments created yet.') }}</p>
+                        <a href="{{ route('assignments.create', $subject) }}" class="inline-block mt-3 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition">
+                            {{ __('Create First Assignment') }}
+                        </a>
+                    </div>
+                @endforelse
+            </div>
+        </div>
+        <div id="analytics" class="tab-content hidden space-y-6">
+            <h2 class="text-xl font-bold text-gray-800">{{ __('Video Views Analytics') }}</h2>
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div>
+                    <p class="text-sm text-gray-500">{{ __('Video analytics for all playlists and target audiences in this subject.') }}</p>
+                    <p id="analyticsSelectedPlaylistLabel" class="text-sm font-semibold text-gray-700 mt-2"></p>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
+                    <select id="analyticsPlaylistFilter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
+                        <option value="">{{ __('All Playlists') }}</option>
+                        @foreach($subject->playlists as $playlist)
+                            <option value="{{ $playlist->id }}">{{ $playlist->name }}</option>
+                        @endforeach
+                    </select>
+                    <select id="analyticsMaterialFilter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
+                        <option value="">{{ __('All Videos') }}</option>
+                        @foreach($subject->playlists as $playlist)
+                            <optgroup label="{{ $playlist->name }}">
+                                @foreach($playlist->materials as $material)
+                                    <option value="{{ $material->id }}">{{ $material->name }}</option>
+                                @endforeach
+                            </optgroup>
+                        @endforeach
+                    </select>
+                    <select id="analyticsWatchFilter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
+                        <option value="all">{{ __('All students') }}</option>
+                        <option value="not_watched_any">{{ __('Not watched any videos') }}</option>
+                        <option value="watched_any">{{ __('Watched any videos') }}</option>
+                        <option value="not_watched_playlist">{{ __('Not watched selected playlist') }}</option>
+                        <option value="watched_playlist">{{ __('Watched selected playlist') }}</option>
+                        <option value="not_watched_video">{{ __('Not watched selected video') }}</option>
+                        <option value="watched_video">{{ __('Watched selected video') }}</option>
+                    </select>
+                    <button type="button" onclick="resetAnalyticsFilters()" class="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm hover:bg-slate-200">{{ __('Reset Filters') }}</button>
+                </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Playlists') }}</span>
+                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->playlists }}</p>
+                    <p class="mt-2 text-sm text-gray-500">{{ __('Total playlists in this subject') }}</p>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Target Audience') }}</span>
+                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->target_students }}</p>
+                    <p class="mt-2 text-sm text-gray-500">{{ __('Total eligible students across all playlists') }}</p>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Total Views') }}</span>
+                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->total_views }}</p>
+                    <p class="mt-2 text-sm text-gray-500">{{ __('All videos combined') }}</p>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Overall Completion Rate') }}</span>
+                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->average_completion_rate }}%</p>
+                    <p class="mt-2 text-sm text-gray-500">{{ __('Average completion across playlists') }}</p>
+                </div>
+            </div>
+
+            <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+                <div class="flex items-center justify-between gap-4">
+                    <div>
+                        <h3 class="text-base font-bold text-gray-800">{{ __('Video Completion Overview') }}</h3>
+                        <p class="text-sm text-gray-500 mt-1">{{ __('Percent of target audience who watched the full playlist and average coverage across videos.') }}</p>
+                    </div>
+                    <span class="text-sm font-semibold text-slate-700">{{ $playlistTotals->average_coverage }}%</span>
+                </div>
+                <div class="mt-4 h-3 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div class="h-full bg-blue-600" style="width: {{ $playlistTotals->average_coverage }}%"></div>
+                </div>
+            </div>
+
+            <div id="analyticsSummaryGrid" class="grid gap-4 xl:grid-cols-2">
+                @foreach($subject->playlists as $playlist)
+                    @php $stats = $playlistAnalytics[$playlist->id] ?? null; @endphp
+                    <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm" data-playlist-id="{{ $playlist->id }}">
+                        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-gray-800">{{ $playlist->name }}</h3>
+                                <p class="text-sm text-gray-500">{{ __('Playlist Title') }} · {{ $stats->material_count ?? 0 }} {{ __('Videos') }}</p>
+                                <p class="text-xs text-slate-500 mt-2">{{ $stats->audience_penetration ?? 0 }}% {{ __('of target audience watched at least one video') }}</p>
+                            </div>
+                            <span class="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-indigo-700">
+                                {{ __('Target Audience') }} {{ $stats->target_count ?? 0 }}
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-5">
+                            <div class="bg-slate-50 rounded-2xl p-4">
+                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Unique Students') }}</p>
+                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->unique_viewers_count ?? 0 }}</p>
+                                <p class="text-xs text-gray-500">{{ __('Watched at least one video') }}</p>
+                            </div>
+                            <div class="bg-slate-50 rounded-2xl p-4">
+                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Completed all videos') }}</p>
+                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->completed_count ?? 0 }}</p>
+                                <p class="text-xs text-gray-500">{{ __('Watched a section of each video') }}</p>
+                            </div>
+                            <div class="bg-slate-50 rounded-2xl p-4">
+                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Partial progress') }}</p>
+                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->partial_count ?? 0 }}</p>
+                                <p class="text-xs text-gray-500">{{ __('Did not finish all videos') }}</p>
+                            </div>
+                            <div class="bg-slate-50 rounded-2xl p-4">
+                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Did not watch') }}</p>
+                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->not_started_count ?? 0 }}</p>
+                                <p class="text-xs text-gray-500">{{ __('Out of target audience') }}</p>
+                            </div>
+                            <div class="bg-slate-50 rounded-2xl p-4 col-span-2 sm:col-span-1">
+                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Total Views') }}</p>
+                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->total_views ?? 0 }}</p>
+                                <p class="text-xs text-gray-500">{{ __('All videos combined') }}</p>
+                            </div>
+                            <div class="bg-slate-50 rounded-2xl p-4 col-span-2 flex flex-col justify-between">
+                                <div>
+                                    <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Average video coverage') }}</p>
+                                    <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->average_coverage ?? 0 }}%</p>
+                                </div>
+                                <p class="text-xs text-gray-500">{{ __('Percent of target audience who watched videos') }}</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-5 text-sm text-gray-500">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-semibold text-slate-700">{{ __('Completion Rate') }}</span>
+                                <span class="font-bold text-slate-900">{{ $stats->completion_rate ?? 0 }}%</span>
+                            </div>
+                            <div class="h-2 mt-2 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full bg-emerald-500" style="width: {{ $stats->completion_rate ?? 0 }}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+
+            <div class="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse min-w-[800px]">
+                        <thead class="bg-gray-50 border-b border-gray-200">
+                            <tr class="whitespace-nowrap">
+                                <th class="px-6 py-4 text-xs font-black uppercase tracking-widest text-gray-500">{{ __('Playlist') }}</th>
+                                <th class="px-6 py-4 text-xs font-black uppercase tracking-widest text-gray-500">{{ __('Student') }}</th>
+                                <th class="px-6 py-4 text-xs font-black uppercase tracking-widest text-gray-500 text-center">{{ __('Videos Watched') }}</th>
+                                <th class="px-6 py-4 text-xs font-black uppercase tracking-widest text-gray-500 text-center">{{ __('Progress') }}</th>
+                                <th class="px-6 py-4 text-xs font-black uppercase tracking-widest text-gray-500">{{ __('Last Viewed') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody id="analyticsTableBody" class="divide-y divide-gray-100">
+                            @forelse($videoViewStats as $stat)
+                                @php
+                                    $playlist = $subject->playlists->find($stat->playlist_id);
+                                    $playlistMaterialCount = $playlistAnalytics[$stat->playlist_id]->material_count ?? 0;
+                                    $progressLabel = __('Partial progress');
+                                    if ($stat->touched_materials === 0) {
+                                        $progressLabel = __('No views');
+                                    } elseif ($playlistMaterialCount && $stat->touched_materials >= $playlistMaterialCount) {
+                                        $progressLabel = __('Completed all videos');
+                                    }
+                                @endphp
+                                <tr class="hover:bg-gray-50 transition whitespace-nowrap" data-playlist-id="{{ $stat->playlist_id }}">
+                                    <td class="px-6 py-4">
+                                        <p class="font-bold text-gray-800">{{ optional($playlist)->name ?? __('Deleted Playlist') }}</p>
+                                        <p class="text-xs text-gray-500">{{ $stat->touched_materials }} / {{ $playlistMaterialCount }} {{ __('Videos') }}</p>
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <p class="font-bold text-blue-600">{{ $stat->student_name }}</p>
+                                        <p class="text-xs text-gray-500">{{ $stat->group_name ?? __('No Group') }}</p>
+                                    </td>
+                                    <td class="px-6 py-4 text-center">
+                                        <span class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-black text-xs">{{ $stat->touched_materials }} / {{ $playlistMaterialCount }}</span>
+                                    </td>
+                                    <td class="px-6 py-4 text-center">
+                                        <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $progressLabel === __('Completed all videos') ? 'bg-emerald-50 text-emerald-700' : ($progressLabel === __('No views') ? 'bg-slate-100 text-slate-700' : 'bg-yellow-50 text-amber-700') }}">
+                                            {{ $progressLabel }}
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <p class="text-sm text-gray-500">{{ $stat->last_viewed_at ? \Carbon\Carbon::parse($stat->last_viewed_at)->diffForHumans() : __('N/A') }}</p>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="px-6 py-10 text-center text-gray-500">{{ __('No view data available yet.') }}</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modals -->
+
+<!-- add student modal -->
+<div id="addStudentModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md">
+        <h3 class="text-xl font-bold mb-4">{{ __('Add Student') }}</h3>
+        <form action="{{ route('subjects.addStudent', $subject) }}" method="POST" class="space-y-4">
+            @csrf
+            <input type="text" name="full_name" placeholder="{{ __('Student Name') }}" required class="w-full px-3 py-2 border rounded-lg">
+            <input type="text" name="phone" placeholder="{{ __('Phone') }}" required class="w-full px-3 py-2 border rounded-lg">
+            <input type="text" name="parents_phone" placeholder="{{ __('Parents Phone') }}" class="w-full px-3 py-2 border rounded-lg">
+            <select name="group_id" class="w-full px-3 py-2 border rounded-lg">
+                <option value="">{{ __('No Group') }}</option>
+                @foreach($subject->groups as $group)
+                    <option value="{{ $group->id }}">{{ $group->name }}</option>
+                @endforeach
+            </select>
+            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg">{{ __('Add') }}</button>
+            <button type="button" onclick="closeAddStudentModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
+        </form>
+    </div>
+</div>
+<!-- add video modal -->
+<div id="addVideoModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md">
+        <h3 class="text-xl font-bold mb-4">{{ __('Add Video') }}</h3>
+        <form action="{{ route('materials.store', $subject) }}" method="POST" class="space-y-4">
+            @csrf
+            <input type="hidden" name="upload_type" value="video">
+            <input type="hidden" name="playlist_id" id="modal_playlist_id">
+            <input type="text" name="name" placeholder="{{ __('Video Title') }}" required class="w-full px-3 py-2 border rounded-lg">
+            <input type="text" name="video_url" placeholder="{{ __('YouTube URL') }}" required class="w-full px-3 py-2 border rounded-lg">
+            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg">{{ __('Add Video') }}</button>
+            <button type="button" onclick="closeAddVideoModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- edit subject modal -->
+<div id="editSubjectModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md">
+        <h3 class="text-xl font-bold mb-4">{{ __('Edit Subject') }}</h3>
+        <form action="{{ route('subjects.update', $subject) }}" method="POST" class="space-y-4">
+            @csrf
+            @method('PATCH')
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Subject Name') }}</label>
+                <input type="text" name="name" value="{{ $subject->name }}" required class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-100">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">{{ __('Description') }}</label>
+                <textarea name="description" rows="3" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-100">{{ $subject->description }}</textarea>
+            </div>
+            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition">{{ __('Save Changes') }}</button>
+            <button type="button" onclick="closeEditModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- add group modal -->
+<div id="addGroupModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md">
+        <h3 class="text-xl font-bold mb-4">{{ __('Add Group') }}</h3>
+        <form action="{{ route('groups.store', $subject) }}" method="POST" class="space-y-4">
+            @csrf
+            <input type="text" name="name" placeholder="{{ __('Group Name') }}" required class="w-full px-3 py-2 border rounded-lg">
+            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg">{{ __('Add') }}</button>
+            <button type="button" onclick="closeAddGroupModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- add playlist modal -->
+<div id="addPlaylistModal"
+     class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md relative shadow-lg">
+
+            <!-- Header -->
+            <div class="flex items-center justify-between mb-6">
+
+                <h3 class="text-xl font-bold">{{ __('Add Playlist') }}</h3>
+
+                <!-- Close Button -->
+                <button type="button"
+                        onclick="closeAddPlaylistModal()"
+                        class="text-gray-400 hover:text-red-500 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+
+            </div>
+        <form action="{{ route('playlists.store', $subject) }}" method="POST" class="space-y-4">
+            @csrf
+
+            <input type="text" name="name" placeholder="{{ __('Playlist Title') }}" required
+                   class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-100">
+
+            <input type="text" name="description" placeholder="{{ __('Playlist Description') }}"
+                   class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-100">
+
+            <div style="display: flex; align-items: center; gap: 0.75rem; width: 100%; justify-content: flex-start;">
+                <input type="checkbox" name="requires_payment" id="add_requires_payment" value="1" style="width: 1.25rem; height: 1.25rem; flex-shrink: 0; margin: 0; cursor: pointer;">
+                <label for="add_requires_payment" class="text-sm text-gray-600" style="margin: 0; cursor: pointer; text-align: start;">{{ __('Require playlist payment') }}</label>
+            </div>
+
+            <div id="add_playlist_price_wrap" class="hidden space-y-1">
+                <label for="add_playlist_price" class="text-sm text-gray-500">{{ __('Default Course Price') }}</label>
+                <input type="number" name="price" id="add_playlist_price" min="0" value="0"
+                       class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-100"
+                       placeholder="{{ __('Default price in EGP') }}">
+            </div>
+
+            <!-- Access Scope -->
+            <select name="access_scope" id="accessScope"
+                    class="w-full px-3 py-2 border rounded-lg">
+                <option value="all">{{ __('All Students') }}</option>
+                <option value="groups">{{ __('Specific Groups') }}</option>
+                <option value="students">{{ __('Specific Students') }}</option>
+            </select>
+
+            <!-- Groups -->
+            <div id="groupsField" class="hidden space-y-1">
+                <label class="text-sm text-gray-500">{{ __('Select Groups') }}</label>
+                <select name="groups[]" multiple
+                        class="w-full px-3 py-2 border rounded-lg h-28">
+                    @foreach($subject->groups as $group)
+                        <option value="{{ $group->id }}">{{ $group->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <!-- Students -->
+            <div id="studentsField" class="hidden space-y-1">
+                <label class="text-sm text-gray-500">{{ __('Select Students') }}</label>
+                <select name="students[]" multiple
+                        class="w-full px-3 py-2 border rounded-lg h-28">
+                    @foreach($subject->students as $student)
+                        <option value="{{ $student->id }}">{{ $student->full_name }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+
+            <button type="submit"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg transition">
+                {{ __('Add Playlist') }}
+            </button>
+
+        </form>
+    </div>
+</div>
+
+<!-- edit playlist model -->
+<div id="editPlaylistModal"
+     class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md relative shadow-lg">
+
+        <div class="flex items-center justify-between mb-6">
+            <h3 class="text-xl font-bold">{{ __('Edit Playlist') }}</h3>
+
+            <button type="button"
+                    onclick="closeEditPlaylistModal()"
+                    class="text-gray-400 hover:text-red-500">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <form id="editPlaylistForm" method="POST" class="space-y-4">
+            @csrf
+            @method('PATCH')
+
+            <input type="text" name="name" id="edit_name"
+                   placeholder="{{ __('Playlist Title') }}" required maxlength="255"
+                   class="w-full px-3 py-2 border rounded-lg">
+
+            <input type="text" name="description" id="edit_description"
+                   placeholder="{{ __('Playlist Description') }}" maxlength="2000"
+                   class="w-full px-3 py-2 border rounded-lg">
+
+            <div style="display: flex; align-items: center; gap: 0.75rem; width: 100%; justify-content: flex-start;">
+                <input type="checkbox" name="requires_payment" id="edit_requires_payment" value="1" style="width: 1.25rem; height: 1.25rem; flex-shrink: 0; margin: 0; cursor: pointer;">
+                <label for="edit_requires_payment" class="text-sm text-gray-600" style="margin: 0; cursor: pointer; text-align: start;">{{ __('Require playlist payment') }}</label>
+            </div>
+
+            <div id="edit_playlist_price_wrap" class="hidden space-y-1">
+                <label for="edit_price" class="text-sm text-gray-500">{{ __('Default Course Price') }}</label>
+                <input type="number" name="price" id="edit_price" min="0"
+                       class="w-full px-3 py-2 border rounded-lg"
+                       placeholder="{{ __('Default price in EGP') }}">
+            </div>
+
+            <!-- Scope -->
+            <select name="access_scope" id="edit_scope"
+                    class="w-full px-3 py-2 border rounded-lg">
+                <option value="all">{{ __('All Students') }}</option>
+                <option value="groups">{{ __('Specific Groups') }}</option>
+                <option value="students">{{ __('Specific Students') }}</option>
+            </select>
+
+            <!-- Groups -->
+            <div id="edit_groups_wrap" class="hidden space-y-1">
+                <label class="text-sm text-gray-500">{{ __('Select Groups') }}</label>
+                <select name="groups[]" id="edit_groups"
+                        multiple
+                        class="w-full px-3 py-2 border rounded-lg h-24">
+                    @foreach($subject->groups as $group)
+                        <option value="{{ $group->id }}">{{ $group->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <!-- Students -->
+            <div id="edit_students_wrap" class="hidden space-y-1">
+                <label class="text-sm text-gray-500">{{ __('Select Students') }}</label>
+                <select name="students[]" id="edit_students"
+                        multiple
+                        class="w-full px-3 py-2 border rounded-lg h-24">
+                    @foreach($subject->students as $student)
+                        <option value="{{ $student->id }}">{{ $student->full_name }}</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <button type="submit"
+                    class="w-full bg-blue-600 text-white py-3 rounded-lg">
+                {{ __('Save Changes') }}
+            </button>
+
+        </form>
+    </div>
+</div>
+
+
+<!-- Scripts -->
+<script>
+    const playlistEditDataUrlTemplate = @json(url('/playlists/__PLAYLIST_ID__/edit-data'));
+    const playlistUpdateUrlTemplate = @json(url('/playlists/__PLAYLIST_ID__'));
+
+    function switchTab(id) {
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('border-blue-600', 'text-blue-600'));
+        
+        document.getElementById(id).classList.remove('hidden');
+        document.querySelector(`[data-tab="${id}"]`).classList.add('border-blue-600', 'text-blue-600');
+        sessionStorage.setItem('active_subject_tab', id);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        switchTab(sessionStorage.getItem('active_subject_tab') || 'sessions');
+        lucide.createIcons();
+    });
+
+    function deleteSubject() {
+        if (confirm('{{ __('Are you sure you want to delete this subject? This will delete all its sessions, materials, and quizzes.') }}')) {
+            document.getElementById('delete-subject-form').submit();
+        }
+    }
+
+    function openAddStudentModal() { document.getElementById('addStudentModal').classList.remove('hidden'); }
+    function closeAddStudentModal() { document.getElementById('addStudentModal').classList.add('hidden'); }
+
+    function openEditModal() { document.getElementById('editSubjectModal').classList.remove('hidden'); }
+    function closeEditModal() { document.getElementById('editSubjectModal').classList.add('hidden'); }
+
+    // playlist video modal
+    function openAddVideoToPlaylistModal(id) { 
+        document.getElementById('modal_playlist_id').value = id;
+        document.getElementById('addVideoModal').classList.remove('hidden'); 
+    }
+    function closeAddVideoModal() { document.getElementById('addVideoModal').classList.add('hidden'); }
+
+
+    // playlist modal
+    function openAddPlaylistModal() {
+        document.getElementById('addPlaylistModal').classList.remove('hidden');
+    }
+
+        function closeAddPlaylistModal() {
+            document.getElementById('addPlaylistModal').classList.add('hidden');
+        }
+
+        function updateAddPlaylistPaymentFields() {
+            const requiresPayment = document.getElementById('add_requires_payment')?.checked;
+
+            document.getElementById('add_playlist_price_wrap')?.classList.toggle('hidden', !requiresPayment);
+        }
+
+    // close on ESC
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            closeAddPlaylistModal();
+            closeEditPlaylistModal();
+        }
+    });
+
+    // close on background click
+    document.getElementById('addPlaylistModal')?.addEventListener('click', function (e) {
+        if (e.target === this) {
+            closeAddPlaylistModal();
+        }
+    });
+
+    document.getElementById('editPlaylistModal')?.addEventListener('click', function (e) {
+        if (e.target === this) {
+            closeEditPlaylistModal();
+        }
+    });
+
+
+    // edit playlist model
+    function openEditPlaylistModal(id) {
+        const playlistId = encodeURIComponent(id);
+
+        fetch(playlistEditDataUrlTemplate.replace('__PLAYLIST_ID__', playlistId), {
+            headers: {
+                'Accept': 'application/json',
+            },
+        })
+            .then(res => {
+                if (!res.ok) {
+                    throw new Error('Unable to load playlist data.');
+                }
+
+                return res.json();
+            })
+            .then(data => {
+
+                document.getElementById('editPlaylistForm').action = playlistUpdateUrlTemplate.replace('__PLAYLIST_ID__', playlistId);
+
+                document.getElementById('edit_name').value = data.name || '';
+                document.getElementById('edit_description').value = data.description || '';
+                document.getElementById('edit_requires_payment').checked = Boolean(data.requires_payment);
+                document.getElementById('edit_price').value = data.price ?? 0;
+                document.getElementById('edit_scope').value = data.access_scope;
+
+                // groups + students (optional)
+                setSelectedOptions('edit_groups', data.groups || []);
+                setSelectedOptions('edit_students', data.students || []);
+                updateEditPlaylistScopeFields();
+                updateEditPlaylistPaymentFields();
+
+                document.getElementById('editPlaylistModal').classList.remove('hidden');
+            })
+            .catch(error => alert(error.message));
+    }
+
+        function closeEditPlaylistModal() {
+            document.getElementById('editPlaylistModal').classList.add('hidden');
+        }
+
+        function setSelectedOptions(selectId, values) {
+            const select = document.getElementById(selectId);
+            [...select.options].forEach(opt => {
+                opt.selected = values.includes(parseInt(opt.value));
+            });
+        }
+
+        function updateEditPlaylistScopeFields() {
+            const scope = document.getElementById('edit_scope').value;
+
+            document.getElementById('edit_groups_wrap').classList.toggle('hidden', scope !== 'groups');
+            document.getElementById('edit_students_wrap').classList.toggle('hidden', scope !== 'students');
+        }
+
+        function updateEditPlaylistPaymentFields() {
+            const requiresPayment = document.getElementById('edit_requires_payment')?.checked;
+
+            document.getElementById('edit_playlist_price_wrap')?.classList.toggle('hidden', !requiresPayment);
+        }
+
+
+    function copyToClipboard(text) {
+        navigator.clipboard.writeText(text).then(() => alert('Link copied!'));
+    }
+
+    function openAddGroupModal() { document.getElementById('addGroupModal').classList.remove('hidden'); }
+    function closeAddGroupModal() { document.getElementById('addGroupModal').classList.add('hidden'); }
+
+
+    function applyStudentFilters() {
+    const query = (document.getElementById('studentsSearch')?.value || '').toLowerCase();
+    const payment = document.getElementById('studentsPaymentFilter')?.value || 'all';
+    const group = document.getElementById('studentsGroupFilter')?.value || 'all';
+
+    document.querySelectorAll('.student-card').forEach(card => {
+        const text = card.textContent.toLowerCase();
+
+        const matchesSearch = !query || text.includes(query);
+        const matchesPayment = payment === 'all' || card.dataset.paymentStatus === payment;
+        const matchesGroup = group === 'all' || card.dataset.groupId == group;
+
+        card.style.display = (matchesSearch && matchesPayment && matchesGroup) ? 'flex' : 'none';
+    });
+}
+
+const analyticsVideoViewStats = @json($videoViewStats);
+const analyticsMaterialViewStats = @json($childMaterialViewStats);
+const analyticsStudents = @json($analyticsStudents);
+const analyticsMaterials = @json($analyticsMaterials);
+const playlistEligibleStudents = @json($playlistEligibleStudents);
+const playlistMaterialCounts = @json($playlistMaterialCounts);
+const playlistLabels = @json($subject->playlists->pluck('name', 'id'));
+
+const analyticsTranslations = {
+    allStudents: '{{ __('All students') }}',
+    noViews: '{{ __('No views') }}',
+    completedAll: '{{ __('Completed all videos') }}',
+    partialProgress: '{{ __('Partial progress') }}',
+    watchedAnyVideos: '{{ __('Watched any videos') }}',
+    watchedPlaylist: '{{ __('Watched selected playlist') }}',
+    watchedVideo: '{{ __('Watched selected video') }}',
+};
+
+function getStudentById(id) {
+    return analyticsStudents.find(student => student.id === id) || null;
+}
+
+function getPlaylistName(id) {
+    return playlistLabels[id] || analyticsTranslations.noPlaylist;
+}
+
+function getPlaylistMaterialCount(id) {
+    return playlistMaterialCounts[id] ?? 0;
+}
+
+function buildAnalyticsTableRows() {
+    const playlistFilter = document.getElementById('analyticsPlaylistFilter')?.value || '';
+    const materialFilter = document.getElementById('analyticsMaterialFilter')?.value || '';
+    const watchFilter = document.getElementById('analyticsWatchFilter')?.value || 'all';
+
+    let rows = [];
+
+    if (watchFilter === 'not_watched_any') {
+        const watchedStudentIds = new Set(analyticsVideoViewStats.map(stat => stat.student_id));
+        rows = analyticsStudents
+            .filter(student => !watchedStudentIds.has(student.id))
+            .map(student => ({
+                student,
+                playlist_name: analyticsTranslations.noPlaylist,
+                playlist_id: '',
+                touched_materials: 0,
+                total_videos: 0,
+                progress_label: analyticsTranslations.noViews,
+                last_viewed_at: null,
+            }));
+    } else if (watchFilter === 'watched_any') {
+        const watchedStudentIds = new Set(analyticsVideoViewStats.map(stat => stat.student_id));
+        rows = analyticsStudents
+            .filter(student => watchedStudentIds.has(student.id))
+            .map(student => ({
+                student,
+                playlist_name: analyticsTranslations.noPlaylist,
+                playlist_id: '',
+                touched_materials: 0,
+                total_videos: 0,
+                progress_label: analyticsTranslations.watchedAnyVideos,
+                last_viewed_at: null,
+            }));
+    } else if (watchFilter === 'not_watched_playlist') {
+        if (playlistFilter) {
+            const eligibleIds = new Set(playlistEligibleStudents[playlistFilter] || []);
+            const watchedIds = new Set(
+                analyticsVideoViewStats
+                    .filter(stat => String(stat.playlist_id) === playlistFilter)
+                    .map(stat => stat.student_id)
+            );
+
+            rows = Array.from(eligibleIds)
+                .filter(studentId => !watchedIds.has(studentId))
+                .map(studentId => {
+                    const student = getStudentById(studentId);
+                    return {
+                        student,
+                        playlist_name: getPlaylistName(playlistFilter),
+                        playlist_id: playlistFilter,
+                        touched_materials: 0,
+                        total_videos: getPlaylistMaterialCount(playlistFilter),
+                        progress_label: analyticsTranslations.noViews,
+                        last_viewed_at: null,
+                    };
+                });
+        }
+    } else if (watchFilter === 'not_watched_video') {
+        if (materialFilter) {
+            const material = analyticsMaterials.find(item => String(item.id) === materialFilter);
+            if (material) {
+                const eligibleIds = new Set(playlistEligibleStudents[material.playlist_id] || []);
+                const materialViewers = new Set(
+                    analyticsMaterialViewStats
+                        .filter(stat => String(stat.material_id) === materialFilter)
+                        .map(stat => stat.student_id)
+                );
+
+                rows = Array.from(eligibleIds)
+                    .filter(studentId => !materialViewers.has(studentId))
+                    .map(studentId => {
+                        const student = getStudentById(studentId);
+                        return {
+                            student,
+                            playlist_name: material.playlist_name,
+                            playlist_id: material.playlist_id,
+                            touched_materials: 0,
+                            total_videos: 1,
+                            progress_label: analyticsTranslations.noViews,
+                            last_viewed_at: null,
+                        };
+                    });
+            }
+        }
+    } else if (watchFilter === 'watched_video') {
+        if (materialFilter) {
+            const material = analyticsMaterials.find(item => String(item.id) === materialFilter);
+            if (material) {
+                const materialViewers = new Set(
+                    analyticsMaterialViewStats
+                        .filter(stat => String(stat.material_id) === materialFilter)
+                        .map(stat => stat.student_id)
+                );
+
+                rows = Array.from(materialViewers)
+                    .map(studentId => {
+                        const student = getStudentById(studentId);
+                        return {
+                            student,
+                            playlist_name: material.playlist_name,
+                            playlist_id: material.playlist_id,
+                            touched_materials: 1,
+                            total_videos: 1,
+                            progress_label: analyticsTranslations.watchedVideo,
+                            last_viewed_at: analyticsMaterialViewStats.find(stat => String(stat.material_id) === materialFilter && stat.student_id === studentId)?.last_viewed_at || null,
+                        };
+                    });
+            }
+        }
+    } else {
+        if (materialFilter) {
+            rows = analyticsMaterialViewStats
+                .filter(stat => String(stat.material_id) === materialFilter)
+                .map(stat => {
+                    const student = getStudentById(stat.student_id);
+                    const material = analyticsMaterials.find(item => String(item.id) === materialFilter);
+                    return {
+                        student,
+                        playlist_name: material?.playlist_name || analyticsTranslations.noPlaylist,
+                        playlist_id: material?.playlist_id || '',
+                        touched_materials: 1,
+                        total_videos: 1,
+                        progress_label: analyticsTranslations.completedAll,
+                        last_viewed_at: stat.last_viewed_at,
+                    };
+                });
+        } else {
+            rows = analyticsVideoViewStats
+                .filter(stat => !playlistFilter || String(stat.playlist_id) === playlistFilter)
+                .map(stat => ({
+                    student: {
+                        id: stat.student_id,
+                        full_name: stat.student_name,
+                        group_name: stat.group_name,
+                    },
+                    playlist_name: getPlaylistName(String(stat.playlist_id)),
+                    playlist_id: String(stat.playlist_id),
+                    touched_materials: stat.touched_materials,
+                    total_videos: getPlaylistMaterialCount(String(stat.playlist_id)),
+                    progress_label: stat.touched_materials === 0
+                        ? analyticsTranslations.noViews
+                        : stat.touched_materials >= getPlaylistMaterialCount(String(stat.playlist_id))
+                            ? analyticsTranslations.completedAll
+                            : analyticsTranslations.partialProgress,
+                    last_viewed_at: stat.last_viewed_at,
+                }));
+        }
+    }
+
+    return rows;
+}
+
+function generateAnalyticsRowHtml(row) {
+    return `
+        <tr class="hover:bg-gray-50 transition" data-playlist-id="${row.playlist_id}">
+            <td class="px-6 py-4">
+                <p class="font-bold text-gray-800">${row.playlist_name}</p>
+                <p class="text-xs text-gray-500">${row.touched_materials} / ${row.total_videos} ${analyticsTranslations.videosLabel}</p>
+            </td>
+            <td class="px-6 py-4">
+                <p class="font-bold text-blue-600">${row.student?.full_name || analyticsTranslations.noData}</p>
+                <p class="text-xs text-gray-500">${row.student?.group_name || '{{ __('No Group') }}'}</p>
+            </td>
+            <td class="px-6 py-4 text-center">
+                <span class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-black text-xs">${row.touched_materials} / ${row.total_videos}</span>
+            </td>
+            <td class="px-6 py-4 text-center">
+                <span class="px-3 py-1 rounded-full text-xs font-semibold ${row.progress_label === analyticsTranslations.completedAll ? 'bg-emerald-50 text-emerald-700' : (row.progress_label === analyticsTranslations.noViews ? 'bg-slate-100 text-slate-700' : 'bg-yellow-50 text-amber-700')}">
+                    ${row.progress_label}
+                </span>
+            </td>
+            <td class="px-6 py-4">
+                <p class="text-sm text-gray-500">${row.last_viewed_at ? new Date(row.last_viewed_at).toLocaleString() : '{{ __('N/A') }}'}</p>
+            </td>
+        </tr>
+    `;
+}
+
+function renderAnalyticsTable() {
+    const tableBody = document.getElementById('analyticsTableBody');
+    if (!tableBody) return;
+
+    const rows = buildAnalyticsTableRows();
+    tableBody.innerHTML = rows.length
+        ? rows.map(generateAnalyticsRowHtml).join('')
+        : `<tr><td colspan="5" class="px-6 py-10 text-center text-gray-500">${analyticsTranslations.noStudentsFound}</td></tr>`;
+}
+
+function updateAnalyticsMaterialOptions() {
+    const playlistFilter = document.getElementById('analyticsPlaylistFilter')?.value || '';
+    const materialSelect = document.getElementById('analyticsMaterialFilter');
+    if (!materialSelect) return;
+
+    const options = [`<option value="">${analyticsTranslations.allVideos}</option>`];
+    const materialsToShow = playlistFilter
+        ? analyticsMaterials.filter(material => String(material.playlist_id) === playlistFilter)
+        : analyticsMaterials;
+
+    const grouped = materialsToShow.reduce((map, material) => {
+        const playlistName = material.playlist_name;
+        if (!map[playlistName]) map[playlistName] = [];
+        map[playlistName].push(material);
+        return map;
+    }, {});
+
+    Object.keys(grouped).forEach(playlistName => {
+        options.push(`<optgroup label="${playlistName}">`);
+        grouped[playlistName].forEach(material => {
+            options.push(`<option value="${material.id}">${material.name}</option>`);
+        });
+        options.push('</optgroup>');
+    });
+
+    materialSelect.innerHTML = options.join('');
+}
+
+function resetAnalyticsFilters() {
+    document.getElementById('analyticsPlaylistFilter').value = '';
+    document.getElementById('analyticsMaterialFilter').value = '';
+    document.getElementById('analyticsWatchFilter').value = 'all';
+    document.getElementById('analyticsSelectedPlaylistLabel').textContent = '';
+    updateAnalyticsMaterialOptions();
+    renderAnalyticsTable();
+}
+
+function openPlaylistAnalytics(playlistId) {
+    const playlistFilter = document.getElementById('analyticsPlaylistFilter');
+    const label = document.getElementById('analyticsSelectedPlaylistLabel');
+    if (playlistFilter) {
+        playlistFilter.value = playlistId;
+        updateAnalyticsMaterialOptions();
+        const selectedOption = document.querySelector(`#analyticsPlaylistFilter option[value="${playlistId}"]`);
+        if (selectedOption && label) {
+            label.textContent = `{{ __('Showing analysis for') }} ${selectedOption.textContent}`;
+        }
+    }
+    renderAnalyticsTable();
+    switchTab('analytics');
+}
+
+// Events (نضيف فقط الجديد بدون لمس القديم)
+document.getElementById('studentsGroupFilter')
+    ?.addEventListener('change', applyStudentFilters);
+
+// existing events (سيبها زي ما هي)
+document.getElementById('studentsSearch')
+    ?.addEventListener('input', applyStudentFilters);
+
+document.getElementById('studentsPaymentFilter')
+    ?.addEventListener('change', applyStudentFilters);
+
+// analytics filter events
+document.getElementById('analyticsPlaylistFilter')
+    ?.addEventListener('change', function () {
+        const selected = this.value;
+        const label = document.getElementById('analyticsSelectedPlaylistLabel');
+        const selectedOption = document.querySelector(`#analyticsPlaylistFilter option[value="${selected}"]`);
+        if (selected && label) {
+            label.textContent = selectedOption ? `{{ __('Showing analysis for') }} ${selectedOption.textContent}` : '';
+        } else if (label) {
+            label.textContent = '';
+        }
+        updateAnalyticsMaterialOptions();
+        renderAnalyticsTable();
+    });
+
+document.getElementById('analyticsMaterialFilter')
+    ?.addEventListener('change', renderAnalyticsTable);
+
+document.getElementById('analyticsWatchFilter')
+    ?.addEventListener('change', renderAnalyticsTable);
+
+renderAnalyticsTable();
+
+    // Playlist access scope
+    document.getElementById('accessScope')?.addEventListener('change', function () {
+        let value = this.value;
+
+        document.getElementById('groupsField').classList.add('hidden');
+        document.getElementById('studentsField').classList.add('hidden');
+
+        if (value === 'groups') {
+            document.getElementById('groupsField').classList.remove('hidden');
+        } else if (value === 'students') {
+            document.getElementById('studentsField').classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('edit_scope')?.addEventListener('change', updateEditPlaylistScopeFields);
+    document.getElementById('add_requires_payment')?.addEventListener('change', updateAddPlaylistPaymentFields);
+    document.getElementById('edit_requires_payment')?.addEventListener('change', updateEditPlaylistPaymentFields);
+    updateAddPlaylistPaymentFields();
+
+</script>
+@endsection
