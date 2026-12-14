@@ -8,6 +8,10 @@
     "homepage": "https://3lemne.com"
   },
   "protocolVersion": "2025-06-18",
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://3lemne.com/mcp"
+  },
   "capabilities": {
     "tools": {
       "listChanged": false

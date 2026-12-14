@@ -69,16 +69,21 @@
 
     <script>
         (() => {
-            if (typeof navigator === 'undefined' || !('modelContext' in navigator)) {
+            const modelContext =
+                (typeof document !== 'undefined' && document.modelContext) ||
+                (typeof navigator !== 'undefined' && navigator.modelContext) ||
+                null;
+
+            if (!modelContext) {
                 return;
             }
 
-            const modelContext = navigator.modelContext;
             const tools = [
                 {
                     name: 'get_platform_info',
                     description: 'Get an overview of 3lemne, its features for teachers, and key public pages.',
                     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+                    annotations: { readOnlyHint: true },
                     execute: async () => ({
                         content: [{
                             type: 'text',
@@ -107,6 +112,7 @@
                     name: 'get_support_contact',
                     description: 'Get official customer support contact details for 3lemne.',
                     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+                    annotations: { readOnlyHint: true },
                     execute: async () => ({
                         content: [{
                             type: 'text',
@@ -122,7 +128,7 @@
             if (typeof modelContext.registerTool === 'function') {
                 tools.forEach((tool) => {
                     try {
-                        modelContext.registerTool(tool);
+                        Promise.resolve(modelContext.registerTool(tool)).catch(() => {});
                     } catch (_) {
                         // Ignore duplicate or unsupported registration errors.
                     }

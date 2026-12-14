@@ -1,5 +1,4 @@
 User-agent: *
-Content-Signal: ai-train=yes, search=yes, ai-input=yes
 Allow: /
 Disallow: /admin/
 Disallow: /profile/
@@ -7,5 +6,6 @@ Disallow: /dashboard/
 Disallow: /student/
 Disallow: /my-subjects/
 Disallow: /subjects/
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 
 Sitemap: https://3lemne.com/sitemap.xml
