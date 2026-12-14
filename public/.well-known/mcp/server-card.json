@@ -1,0 +1,54 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-06-18/server-card.json",
+  "serverInfo": {
+    "name": "3lemne",
+    "title": "3lemne Online Learning Platform",
+    "version": "1.0.0",
+    "description": "Online learning management platform for teachers to manage students, content, quizzes, assignments, and subscriptions.",
+    "homepage": "https://3lemne.com"
+  },
+  "protocolVersion": "2025-06-18",
+  "capabilities": {
+    "tools": {
+      "listChanged": false
+    },
+    "resources": {
+      "subscribe": false,
+      "listChanged": false
+    }
+  },
+  "tools": [
+    {
+      "name": "get_platform_info",
+      "description": "Returns an overview of the 3lemne platform, supported languages, and core teaching features.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_support_contact",
+      "description": "Returns official support contact channels (WhatsApp, phone, email) for 3lemne.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "https://3lemne.com/llms.txt",
+      "name": "llms.txt",
+      "description": "Machine-readable summary and directory of 3lemne pages.",
+      "mimeType": "text/plain"
+    },
+    {
+      "uri": "https://3lemne.com/sitemap.xml",
+      "name": "sitemap.xml",
+      "description": "XML sitemap of public 3lemne URLs.",
+      "mimeType": "application/xml"
+    }
+  ]
+}

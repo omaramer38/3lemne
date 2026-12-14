@@ -279,46 +279,5 @@
         </section>
     </main>
 
-    <footer class="bg-white border-t border-slate-100 py-12">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div class="flex flex-col md:flex-row justify-between items-center gap-8">
-                <div class="flex items-center gap-3">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-lg font-extrabold text-white shadow-lg">
-                        3
-                    </div>
-                    <span class="text-xl font-black text-slate-900 tracking-tight">3lemne</span>
-                </div>
-
-                <div class="flex items-center gap-6">
-                    @php
-                        $fb = \App\Models\Setting::get('support_facebook');
-                        $ig = \App\Models\Setting::get('support_instagram');
-                        $email = \App\Models\Setting::get('support_email');
-                    @endphp
-
-                    @if($fb && $fb !== '#')
-                        <a href="{{ $fb }}" target="_blank" class="text-slate-400 hover:text-indigo-600 transition-colors">
-                            <i data-lucide="facebook" class="w-6 h-6"></i>
-                        </a>
-                    @endif
-
-                    @if($ig && $ig !== '#')
-                        <a href="{{ $ig }}" target="_blank" class="text-slate-400 hover:text-indigo-600 transition-colors">
-                            <i data-lucide="instagram" class="w-6 h-6"></i>
-                        </a>
-                    @endif
-
-                    @if($email)
-                        <a href="mailto:{{ $email }}" class="text-slate-400 hover:text-indigo-600 transition-colors">
-                            <i data-lucide="mail" class="w-6 h-6"></i>
-                        </a>
-                    @endif
-                </div>
-
-                <p class="text-slate-400 text-sm">
-                    &copy; {{ date('Y') }} 3lemne. {{ $t('All rights reserved.', 'جميع الحقوق محفوظة.') }}
-                </p>
-            </div>
-        </div>
-    </footer>
+    @include('partials.marketing-footer')
 @endsection

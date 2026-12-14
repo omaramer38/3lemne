@@ -66,5 +66,74 @@
 
         @yield('content')
     </div>
+
+    <script>
+        (() => {
+            if (typeof navigator === 'undefined' || !('modelContext' in navigator)) {
+                return;
+            }
+
+            const modelContext = navigator.modelContext;
+            const tools = [
+                {
+                    name: 'get_platform_info',
+                    description: 'Get an overview of 3lemne, its features for teachers, and key public pages.',
+                    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+                    execute: async () => ({
+                        content: [{
+                            type: 'text',
+                            text: JSON.stringify({
+                                name: '3lemne',
+                                url: 'https://3lemne.com',
+                                languages: ['ar', 'en'],
+                                features: [
+                                    'Student & group management',
+                                    'Videos, playlists & study materials',
+                                    'Timed quizzes, question banks & assignments',
+                                    'Paymob subscription checkout & coupons'
+                                ],
+                                pages: {
+                                    home: 'https://3lemne.com/',
+                                    about: 'https://3lemne.com/about',
+                                    contact: 'https://3lemne.com/contact',
+                                    privacy: 'https://3lemne.com/privacy-policy',
+                                    terms: 'https://3lemne.com/terms-of-service'
+                                }
+                            })
+                        }]
+                    })
+                },
+                {
+                    name: 'get_support_contact',
+                    description: 'Get official customer support contact details for 3lemne.',
+                    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+                    execute: async () => ({
+                        content: [{
+                            type: 'text',
+                            text: JSON.stringify({
+                                contactPage: 'https://3lemne.com/contact',
+                                llmsTxt: 'https://3lemne.com/llms.txt'
+                            })
+                        }]
+                    })
+                }
+            ];
+
+            if (typeof modelContext.registerTool === 'function') {
+                tools.forEach((tool) => {
+                    try {
+                        modelContext.registerTool(tool);
+                    } catch (_) {
+                        // Ignore duplicate or unsupported registration errors.
+                    }
+                });
+            } else if (typeof modelContext.provideContext === 'function') {
+                try {
+                    modelContext.provideContext({ tools });
+                } catch (_) {
+                }
+            }
+        })();
+    </script>
 </body>
 </html>

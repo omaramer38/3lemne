@@ -27,6 +27,10 @@ use App\Http\Controllers\ImageProxyController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', LandingPageController::class)->name('landing');
+Route::view('/about', 'pages.about')->name('about');
+Route::view('/contact', 'pages.contact')->name('contact');
+Route::view('/privacy-policy', 'pages.privacy')->name('privacy');
+Route::view('/terms-of-service', 'pages.terms')->name('terms');
 
 // ─── Student Auth (phone + password login) ────────────────────────────────────
 Route::middleware('guest')->group(function () {

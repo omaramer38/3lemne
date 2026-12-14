@@ -1,0 +1,22 @@
+# 3lemne
+
+> 3lemne (https://3lemne.com) is an online learning management platform built for teachers in Egypt and the Arab world to manage students, lessons, playlists, quizzes, assignments, and subscriptions in Arabic and English.
+
+## Core Features
+- **Student & Group Management**: Organize student accounts, subject access, and performance tracking in one place.
+- **Organized Content Delivery**: Publish video lessons, playlists, and downloadable study materials with controlled access.
+- **Quizzes & Question Banks**: Create timed quizzes, question banks, and assignments with automated grading and analytics.
+- **Subscription & Payment Flow**: Offer tiered teacher plans with Paymob checkout, coupon discounts, and instant activation.
+- **Bilingual & Theme Ready**: Full Arabic (RTL) and English (LTR) support with light and dark modes.
+
+## Key Pages
+- [Home](https://3lemne.com/): Platform overview, features, how to subscribe, and active subscription plans.
+- [About Us](https://3lemne.com/about): Information about 3lemne and its mission for teachers.
+- [Contact Us](https://3lemne.com/contact): Direct support via WhatsApp, phone, and email.
+- [Privacy Policy](https://3lemne.com/privacy-policy): Data protection and privacy practices.
+- [Terms of Service](https://3lemne.com/terms-of-service): Subscription and usage terms.
+- [Sitemap](https://3lemne.com/sitemap.xml): XML sitemap of public pages.
+
+## Agent & Machine-Readable Resources
+- [MCP Server Card](https://3lemne.com/.well-known/mcp/server-card.json): Model Context Protocol discovery metadata.
+- Markdown content negotiation is supported on public marketing pages via `Accept: text/markdown`.
