@@ -67,17 +67,10 @@
         @yield('content')
     </div>
 
+    <form hidden toolname="view_3lemne_plans" tooldescription="Browse 3lemne subscription plans for teachers" action="{{ url('/#plans') }}" method="GET"></form>
+
     <script>
         (() => {
-            const modelContext =
-                (typeof document !== 'undefined' && document.modelContext) ||
-                (typeof navigator !== 'undefined' && navigator.modelContext) ||
-                null;
-
-            if (!modelContext) {
-                return;
-            }
-
             const tools = [
                 {
                     name: 'get_platform_info',
@@ -125,19 +118,18 @@
                 }
             ];
 
-            if (typeof modelContext.registerTool === 'function') {
+            if (typeof document !== 'undefined' && document.modelContext && typeof document.modelContext.registerTool === 'function') {
                 tools.forEach((tool) => {
                     try {
-                        Promise.resolve(modelContext.registerTool(tool)).catch(() => {});
-                    } catch (_) {
-                        // Ignore duplicate or unsupported registration errors.
-                    }
+                        Promise.resolve(document.modelContext.registerTool(tool)).catch(() => {});
+                    } catch (_) {}
                 });
-            } else if (typeof modelContext.provideContext === 'function') {
-                try {
-                    modelContext.provideContext({ tools });
-                } catch (_) {
-                }
+            } else if (typeof navigator !== 'undefined' && navigator.modelContext && typeof navigator.modelContext.registerTool === 'function') {
+                tools.forEach((tool) => {
+                    try {
+                        Promise.resolve(navigator.modelContext.registerTool(tool)).catch(() => {});
+                    } catch (_) {}
+                });
             }
         })();
     </script>
