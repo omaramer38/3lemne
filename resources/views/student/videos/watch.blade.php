@@ -66,6 +66,11 @@
                                 <i data-lucide="eye" class="h-3 w-3"></i>
                                 {{ __('مشاهداتك:') }} {{ $usedViews ?? 1 }} / {{ $maxViews }}
                             </span>
+                            @if (!empty($sessionWindowHours))
+                                <span class="text-[11px] font-medium text-slate-400">
+                                    ({{ __('العودة أو تحديث الصفحة خلال') }} {{ $sessionWindowHours }} {{ __('ساعات لا يُخصم') }})
+                                </span>
+                            @endif
                         @endif
                     </div>
                     <h1 class="text-2xl font-black text-white">{{ $material->name }}</h1>

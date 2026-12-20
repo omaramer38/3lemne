@@ -93,11 +93,26 @@ class StudentPlaylistController extends Controller
         $teacher = $material->subject?->teacher;
         $plan = $teacher?->plan;
 
+        // Smart viewing session window: refreshing / losing internet / finishing the video
+        // within the same window will NOT consume another view or double-count bandwidth.
+        $durationMinutes = (int) ceil(((int) ($material->video_duration_seconds ?? 0)) / 60);
+        $sessionWindowHours = $durationMinutes > 0
+            ? min(6, max(2, (int) ceil(($durationMinutes * 2) / 60)))
+            : 4;
+        $windowCutoff = now()->subHours($sessionWindowHours);
+
+        $latestViewAt = $material->views()
+            ->where('student_id', $student->id)
+            ->latest('created_at')
+            ->value('created_at');
+
+        $isActiveSession = $latestViewAt && \Carbon\Carbon::parse($latestViewAt)->greaterThanOrEqualTo($windowCutoff);
+
         // Enforce per-student view limit (material override -> plan default -> 0 unlimited)
         $maxViews = (int) ($material->max_views_per_student ?? $plan?->max_video_views_per_student ?? 0);
         $usedViews = (int) $material->views()->where('student_id', $student->id)->count();
 
-        if ($maxViews > 0 && $usedViews >= $maxViews) {
+        if ($maxViews > 0 && !$isActiveSession && $usedViews >= $maxViews) {
             abort(403, app()->getLocale() === 'ar'
                 ? "لقد استنفدت عدد المشاهدات المسموح بها لهذا الفيديو ({$maxViews} مرات)."
                 : "You have reached the maximum allowed views ({$maxViews}) for this video.");
@@ -113,8 +128,8 @@ class StudentPlaylistController extends Controller
                 ? $usage->effectiveBandwidthLimitBytes($planBandwidthGb)
                 : 0;
 
-            // Hard teacher quota gate (plan quota + any admin bonus GB) — protects platform owner from runaway Bunny bills
-            if ($bandwidthLimitBytes > 0 && (int) $usage->estimated_bandwidth_bytes >= $bandwidthLimitBytes) {
+            // Hard teacher quota gate (plan quota + any admin bonus GB) — allows finishing an already-active session
+            if (!$isActiveSession && $bandwidthLimitBytes > 0 && (int) $usage->estimated_bandwidth_bytes >= $bandwidthLimitBytes) {
                 abort(403, app()->getLocale() === 'ar'
                     ? 'تم الوصول للحد الأقصى لمشاهدات الفيديو هذا الشهر لهذه المادة. يرجى التواصل مع المدرس.'
                     : 'Monthly video bandwidth quota reached for this teacher.');
@@ -122,21 +137,33 @@ class StudentPlaylistController extends Controller
 
             $signedEmbedUrl = $bunnyStream->buildSignedEmbedUrl($material->external_video_id);
 
-            // Conservative chunked session estimate (~file size capped to 350 MB, min 50 MB)
-            $estimatedBytes = max(50 * 1024 * 1024, min((int) $material->file_size_bytes, 350 * 1024 * 1024));
-            \App\Models\TeacherVideoUsage::recordPlaybackAtomic($teacher->id, $estimatedBytes);
+            // Only count estimated bandwidth once per viewing session (not on every F5 refresh)
+            if (!$isActiveSession) {
+                $estimatedBytes = max(50 * 1024 * 1024, min((int) $material->file_size_bytes, 350 * 1024 * 1024));
+                \App\Models\TeacherVideoUsage::recordPlaybackAtomic($teacher->id, $estimatedBytes);
+            }
         }
 
-        $material->views()->create([
-            'student_id' => $student->id,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-        ]);
+        if (!$isActiveSession) {
+            $material->views()->create([
+                'student_id' => $student->id,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+            $usedViews++;
+        }
 
-        $usedViews++;
         $isPublicAccess = !$this->resolveAuthenticatedStudent($request);
 
-        return view('student.videos.watch', compact('material', 'student', 'isPublicAccess', 'signedEmbedUrl', 'usedViews', 'maxViews'));
+        return view('student.videos.watch', compact(
+            'material',
+            'student',
+            'isPublicAccess',
+            'signedEmbedUrl',
+            'usedViews',
+            'maxViews',
+            'sessionWindowHours'
+        ));
     }
 
     private function resolveStudent(Request $request, ?Playlist $playlist): ?Student
