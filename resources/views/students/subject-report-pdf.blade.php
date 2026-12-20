@@ -198,27 +198,66 @@
         @endif
     </div>
 
+    @if(!empty($unitEvaluations) && $unitEvaluations->isNotEmpty())
+        <div class="section">
+            <div class="sec-title">{{ $t('Unit-by-Unit Mastery Evaluation', 'تقييم الطالب على كل وحدة دراسية') }}</div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>{{ $t('Unit', 'الوحدة') }}</th>
+                        <th>{{ $t('Correct / Total', 'الإجابات الصحيحة') }}</th>
+                        <th>{{ $t('Mastery %', 'نسبة الإتقان') }}</th>
+                        <th>{{ $t('Evaluation', 'التقييم') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($unitEvaluations as $unit)
+                        @php
+                            $uPct = $unit['pct'];
+                            $uBadge = $uPct >= 80 ? 'b-green' : ($uPct >= 60 ? 'b-amber' : 'b-red');
+                            $uLabel = $uPct >= 80 ? $t('Mastered', 'ممتاز') : ($uPct >= 60 ? $t('Good', 'جيد') : $t('Needs Review', 'يحتاج مراجعة'));
+                        @endphp
+                        <tr>
+                            <td><strong>{{ $shape($unit['unit_name']) }}</strong></td>
+                            <td>{{ $unit['correct_count'] }} / {{ $unit['total_answered'] }}</td>
+                            <td><strong>{{ $uPct }}%</strong></td>
+                            <td><span class="badge {{ $uBadge }}">{{ $uLabel }}</span></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
+
     <div class="section">
-        <div class="sec-title">{{ $t('Assignments Record', 'سجل الواجبات') }}</div>
-        @if($submissions->isEmpty())
+        <div class="sec-title">{{ $t('Assignments Record (Detailed)', 'سجل الواجبات التفصيلي') }}</div>
+        @php $assignmentsList = !empty($allAssignments) ? $allAssignments : collect(); @endphp
+        @if($assignmentsList->isEmpty() && $submissions->isEmpty())
             <p style="color:#64748b; text-align: {{ $isAr ? 'right' : 'left' }};">{{ $t('No assignments recorded for this subject.', 'لا توجد واجبات مسجلة لهذه المادة.') }}</p>
         @else
             <table class="data">
                 <thead>
                     <tr>
                         <th>{{ $t('Assignment', 'الواجب') }}</th>
-                        <th>{{ $t('Submitted At', 'تاريخ التسليم') }}</th>
+                        <th>{{ $t('Due / Submitted', 'الموعد / التسليم') }}</th>
                         <th>{{ $t('Status', 'الحالة') }}</th>
                         <th>{{ $t('Score', 'الدرجة') }}</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($submissions as $sub)
+                    @foreach($assignmentsList as $assign)
+                        @php
+                            $sub = !empty($submissionsByAssignment) ? $submissionsByAssignment->get($assign->id) : null;
+                            $status = $sub?->status ?? ($assign->due_time && $assign->due_time->isPast() ? 'missed' : 'pending');
+                            $statusMap = ['submitted'=>'b-green','graded'=>'b-green','late'=>'b-amber','missed'=>'b-red','pending'=>'b-amber'];
+                            $statusAr = ['submitted'=>'مسلّم','graded'=>'متصحح','late'=>'متأخر','missed'=>'لم يسلّم','pending'=>'قيد الانتظار'];
+                            $statusEn = ['submitted'=>'Submitted','graded'=>'Graded','late'=>'Late','missed'=>'Missed','pending'=>'Pending'];
+                        @endphp
                         <tr>
-                            <td>{{ $shape($sub->assignment?->title) }}</td>
-                            <td>{{ $sub->submitted_at?->format('Y-m-d H:i') ?? '—' }}</td>
-                            <td>{{ $sub->status }}</td>
-                            <td>{{ $sub->score !== null ? $sub->score . ' / ' . ($sub->assignment?->total_points ?? 100) : '—' }}</td>
+                            <td>{{ $shape($assign->title) }}</td>
+                            <td>{{ ($sub?->submitted_at ?? $assign->due_time)?->format('Y-m-d H:i') ?? '—' }}</td>
+                            <td><span class="badge {{ $statusMap[$status] ?? 'b-amber' }}">{{ $isAr ? $shape($statusAr[$status] ?? $status) : ($statusEn[$status] ?? $status) }}</span></td>
+                            <td>{{ ($sub && $sub->score !== null) ? $sub->score . ' / ' . ($assign->total_points ?? 100) : '—' }}</td>
                         </tr>
                     @endforeach
                 </tbody>

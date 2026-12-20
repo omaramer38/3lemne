@@ -198,15 +198,51 @@ class StudentProfileController extends Controller
             ->latest('issued_at')
             ->get();
 
+        $subjectIds = $subjects->pluck('id');
         $takenQuizIds = $quizAttempts->pluck('quiz_id')->all();
-        $untakenQuizzes = $subjects->isNotEmpty()
-            ? Quiz::whereIn('subject_id', $subjects->pluck('id'))
+        $untakenQuizzes = $subjectIds->isNotEmpty()
+            ? Quiz::whereIn('subject_id', $subjectIds)
                 ->where('is_active', true)
                 ->whereNotIn('id', $takenQuizIds)
                 ->with(['subject:id,name,user_id', 'subject.teacher:id,name'])
                 ->orderByDesc('start_time')
                 ->get()
             : collect();
+
+        // All active assignments across student's subjects (so missed/pending also appear in report)
+        $submissionsByAssignment = $submissions->keyBy('assignment_id');
+        $allAssignments = $subjectIds->isNotEmpty()
+            ? \App\Models\Assignment::whereIn('subject_id', $subjectIds)
+                ->where('is_active', true)
+                ->with('subject:id,name')
+                ->orderByDesc('due_time')
+                ->get()
+            : collect();
+
+        // Single-query per-unit mastery evaluation (zero N+1)
+        $unitEvaluations = \Illuminate\Support\Facades\DB::table('quiz_responses')
+            ->join('quiz_attempts', 'quiz_responses.quiz_attempt_id', '=', 'quiz_attempts.id')
+            ->join('quiz_questions', 'quiz_responses.quiz_question_id', '=', 'quiz_questions.id')
+            ->join('questions', 'quiz_questions.question_id', '=', 'questions.id')
+            ->join('units', 'questions.unit_id', '=', 'units.id')
+            ->join('subjects', 'units.subject_id', '=', 'subjects.id')
+            ->where('quiz_attempts.student_id', $student->id)
+            ->where('quiz_attempts.is_completed', true)
+            ->selectRaw('units.id as unit_id, units.name as unit_name, subjects.name as subject_name, COUNT(*) as total_answered, SUM(CASE WHEN quiz_responses.is_correct = 1 THEN 1 ELSE 0 END) as correct_count')
+            ->groupBy('units.id', 'units.name', 'subjects.name')
+            ->orderBy('subjects.name')
+            ->orderBy('units.name')
+            ->get()
+            ->map(function ($u) {
+                $pct = $u->total_answered > 0 ? round(($u->correct_count / $u->total_answered) * 100, 1) : 0;
+                return [
+                    'unit_name' => $u->unit_name,
+                    'subject_name' => $u->subject_name,
+                    'total_answered' => (int) $u->total_answered,
+                    'correct_count' => (int) $u->correct_count,
+                    'pct' => $pct,
+                ];
+            });
 
         // Executive per-subject summary (zero extra DB queries — computed from loaded collections)
         $attemptsBySubject = $quizAttempts->groupBy(fn ($a) => $a->quiz?->subject_id);
@@ -249,14 +285,16 @@ class StudentProfileController extends Controller
             return response()->view('student.profile.pdf', compact(
                 'student', 'subjects', 'quizAttempts', 'submissions',
                 'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
-                'certificates', 'untakenQuizzes', 'subjectSummaries', 'lang'
+                'certificates', 'untakenQuizzes', 'subjectSummaries',
+                'allAssignments', 'submissionsByAssignment', 'unitEvaluations', 'lang'
             ));
         }
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('student.profile.pdf', compact(
             'student', 'subjects', 'quizAttempts', 'submissions',
             'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
-            'certificates', 'untakenQuizzes', 'subjectSummaries', 'lang'
+            'certificates', 'untakenQuizzes', 'subjectSummaries',
+            'allAssignments', 'submissionsByAssignment', 'unitEvaluations', 'lang'
         ))->setPaper('a4');
 
         return $pdf->download("student-report-{$student->id}-{$lang}.pdf");
