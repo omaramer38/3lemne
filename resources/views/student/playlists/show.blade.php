@@ -2,6 +2,28 @@
 
 @section('content')
 <div class="space-y-8 pb-20">
+    <!-- Top Back Navigation -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        @if (empty($isPublicAccess))
+            <a href="{{ route('student.subjects.show', $playlist->subject_id) }}"
+                class="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:border-indigo-400/50 hover:bg-white/10 hover:text-white">
+                <i data-lucide="arrow-right" class="h-4 w-4 ltr:rotate-180"></i>
+                <span>{{ __('العودة للمادة') }}</span>
+            </a>
+            <a href="{{ route('student.dashboard') }}"
+                class="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-xs font-bold text-slate-300 transition hover:bg-white/10 hover:text-white">
+                <i data-lucide="layout-dashboard" class="h-4 w-4"></i>
+                <span>{{ __('لوحة الطالب') }}</span>
+            </a>
+        @else
+            <button type="button" onclick="window.history.length > 1 ? window.history.back() : window.location.href='{{ route('student.login') }}'"
+                class="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-bold text-slate-200 transition hover:bg-white/10 hover:text-white">
+                <i data-lucide="arrow-right" class="h-4 w-4 ltr:rotate-180"></i>
+                <span>{{ __('رجوع') }}</span>
+            </button>
+        @endif
+    </div>
+
     <!-- Playlist Header -->
     <div class="rounded-[2rem] border border-white/10 bg-white/5 p-8 shadow-2xl backdrop-blur">
         <div class="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
@@ -51,13 +73,13 @@
                         @if($material->isVideo())
                             <div class="flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-emerald-400">
                                 <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 {{ $isWatched ? '' : 'animate-pulse' }}"></span>
-                                Video
+                                {{ $material->isBunnyVideo() ? __('فيديو محمي') : __('فيديو') }}
                             </div>
                         @endif
                         @if($isWatched)
                             <div class="flex items-center gap-1.5 rounded-full bg-green-500 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-white shadow-lg shadow-green-500/20">
                                 <i data-lucide="check-circle-2" class="h-3 w-3"></i>
-                                WATCHED
+                                {{ __('تمت المشاهدة') }}
                             </div>
                         @endif
                     </div>
@@ -67,9 +89,9 @@
                     <h3 class="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors">{{ $material->name }}</h3>
                     <p class="mt-2 text-sm text-slate-400 line-clamp-2">
                         @if($isWatched)
-                            {{ __('You have already watched this lesson.') }}
+                            {{ __('لقد شاهدت هذا الدرس بالفعل.') }}
                         @else
-                            {{ $material->isVideo() ? __('Watch and follow the lesson.') : __('Download reference materials.') }}
+                            {{ $material->isVideo() ? __('شاهد وتابع شرح الدرس.') : __('تحميل ملفات ومرفقات الدرس.') }}
                         @endif
                     </p>
                 </div>
@@ -78,7 +100,7 @@
                     @if($material->isVideo())
                         <a href="{{ route('student.materials.watch', $material) }}" class="flex w-full items-center justify-center gap-2 rounded-2xl {{ $isWatched ? 'bg-emerald-500 text-white' : 'bg-white text-slate-900' }} px-6 py-4 text-sm font-black transition-all hover:bg-emerald-400 hover:scale-[1.02] active:scale-95">
                             <i data-lucide="{{ $isWatched ? 'refresh-cw' : 'play-circle' }}" class="h-5 w-5"></i>
-                            {{ $isWatched ? __('Watch Again') : __('Watch Now') }}
+                            {{ $isWatched ? __('مشاهدة مرة أخرى') : __('مشاهدة الآن') }}
                         </a>
                     @else
                         <a href="{{ asset('storage/' . $material->file_path) }}" download class="flex w-full items-center justify-center gap-2 rounded-2xl bg-white/10 px-6 py-4 text-sm font-black text-white transition-all hover:bg-white/20">
