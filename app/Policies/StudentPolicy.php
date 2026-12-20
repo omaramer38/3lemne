@@ -49,10 +49,19 @@ class StudentPolicy
 
     /**
      * Determine whether the user can delete the model.
+     * A teacher cannot globally delete a student who is also enrolled with other teachers.
      */
     public function delete(User $user, Student $student): bool
     {
-        return $this->isTeacherOfStudent($user, $student);
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        if (!$this->isTeacherOfStudent($user, $student)) {
+            return false;
+        }
+
+        return !$student->subjects()->where('subjects.user_id', '!=', $user->id)->exists();
     }
 
     /**

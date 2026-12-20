@@ -46,6 +46,18 @@
                     {{ __($stats['performance_label']) }}
                 </span>
             @endif
+            @isset($subject)
+                <a href="{{ route('subject.students.report-pdf', [$subject, $student, 'lang' => 'ar']) }}"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-sm">
+                    <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                    {{ __('تقرير ولي الأمر PDF') }}
+                </a>
+                <a href="{{ route('subject.students.report-pdf', [$subject, $student, 'lang' => 'en']) }}"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                    EN PDF
+                </a>
+            @endisset
             {{-- Student Login Link --}}
             @if($student->phone)
                 <a href="{{ $studentLoginUrl }}"
@@ -1032,25 +1044,31 @@
         <div x-show="tab === 'edit'" x-cloak>
             <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-6 shadow-sm max-w-lg">
                 <h3 class="font-bold app-title text-sm mb-4">{{ __('تعديل بيانات الطالب') }}</h3>
+                @if(!empty($isSharedStudent) && !auth()->user()?->isAdmin())
+                    <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                        {{ __('هذا الطالب مشترك مع مدرسين آخرين على المنصة. لحماية حسابه وبياناته عند المدرسين الآخرين، يمكنك تعديل مجموعته في مادتك فقط.') }}
+                    </div>
+                @endif
                 <form action="{{ route('subject.students.update', [$subject, $student]) }}" method="POST" class="space-y-4">
                     @csrf @method('PATCH')
+                    @php $lockIdentity = !empty($isSharedStudent) && !auth()->user()?->isAdmin(); @endphp
                     <div>
                         <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('الاسم الكامل') }}</label>
-                        <input type="text" name="full_name" value="{{ old('full_name', $student->full_name) }}"
-                               class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none" required>
+                        <input type="text" name="full_name" value="{{ old('full_name', $student->full_name) }}" @disabled($lockIdentity)
+                               class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed" {{ $lockIdentity ? '' : 'required' }}>
                         @error('full_name')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                     </div>
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('تليفون الطالب') }}</label>
-                            <input type="text" name="phone" value="{{ old('phone', $student->phone) }}" dir="ltr"
-                                   class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none" required>
+                            <input type="text" name="phone" value="{{ old('phone', $student->phone) }}" dir="ltr" @disabled($lockIdentity)
+                                   class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed" {{ $lockIdentity ? '' : 'required' }}>
                             @error('phone')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                         </div>
                         <div>
                             <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('تليفون ولي الأمر') }}</label>
-                            <input type="text" name="parents_phone" value="{{ old('parents_phone', $student->parents_phone) }}" dir="ltr"
-                                   class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none">
+                            <input type="text" name="parents_phone" value="{{ old('parents_phone', $student->parents_phone) }}" dir="ltr" @disabled($lockIdentity)
+                                   class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none disabled:opacity-60 disabled:cursor-not-allowed">
                         </div>
                     </div>
                     <div>

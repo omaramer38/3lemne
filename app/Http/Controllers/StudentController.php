@@ -199,6 +199,9 @@ class StudentController extends Controller
             $studentGroup = $subject->groups()->find($studentWithPivot->pivot->group_id);
         }
 
+        $student->loadMissing('subjects');
+        $isSharedStudent = $student->subjects->contains(fn ($s) => (int) $s->user_id !== (int) Auth::id());
+
         $subjectQuizzes = $subject->quizzes()
             ->with('groups')
             ->get()
@@ -392,12 +395,15 @@ class StudentController extends Controller
             ->get()
             ->keyBy('assignment_id');
 
-        $assignmentSummaries = $subjectAssignments->map(function ($assignment) use ($assignmentSubmissions, $student) {
+        $assignmentSummaries = $subjectAssignments->map(function ($assignment) use ($assignmentSubmissions) {
             $submission = $assignmentSubmissions->get($assignment->id);
+            $status = $submission?->status
+                ?? ($assignment->due_time && $assignment->due_time->isPast() ? 'missed' : 'pending');
+
             return (object) [
                 'assignment'   => $assignment,
                 'submission'   => $submission,
-                'status'       => $assignment->getSubmissionStatusForStudent($student->id),
+                'status'       => $status,
                 'score'        => $submission?->score,
                 'total_points' => $assignment->total_points,
             ];
@@ -427,7 +433,8 @@ class StudentController extends Controller
             'totalMaterialsCount',
             'watchPercentage',
             'assignmentSummaries',
-            'assignmentStats'
+            'assignmentStats',
+            'isSharedStudent'
         ));
     }
 
@@ -436,6 +443,25 @@ class StudentController extends Controller
         $this->authorize('update', $student);
         abort_unless($subject->students()->whereKey($student->id)->exists(), 404);
 
+        $isSharedStudent = $student->subjects()
+            ->where('subjects.user_id', '!=', Auth::id())
+            ->exists();
+
+        if ($isSharedStudent && !Auth::user()->isAdmin()) {
+            $request->validate([
+                'group_id' => ['nullable', 'integer'],
+            ]);
+
+            if ($request->has('group_id')) {
+                $groupId = $request->group_id ?: null;
+                $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
+            }
+
+            return redirect()
+                ->route('subject.students.show', [$subject, $student])
+                ->with('success', __('تم تحديث مجموعة الطالب في هذه المادة فقط (حساب الطالب مشترك مع مدرسين آخرين).'));
+        }
+
         $validated = $this->validateStudent($request, $student);
         $student->update($validated);
 
@@ -443,8 +469,6 @@ class StudentController extends Controller
             $groupId = $request->group_id ?: null;
             $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
         }
-
-        // No duplicate users row needed — students authenticate directly against the students table.
 
         return redirect()
             ->route('subject.students.show', [$subject, $student])
