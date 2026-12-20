@@ -12,14 +12,6 @@ class SystemLoadControl
     {
         $start = microtime(true);
         $monitor = app(SystemLoadMonitor::class);
-        $status = $monitor->getSystemLoadStatus();
-
-        if ($status === SystemLoadMonitor::STATUS_CRITICAL && !$this->isCriticalRoute($request)) {
-            if ($request->expectsJson()) {
-                return response()->json(['error' => 'System is currently under heavy load. Read-only mode active.'], 503);
-            }
-            abort(503, 'النظام تحت ضغط عالٍ حالياً. يرجى المحاولة بعد قليل.');
-        }
 
         $response = $next($request);
 

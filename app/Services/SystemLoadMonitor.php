@@ -210,7 +210,8 @@ class SystemLoadMonitor
         ];
 
         try {
-            if (!class_exists('Redis') && !interface_exists('Redis')) {
+            $usesRedis = config('cache.default') === 'redis' || config('queue.default') === 'redis';
+            if (!$usesRedis || (!class_exists('Redis') && !interface_exists('Redis'))) {
                 return $metrics;
             }
 
