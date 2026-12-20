@@ -24,6 +24,7 @@
             ['route' => 'sessions.index', 'icon' => 'calendar-clock', 'label' => __('Sessions')],
             ['route' => 'schedule.weekly', 'icon' => 'calendar-days', 'label' => __('Weekly Schedule')],
             ['route' => 'certificates.index', 'icon' => 'award', 'label' => __('الشهادات')],
+            ['route' => 'storage.index', 'icon' => 'hard-drive', 'label' => __('إدارة المساحة')],
             ['route' => 'tutorials.index', 'icon' => 'monitor-play', 'label' => __('System Tutorials')],
         ]
         : [

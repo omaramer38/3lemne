@@ -109,11 +109,27 @@
 
         <!-- Submissions Table -->
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
+            @php
+                $cleanableFilesCount = $submissions->filter(
+                    fn ($s) => !$s->is_file_deleted && !empty($s->file_path) && in_array($s->status, ['graded', 'missed'], true)
+                )->count();
+            @endphp
             <div class="p-6 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <h2 class="text-xl font-bold text-gray-900">{{ __('قائمة تسليمات الطلاب') }}</h2>
                     <p class="text-sm text-gray-500 mt-0.5">{{ __('إجمالي الطلاب المؤهلين:') }} {{ $eligibleStudents->count() }} {{ __('طالب') }}</p>
                 </div>
+                @if ($cleanableFilesCount > 0)
+                    <form method="POST" action="{{ route('assignments.clean-files', [$subject, $assignment]) }}"
+                        onsubmit="return confirm('{{ __('سيتم حذف جميع ملفات التسليمات المصحّحة لهذا الواجب لتوفير المساحة مع الاحتفاظ بالدرجات وملاحظات الـ AI كاملة. هل تريد المتابعة؟') }}')">
+                        @csrf
+                        <button type="submit"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm font-bold text-amber-800 transition hover:bg-amber-100">
+                            <i data-lucide="hard-drive" class="w-4 h-4"></i>
+                            <span>{{ __('تنظيف ملفات الواجب المصححة') }} ({{ $cleanableFilesCount }})</span>
+                        </button>
+                    </form>
+                @endif
             </div>
 
             <div class="overflow-x-auto">
