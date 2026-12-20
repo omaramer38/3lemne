@@ -194,14 +194,6 @@
             </div>
 
             <div class="flex items-center gap-2 flex-wrap">
-                @isset($subject)
-                    <a href="{{ route('subject.students.report-pdf', [$subject, $student]) }}"
-                       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-sm">
-                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
-                        <span>{{ __('تقرير ولي الأمر PDF') }}</span>
-                    </a>
-                @endisset
-
                 <a href="{{ $studentLoginUrl }}" target="_blank"
                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-sky-700 dark:text-sky-300 hover:text-sky-900 hover:bg-white/70 dark:hover:bg-slate-800/70 transition">
                     <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
@@ -244,6 +236,7 @@
                 ['id' => 'assignments',  'label' => __('الواجبات'),          'icon' => 'file-text'],
                 ['id' => 'videos',       'label' => __('الفيديوهات'),        'icon' => 'play-circle'],
                 ['id' => 'payments',     'label' => __('المدفوعات'),         'icon' => 'credit-card'],
+                ['id' => 'certificates', 'label' => __('الشهادات'),          'icon' => 'award'],
                 ['id' => 'edit',         'label' => __('تعديل البيانات'),    'icon' => 'settings'],
             ] as $t)
                 <button
@@ -1041,6 +1034,54 @@
         {{-- ─────────────────────────────────────────
              TAB: EDIT
         ───────────────────────────────────────── --}}
+        {{-- ─────────────────────────────────────────
+             TAB: CERTIFICATES (Teacher-scoped)
+        ───────────────────────────────────────── --}}
+        <div x-show="tab === 'certificates'" x-cloak>
+            <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-5 sm:p-6 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <div>
+                        <h3 class="font-extrabold app-title text-base flex items-center gap-2">
+                            <i data-lucide="award" class="w-5 h-5 text-amber-500"></i>
+                            <span>{{ __('الشهادات الصادرة للطالب في هذه المادة') }} ({{ isset($studentCertificates) ? $studentCertificates->count() : 0 }})</span>
+                        </h3>
+                        <p class="text-xs app-muted mt-1">{{ __('تظهر هنا الشهادات الصادرة منك أنت فقط لهذا الطالب، ولا يمكنك رؤية شهادات المدرسين الآخرين.') }}</p>
+                    </div>
+                    <a href="{{ route('certificates.index') }}" class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>{{ __('إصدار شهادة جديدة') }}</span>
+                    </a>
+                </div>
+
+                @if(isset($studentCertificates) && $studentCertificates->isNotEmpty())
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        @foreach($studentCertificates as $cert)
+                            <div class="rounded-2xl border border-amber-200/70 bg-amber-50/40 dark:border-amber-500/20 dark:bg-amber-500/5 p-4 flex flex-col justify-between gap-3">
+                                <div>
+                                    <p class="font-black text-sm app-title">{{ $cert->title }}</p>
+                                    @if($cert->score_text)
+                                        <p class="text-xs font-bold text-indigo-600 dark:text-indigo-400 mt-1.5">{{ __('التقدير / الدرجة:') }} {{ $cert->score_text }}</p>
+                                    @endif
+                                    <p class="text-[11px] app-muted mt-1 font-mono" dir="ltr">ID: {{ $cert->issued_code }}</p>
+                                </div>
+                                <div class="flex items-center justify-between gap-2 pt-2 border-t border-amber-200/50 dark:border-amber-500/10">
+                                    <span class="text-[11px] app-muted">{{ $cert->issued_at?->format('Y-m-d') }}</span>
+                                    <a href="{{ route('certificates.download', $cert) }}" class="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition">
+                                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                        <span>PDF</span>
+                                    </a>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @else
+                    <div class="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 p-8 text-center">
+                        <p class="text-sm app-muted font-semibold">{{ __('لم يتم إصدار أي شهادات لهذا الطالب في هذه المادة بعد.') }}</p>
+                    </div>
+                @endif
+            </div>
+        </div>
+
         <div x-show="tab === 'edit'" x-cloak>
             <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-6 shadow-sm max-w-lg">
                 <h3 class="font-bold app-title text-sm mb-4">{{ __('تعديل بيانات الطالب') }}</h3>

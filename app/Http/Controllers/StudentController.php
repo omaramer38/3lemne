@@ -417,6 +417,14 @@ class StudentController extends Controller
             'avg_score' => $assignmentSubmissions->whereNotNull('score')->avg('score'),
         ];
 
+        // Certificates issued by THIS teacher only (strict isolation, single query, zero N+1)
+        $studentCertificates = \App\Models\StudentCertificate::where('student_id', $student->id)
+            ->where('teacher_id', $subject->user_id)
+            ->where(fn ($q) => $q->where('subject_id', $subject->id)->orWhereNull('subject_id'))
+            ->with('template:id,title')
+            ->latest('issued_at')
+            ->get(['id', 'certificate_template_id', 'teacher_id', 'student_id', 'subject_id', 'title', 'score_text', 'issued_code', 'issued_at']);
+
         return view('students.show', compact(
             'subject',
             'student',
@@ -434,7 +442,8 @@ class StudentController extends Controller
             'watchPercentage',
             'assignmentSummaries',
             'assignmentStats',
-            'isSharedStudent'
+            'isSharedStudent',
+            'studentCertificates'
         ));
     }
 
