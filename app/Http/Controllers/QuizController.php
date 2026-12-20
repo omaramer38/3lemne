@@ -226,7 +226,15 @@ class QuizController extends Controller
     public function index(Subject $subject)
     {
         $this->authorize('view', $subject);
-        $quizzes = $subject->quizzes()->with('attempts.student')->paginate(10);
+        $quizzes = $subject->quizzes()
+            ->with('groups:id,name')
+            ->withCount([
+                'questions',
+                'attempts',
+                'attempts as completed_attempts_count' => fn ($q) => $q->where('is_completed', true),
+            ])
+            ->latest()
+            ->paginate(10);
         return view('quizzes.index', compact('subject', 'quizzes'));
     }
 

@@ -820,5 +820,10 @@
     "This quiz is available to every group in the subject using the main start and end time above.": "هذا الاختبار متاح لكل المجموعات في المادة باستخدام وقت البدء والانتهاء الأساسي الموضح أعلاه.",
     "No questions added yet.": "لم يتم إضافة أسئلة بعد.",
     "No student attempts yet": "لا توجد محاولات للطلاب بعد.",
-    "Question image": "صورة السؤال"
+    "Question image": "صورة السؤال",
+    "Questions": "الأسئلة",
+    "Total Score": "الدرجة الكلية",
+    "Manage": "إدارة المادة",
+    "No description yet.": "لا يوجد وصف بعد.",
+    "View": "عرض"
 }

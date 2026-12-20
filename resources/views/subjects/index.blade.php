@@ -185,28 +185,42 @@
         <!-- Cards -->
         <div id="subjectsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-20">
             @forelse ($subjects as $subject)
-                <a href="{{ route('subjects.show', $subject) }}"
-                    class="block bg-white rounded-2xl p-5 border border-gray-100 hover:shadow-md hover:-translate-y-1 transition duration-200 cursor-pointer">
-                    <div class="flex items-center justify-between mb-3">
-                        <h2 class="text-lg font-semibold text-gray-800">{{ $subject->name }}</h2>
-                        <i data-lucide="book" class="w-5 h-5 text-gray-400"></i>
-                    </div>
+                <div class="bg-white rounded-2xl p-5 border border-gray-100 hover:shadow-md hover:-translate-y-1 transition duration-200 flex flex-col justify-between">
+                    <a href="{{ route('subjects.show', $subject) }}" class="block flex-1 cursor-pointer">
+                        <div class="flex items-center justify-between mb-3">
+                            <h2 class="text-lg font-semibold text-gray-800">{{ $subject->name }}</h2>
+                            <i data-lucide="book" class="w-5 h-5 text-gray-400"></i>
+                        </div>
 
-                    <div class="text-sm text-gray-500 space-y-3">
-                        <p>{{ $subject->description ?? 'No description yet.' }}</p>
-                        
-                        <div class="pt-4 border-t border-gray-50 grid grid-cols-2 gap-2 text-xs">
-                            <div>
-                                <p class="text-gray-400">{{ __('Month') }} {{ now()->translatedFormat('M') }}</p>
-                                <p class="font-semibold text-green-600 text-sm">{{number_format($subject->currentMonthProfit())}} {{ __('EGP') }}</p>
-                            </div>
-                            <div>
-                                <p class="text-gray-400">{{ __('Last Month') }}</p>
-                                <p class="font-semibold text-blue-600 text-sm">{{ number_format($subject->lastMonthProfit()) }} {{ __('EGP') }}</p>
+                        <div class="text-sm text-gray-500 space-y-3">
+                            <p>{{ $subject->description ?? __('No description yet.') }}</p>
+                            
+                            <div class="pt-4 border-t border-gray-50 grid grid-cols-2 gap-2 text-xs">
+                                <div>
+                                    <p class="text-gray-400">{{ __('Month') }} {{ now()->translatedFormat('M') }}</p>
+                                    <p class="font-semibold text-green-600 text-sm">{{number_format($subject->currentMonthProfit())}} {{ __('EGP') }}</p>
+                                </div>
+                                <div>
+                                    <p class="text-gray-400">{{ __('Last Month') }}</p>
+                                    <p class="font-semibold text-blue-600 text-sm">{{ number_format($subject->lastMonthProfit()) }} {{ __('EGP') }}</p>
+                                </div>
                             </div>
                         </div>
+                    </a>
+
+                    <div class="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2">
+                        <a href="{{ route('subjects.show', $subject) }}"
+                            class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gray-50 text-gray-700 hover:bg-gray-100 text-xs font-semibold transition">
+                            <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+                            {{ __('Manage') }}
+                        </a>
+                        <a href="{{ route('quizzes.index', $subject) }}"
+                            class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition">
+                            <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i>
+                            {{ __('Quizzes') }}
+                        </a>
                     </div>
-                </a>
+                </div>
             @empty
                 <div
                     class="col-span-full bg-white rounded-2xl p-6 border border-dashed border-gray-300 text-center text-gray-500">

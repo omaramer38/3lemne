@@ -33,15 +33,15 @@
                 <table class="w-full">
                     <thead class="bg-gray-50 border-b border-gray-200">
                         <tr>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Title') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Public Link') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Groups') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Start Time') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('End Time') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Questions') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Total Score') }}</th>
-                            <th class="px-6 py-3 text-left text-sm font-medium text-gray-700">{{ __('Attempts') }}</th>
-                            <th class="px-6 py-3 text-right text-sm font-medium text-gray-700">{{ __('Actions') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Title') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Public Link') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Groups') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Start Time') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('End Time') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Questions') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Total Score') }}</th>
+                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Attempts') }}</th>
+                            <th class="px-6 py-3 text-end text-sm font-medium text-gray-700">{{ __('Actions') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
@@ -64,8 +64,8 @@
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
-                                    @if ($quiz->groups()->exists())
-                                        {{ $quiz->groups()->pluck('name')->join(', ') }}
+                                    @if ($quiz->groups->isNotEmpty())
+                                        {{ $quiz->groups->pluck('name')->join(', ') }}
                                     @else
                                         {{ __('All groups') }}
                                     @endif
@@ -77,32 +77,32 @@
                                     {{ $quiz->end_time->format('d/m/Y H:i') }}
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
-                                    {{ $quiz->questions()->count() }}
+                                    {{ $quiz->questions_count }}
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
                                     {{ number_format($quiz->total_score, 1) }}
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-600">
-                                    {{ $quiz->attempts()->where('is_completed', true)->count() }}
+                                    {{ $quiz->completed_attempts_count }}
                                 </td>
-                                <td class="px-6 py-4 text-right">
+                                <td class="px-6 py-4 text-end">
                                     <div class="flex justify-end gap-2">
                                         <a href="{{ route('quizzes.show', [$subject, $quiz]) }}"
-                                            class="text-blue-600 hover:text-blue-700 text-sm">
+                                            class="text-blue-600 hover:text-blue-700 text-sm" title="{{ __('View') }}">
                                             <i data-lucide="eye" class="w-4 h-4"></i>
                                         </a>
-                                        @if (!$quiz->attempts()->exists())
+                                        @if ($quiz->attempts_count === 0)
                                             <a href="{{ route('quizzes.edit', [$subject, $quiz]) }}"
-                                                class="text-amber-600 hover:text-amber-700 text-sm">
+                                                class="text-amber-600 hover:text-amber-700 text-sm" title="{{ __('Edit') }}">
                                                 <i data-lucide="edit" class="w-4 h-4"></i>
                                             </a>
                                         @endif
                                         <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
-                                            class="text-green-600 hover:text-green-700 text-sm" title="Student Results">
+                                            class="text-green-600 hover:text-green-700 text-sm" title="{{ __('Student Results') }}">
                                             <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
                                         </a>
                                         <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
-                                            class="text-indigo-600 hover:text-indigo-700 text-sm" title="Question Analysis">
+                                            class="text-indigo-600 hover:text-indigo-700 text-sm" title="{{ __('Question Analysis') }}">
                                             <i data-lucide="pie-chart" class="w-4 h-4"></i>
                                         </a>
                                         <form action="{{ route('quizzes.destroy', [$subject, $quiz]) }}" method="POST"
@@ -110,7 +110,7 @@
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" onclick="return confirm('{{ __('Are you sure?') }}')"
-                                                class="text-red-600 hover:text-red-700 text-sm">
+                                                class="text-red-600 hover:text-red-700 text-sm" title="{{ __('Delete') }}">
                                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                                             </button>
                                         </form>

@@ -13,7 +13,10 @@
             </div>
             <p class="text-gray-600">{{ $subject->description ?? __('Manage sessions, students and materials.') }}</p>
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ route('quizzes.index', $subject) }}" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-2 font-medium shadow-sm">
+                <i data-lucide="clipboard-list" class="w-4 h-4"></i> {{ __('Quizzes') }}
+            </a>
             <button onclick="openEditModal()" class="px-4 py-2 bg-white border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center gap-2">
                 <i data-lucide="edit" class="w-4 h-4"></i> {{ __('Edit') }}
             </button>
