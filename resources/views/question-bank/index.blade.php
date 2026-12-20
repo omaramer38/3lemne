@@ -149,13 +149,13 @@
                                     <td class="px-6 py-5 text-end">
                                         <div class="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                                             <button type="button"
-                                                    data-question='{!! json_encode([
+                                                    data-question="{{ json_encode([
                                                         'id' => $question->id,
                                                         'text' => $question->question_text,
                                                         'points' => $question->points,
                                                         'unit_id' => $question->unit_id,
                                                         'answers' => $question->answers->map(fn($a) => ['text' => $a->answer_text, 'is_correct' => $a->is_correct])
-                                                    ]) !!}'
+                                                    ], JSON_UNESCAPED_UNICODE) }}"
                                                     onclick="openEditModal(this.dataset.question)"
                                                     class="p-2 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-colors">
                                                 <i data-lucide="edit-3" class="w-4 h-4"></i>
@@ -200,7 +200,7 @@
                                 </div>
                                 <div class="flex flex-col gap-2">
                                     <button type="button"
-                                            data-question='{!! json_encode([
+                                            data-question="{{ json_encode([
                                                 'id' => $question->id,
                                                 'text' => $question->question_text,
                                                 'image_path' => $question->image_path,
@@ -208,7 +208,7 @@
                                                 'points' => $question->points,
                                                 'unit_id' => $question->unit_id,
                                                 'answers' => $question->answers->map(fn($a) => ['text' => $a->answer_text, 'is_correct' => $a->is_correct])
-                                            ]) !!}'
+                                            ], JSON_UNESCAPED_UNICODE) }}"
                                             onclick="openEditModal(this.dataset.question)"
                                             class="p-3 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 rounded-2xl">
                                         <i data-lucide="edit-3" class="w-5 h-5"></i>

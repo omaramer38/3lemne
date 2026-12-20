@@ -333,7 +333,7 @@
                                 <div>
                                     <p class="text-xs text-gray-500">{{ __('Students') }}</p>
                                     <p class="text-sm font-bold text-gray-800">
-                                        {{ $group->students()->count() }}
+                                        {{ $group->students_count ?? 0 }}
                                     </p>
                                 </div>
                             </div>

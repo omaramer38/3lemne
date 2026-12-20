@@ -198,11 +198,11 @@
                             <div class="pt-4 border-t border-gray-50 grid grid-cols-2 gap-2 text-xs">
                                 <div>
                                     <p class="text-gray-400">{{ __('Month') }} {{ now()->translatedFormat('M') }}</p>
-                                    <p class="font-semibold text-green-600 text-sm">{{number_format($subject->currentMonthProfit())}} {{ __('EGP') }}</p>
+                                    <p class="font-semibold text-green-600 text-sm">{{ number_format($subjectCurrentProfits[$subject->id] ?? 0) }} {{ __('EGP') }}</p>
                                 </div>
                                 <div>
                                     <p class="text-gray-400">{{ __('Last Month') }}</p>
-                                    <p class="font-semibold text-blue-600 text-sm">{{ number_format($subject->lastMonthProfit()) }} {{ __('EGP') }}</p>
+                                    <p class="font-semibold text-blue-600 text-sm">{{ number_format($subjectLastProfits[$subject->id] ?? 0) }} {{ __('EGP') }}</p>
                                 </div>
                             </div>
                         </div>

@@ -50,17 +50,52 @@ class SubjectController extends Controller
                 ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
                 ->sum('amount');
 
+        // Per-subject profit maps (eliminates 4×N N+1 queries inside subjects/index.blade.php)
+        $currentMonthlyBySubject = StudentPayment::whereIn('subject_id', $subjectIds)
+            ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
+            ->selectRaw('subject_id, SUM(amount) as total')
+            ->groupBy('subject_id')
+            ->pluck('total', 'subject_id');
 
-        // Live stats
+        $currentPlaylistBySubject = PlaylistPayment::whereIn('subject_id', $subjectIds)
+            ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
+            ->selectRaw('subject_id, SUM(amount) as total')
+            ->groupBy('subject_id')
+            ->pluck('total', 'subject_id');
+
+        $lastMonthlyBySubject = StudentPayment::whereIn('subject_id', $subjectIds)
+            ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
+            ->selectRaw('subject_id, SUM(amount) as total')
+            ->groupBy('subject_id')
+            ->pluck('total', 'subject_id');
+
+        $lastPlaylistBySubject = PlaylistPayment::whereIn('subject_id', $subjectIds)
+            ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
+            ->selectRaw('subject_id, SUM(amount) as total')
+            ->groupBy('subject_id')
+            ->pluck('total', 'subject_id');
+
+        $subjectCurrentProfits = [];
+        $subjectLastProfits = [];
+        foreach ($subjectIds as $sid) {
+            $subjectCurrentProfits[$sid] = (float) ($currentMonthlyBySubject[$sid] ?? 0) + (float) ($currentPlaylistBySubject[$sid] ?? 0);
+            $subjectLastProfits[$sid] = (float) ($lastMonthlyBySubject[$sid] ?? 0) + (float) ($lastPlaylistBySubject[$sid] ?? 0);
+        }
+
+        // Live stats (bounded by 8h max quiz duration so MySQL can use started_at index)
+        $liveCutoff = $now->copy()->subHours(8);
         $liveStudentsCount = QuizAttempt::live()
+            ->where('started_at', '>=', $liveCutoff)
             ->whereHas('quiz', function($q) use ($user) {
                 $q->where('user_id', $user->id);
             })->count();
 
         $activeQuizzes = Quiz::where('user_id', $user->id)
             ->where('is_active', true)
-            ->withCount(['attempts as live_count' => function($q) {
+            ->with('subject:id,name')
+            ->withCount(['attempts as live_count' => function($q) use ($liveCutoff) {
                 $q->where('is_completed', false)
+                  ->where('started_at', '>=', $liveCutoff)
                   ->whereRaw('started_at + INTERVAL duration_minutes MINUTE > NOW()');
             }])
             ->having('live_count', '>', 0)
@@ -82,7 +117,17 @@ class SubjectController extends Controller
             $latestTutorial = null;
         }
 
-        return view('subjects.index', compact('subjects', 'currentMonthProfit', 'lastMonthProfit', 'liveStudentsCount', 'activeQuizzes', 'subscription', 'latestTutorial'));
+        return view('subjects.index', compact(
+            'subjects',
+            'currentMonthProfit',
+            'lastMonthProfit',
+            'subjectCurrentProfits',
+            'subjectLastProfits',
+            'liveStudentsCount',
+            'activeQuizzes',
+            'subscription',
+            'latestTutorial'
+        ));
     }
 
     /**
@@ -134,7 +179,7 @@ class SubjectController extends Controller
                     $q->whereIn('status', ['graded', 'missed']);
                 }])->latest('due_time');
             },
-            'groups',
+            'groups' => fn ($query) => $query->withCount('students'),
             'playlists' => function ($query) {
                 $query->withCount([
                     'materials',
@@ -154,14 +199,6 @@ class SubjectController extends Controller
                 ])->orderBy('created_at');
             },
         ]);
-
-        $now = Carbon::now();
-        $startOfCurrentMonth = $now->copy()->startOfMonth();
-        $endOfCurrentMonth = $now->copy()->endOfMonth();
-        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth();
-        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth();
-
-        $subject->load(['groups', 'students.payments']);
 
         $now = Carbon::now();
         $startOfCurrentMonth = $now->copy()->startOfMonth();

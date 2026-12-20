@@ -29,19 +29,24 @@ class StudentDashboardController extends Controller
         // Per-subject quiz + assignment summaries (single queries, not N+1)
         $subjectIds = $subjects->pluck('id');
 
-        // Count attempts per subject (joined through quiz)
-        $attemptCounts = QuizAttempt::where('student_id', $student->id)
-            ->whereHas('quiz', fn($q) => $q->whereIn('subject_id', $subjectIds))
-            ->selectRaw('(SELECT subject_id FROM quizzes WHERE quizzes.id = quiz_attempts.quiz_id) as subject_id, COUNT(*) as total')
-            ->groupByRaw('subject_id')
+        // Count attempts per subject via direct JOIN (no correlated subqueries)
+        $attemptCounts = QuizAttempt::query()
+            ->join('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
+            ->where('quiz_attempts.student_id', $student->id)
+            ->whereIn('quizzes.subject_id', $subjectIds)
+            ->selectRaw('quizzes.subject_id as subject_id, COUNT(*) as total')
+            ->groupBy('quizzes.subject_id')
             ->pluck('total', 'subject_id');
 
-        // Count pending (not yet submitted) assignments per subject
-        $pendingAssignmentCounts = AssignmentSubmission::where('student_id', $student->id)
-            ->whereIn('status', ['pending'])
-            ->whereHas('assignment', fn($q) => $q->whereIn('subject_id', $subjectIds)->where('is_active', true))
-            ->selectRaw('(SELECT subject_id FROM assignments WHERE assignments.id = assignment_submissions.assignment_id) as subject_id, COUNT(*) as total')
-            ->groupByRaw('subject_id')
+        // Count pending assignments per subject via direct JOIN (no correlated subqueries)
+        $pendingAssignmentCounts = AssignmentSubmission::query()
+            ->join('assignments', 'assignments.id', '=', 'assignment_submissions.assignment_id')
+            ->where('assignment_submissions.student_id', $student->id)
+            ->where('assignment_submissions.status', 'pending')
+            ->where('assignments.is_active', true)
+            ->whereIn('assignments.subject_id', $subjectIds)
+            ->selectRaw('assignments.subject_id as subject_id, COUNT(*) as total')
+            ->groupBy('assignments.subject_id')
             ->pluck('total', 'subject_id');
 
         $quizNotification = \App\Services\StudentPortalCache::quizNotificationSummary($student);

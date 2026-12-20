@@ -372,7 +372,7 @@ class QuizController extends Controller
 
         $quiz->loadMissing('groups')->loadCount('questions');
         $attemptsQuery = $quiz->attempts()
-            ->with(['student.user', 'student.subjects', 'responses.option.question'])
+            ->with(['student.subjects', 'responses.option.question'])
             ->where('is_completed', true);
 
         $search = trim((string) request('search'));

@@ -47,7 +47,13 @@ class PublicVideoController extends Controller
             'phone' => 'required|string|max:50',
         ]);
 
-        $student = Student::where('phone', $validated['phone'])->first();
+        // Normalize phone number: trim and convert Arabic/Persian digits
+        $phone = strtr(trim($validated['phone']), [
+            '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9',
+        ]);
+
+        $student = Student::where('phone', $phone)->first();
 
         if (!$student || !$student->subjects()->whereKey($material->subject_id)->exists()) {
             return back()->withErrors([
@@ -82,9 +88,7 @@ class PublicVideoController extends Controller
         if (!$playlist || !$playlist->requires_payment) {
             $paidThisMonth = $student->payments()
                 ->where('subject_id', $material->subject_id)
-                ->whereNotNull('paid_at')
-                ->whereYear('paid_at', now()->year)
-                ->whereMonth('paid_at', now()->month)
+                ->whereBetween('paid_at', [now()->startOfMonth(), now()->endOfMonth()])
                 ->exists();
 
             if (!$paidThisMonth) {

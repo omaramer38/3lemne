@@ -83,14 +83,15 @@ class Subject extends Model
 
     public function currentMonthProfit()
     {
+        $start = now()->startOfMonth();
+        $end = now()->endOfMonth();
+
         $monthlyPayments = $this->payments()
-            ->whereMonth('paid_at', now()->month)
-            ->whereYear('paid_at', now()->year)
+            ->whereBetween('paid_at', [$start, $end])
             ->sum('amount');
 
         $playlistPayments = $this->playlistPayments()
-            ->whereMonth('paid_at', now()->month)
-            ->whereYear('paid_at', now()->year)
+            ->whereBetween('paid_at', [$start, $end])
             ->sum('amount');
 
         return $monthlyPayments + $playlistPayments;
@@ -99,15 +100,15 @@ class Subject extends Model
     public function lastMonthProfit()
     {
         $lastMonth = now()->subMonth();
+        $start = $lastMonth->copy()->startOfMonth();
+        $end = $lastMonth->copy()->endOfMonth();
 
         $monthlyPayments = $this->payments()
-            ->whereMonth('paid_at', $lastMonth->month)
-            ->whereYear('paid_at', $lastMonth->year)
+            ->whereBetween('paid_at', [$start, $end])
             ->sum('amount');
 
         $playlistPayments = $this->playlistPayments()
-            ->whereMonth('paid_at', $lastMonth->month)
-            ->whereYear('paid_at', $lastMonth->year)
+            ->whereBetween('paid_at', [$start, $end])
             ->sum('amount');
 
         return $monthlyPayments + $playlistPayments;

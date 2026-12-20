@@ -9,19 +9,6 @@
         </div>
     </div>
 
-    @if(session('success'))
-        <div class="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-            <i data-lucide="check-circle-2" class="h-5 w-5 shrink-0 text-emerald-600"></i>
-            <span>{{ session('success') }}</span>
-        </div>
-    @endif
-    @if(session('error'))
-        <div class="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
-            <i data-lucide="alert-circle" class="h-5 w-5 shrink-0 text-rose-600"></i>
-            <span>{{ session('error') }}</span>
-        </div>
-    @endif
-
     {{-- Upload new template --}}
     <div class="surface-elevated rounded-[1.5rem] p-5 sm:p-7">
         <h2 class="app-title text-lg font-black">{{ __('رفع تصميم شهادة جديد') }}</h2>

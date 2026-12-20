@@ -198,19 +198,25 @@
                             $activeAnnouncement = null;
                             $isDismissed = true;
                             if ($webUser) {
-                                $activeAnnouncement = \App\Models\Announcement::where('is_active', true)
-                                    ->where(function($q) use ($webUser) {
-                                        $q->where('target_type', 'all')
-                                          ->orWhere(function($sq) use ($webUser) {
-                                              $sq->where('target_type', 'plan')->where('target_plan_id', $webUser->plan_id);
-                                          })
-                                          ->orWhere(function($sq) use ($webUser) {
-                                              $sq->where('target_type', 'manual')->whereHas('users', fn($uq) => $uq->where('users.id', $webUser->id));
-                                          })
-                                          ->orWhere('target_user_id', $webUser->id);
-                                    })
-                                    ->latest()
-                                    ->first();
+                                $activeAnnouncement = \Illuminate\Support\Facades\Cache::remember(
+                                    'active_announcement_user_' . $webUser->id,
+                                    60,
+                                    function () use ($webUser) {
+                                        return \App\Models\Announcement::where('is_active', true)
+                                            ->where(function($q) use ($webUser) {
+                                                $q->where('target_type', 'all')
+                                                  ->orWhere(function($sq) use ($webUser) {
+                                                      $sq->where('target_type', 'plan')->where('target_plan_id', $webUser->plan_id);
+                                                  })
+                                                  ->orWhere(function($sq) use ($webUser) {
+                                                      $sq->where('target_type', 'manual')->whereHas('users', fn($uq) => $uq->where('users.id', $webUser->id));
+                                                  })
+                                                  ->orWhere('target_user_id', $webUser->id);
+                                            })
+                                            ->latest()
+                                            ->first();
+                                    }
+                                );
                                 $isDismissed = $activeAnnouncement && $webUser->dismissed_announcement_id == $activeAnnouncement->id;
                             }
                         @endphp
@@ -267,6 +273,20 @@
                                 </button>
                             </form>
                         </div>
+                    </div>
+                @endif
+
+                @if (session('success') && !session('issued_certificates_summary'))
+                    <div class="mb-5 mx-auto max-w-[1600px] flex items-center gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-sm font-bold text-emerald-800 shadow-sm dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                        <i data-lucide="check-circle-2" class="h-5 w-5 shrink-0 text-emerald-600"></i>
+                        <span>{{ session('success') }}</span>
+                    </div>
+                @endif
+
+                @if (session('error'))
+                    <div class="mb-5 mx-auto max-w-[1600px] flex items-center gap-3 rounded-2xl border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-sm font-bold text-rose-800 shadow-sm dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+                        <i data-lucide="alert-circle" class="h-5 w-5 shrink-0 text-rose-600"></i>
+                        <span>{{ session('error') }}</span>
                     </div>
                 @endif
 

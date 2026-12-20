@@ -46,7 +46,11 @@
                 @php
                     $pendingSubscriptionsCount = 0;
                     try {
-                        $pendingSubscriptionsCount = \App\Models\Subscription::where('status', 'pending')->count();
+                        $pendingSubscriptionsCount = \Illuminate\Support\Facades\Cache::remember(
+                            'admin_pending_subscriptions_count',
+                            60,
+                            fn () => \App\Models\Subscription::where('status', 'pending')->count()
+                        );
                     } catch (\Throwable) {}
 
                     $navItems = [

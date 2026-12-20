@@ -52,12 +52,12 @@ Route::middleware('auth:student')->group(function () {
     // Student assignments
     Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index');
     Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show');
-    Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit');
+    Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit')->middleware('throttle:10,1');
     Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment');
 
     // Student profile & analytics
     Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');
-    Route::put('/student/profile/password', [StudentProfileController::class, 'updatePassword'])->name('student.profile.password');
+    Route::put('/student/profile/password', [StudentProfileController::class, 'updatePassword'])->name('student.profile.password')->middleware('throttle:5,1');
     Route::get('/student/profile/export-pdf', [StudentProfileController::class, 'exportPdf'])->name('student.profile.export-pdf');
 });
 
@@ -83,7 +83,7 @@ Route::get('/subscriptions/{subscription}/result', [SubscriptionCheckoutControll
 Route::get('/q/{token}', [PublicQuizController::class, 'entry'])->name('public.quizzes.entry');
 Route::post('/q/{token}/verify', [PublicQuizController::class, 'verify'])->name('public.quizzes.verify')->middleware('throttle:10,1');
 Route::get('/q/{token}/attempt/{attemptToken}', [PublicQuizController::class, 'take'])->name('public.quizzes.take');
-Route::post('/q/{token}/attempt/{attemptToken}/submit', [PublicQuizController::class, 'submit'])->name('public.quizzes.submit');
+Route::post('/q/{token}/attempt/{attemptToken}/submit', [PublicQuizController::class, 'submit'])->name('public.quizzes.submit')->middleware('throttle:10,1');
 Route::get('/q/{token}/attempt/{attemptToken}/result', [PublicQuizController::class, 'result'])->name('public.quizzes.result');
 
 Route::get('/v/{token}', [PublicVideoController::class, 'entry'])->name('public.videos.entry');
