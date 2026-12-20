@@ -202,11 +202,17 @@
                             @foreach($playlist->materials as $material)
                                 <div class="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
                                     <div class="flex items-center gap-3">
-                                        <i data-lucide="{{ $material->file_type === 'youtube_video' ? 'play' : 'file' }}" class="w-5 h-5 text-gray-400"></i>
+                                        <i data-lucide="{{ $material->isVideo() ? 'play' : 'file' }}" class="w-5 h-5 {{ $material->isBunnyVideo() ? 'text-emerald-600' : 'text-gray-400' }}"></i>
                                         <span class="text-sm font-medium text-gray-700">{{ $material->name }}</span>
+                                        @if ($material->isBunnyVideo())
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                                <i data-lucide="shield-check" class="w-3 h-3"></i>
+                                                {{ __('محمي') }}
+                                            </span>
+                                        @endif
                                     </div>
                                     <div class="flex items-center gap-1">
-                                        @if($material->file_type !== 'youtube_video')
+                                        @if(!$material->isVideo())
                                             {{-- Open in new tab --}}
                                             <a href="{{ route('materials.serve', $material) }}"
                                                target="_blank"
@@ -257,14 +263,19 @@
                     @foreach($subject->materials as $material)
                         <div class="bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center">
                             <div class="flex items-center gap-3">
-                                <i data-lucide="{{ $material->file_type === 'youtube_video' ? 'play' : 'file' }}" class="w-5 h-5 text-gray-400"></i>
+                                <i data-lucide="{{ $material->isVideo() ? 'play' : 'file' }}" class="w-5 h-5 {{ $material->isBunnyVideo() ? 'text-emerald-600' : 'text-gray-400' }}"></i>
                                 <span class="font-medium">{{ $material->name }}</span>
-                                @if($material->file_type !== 'youtube_video')
+                                @if ($material->isBunnyVideo())
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                        <i data-lucide="shield-check" class="w-3 h-3"></i>
+                                        {{ __('محمي') }}
+                                    </span>
+                                @elseif(!$material->isVideo())
                                     <span class="text-xs text-gray-400 uppercase font-bold">{{ $material->file_type }}</span>
                                 @endif
                             </div>
                             <div class="flex items-center gap-2">
-                                @if($material->file_type !== 'youtube_video')
+                                @if(!$material->isVideo())
                                     {{-- Open in new tab --}}
                                     <a href="{{ route('materials.serve', $material) }}"
                                        target="_blank"
