@@ -3,13 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Support\Carbon;
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class Student extends Model
+class Student extends Authenticatable
 {
     use SoftDeletes;
 
@@ -18,7 +18,29 @@ class Student extends Model
         'full_name',
         'phone',
         'parents_phone',
+        'password',
+        'locale',
+        'theme',
     ];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    protected $casts = [
+        'password' => 'hashed',
+    ];
+
+    public function getNameAttribute(): string
+    {
+        return (string) $this->full_name;
+    }
+
+    public function getRoleAttribute(): string
+    {
+        return 'student';
+    }
 
     public function user(): BelongsTo
     {

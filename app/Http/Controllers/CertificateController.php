@@ -230,10 +230,12 @@ class CertificateController extends Controller
 
     public function download(StudentCertificate $certificate, CertificatePdfService $pdfService)
     {
-        $user = Auth::user();
-        $isOwningTeacher = $user->role === 'teacher' && $certificate->teacher_id === $user->id;
-        $isOwningStudent = $user->role === 'student' && optional($user->student)->id === $certificate->student_id;
-        $isAdmin = $user->role === 'admin';
+        $webUser = Auth::guard('web')->user();
+        $student = Auth::guard('student')->user();
+
+        $isOwningTeacher = $webUser && $webUser->role === 'teacher' && $certificate->teacher_id === $webUser->id;
+        $isOwningStudent = $student && $student->id === $certificate->student_id;
+        $isAdmin = $webUser && $webUser->role === 'admin';
 
         abort_unless($isOwningTeacher || $isOwningStudent || $isAdmin, 403);
 

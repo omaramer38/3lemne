@@ -226,7 +226,7 @@ class StudentQuizController extends Controller
 
     private function authorizedStudentForQuizSubject(Subject $subject, ?Quiz $quiz = null): Student
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
 
         if (
             !$student

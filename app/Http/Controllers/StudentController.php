@@ -112,17 +112,7 @@ class StudentController extends Controller
                 'full_name' => $validated['full_name'],
                 'phone' => $phone,
                 'parents_phone' => $validated['parents_phone'],
-            ]);
-
-            // Auto-create a User account so the student can log in with their phone
-            \App\Models\User::create([
-                'name'              => $validated['full_name'],
-                'email'             => 'student_' . $student->id . '@3lemne.local',
-                'student_phone'     => $phone,
-                'student_id'        => $student->id,
-                'password'          => \Illuminate\Support\Facades\Hash::make('123456'),
-                'role'              => 'student',
-                'email_verified_at' => now(),
+                'password' => \Illuminate\Support\Facades\Hash::make('123456'),
             ]);
         }
 
@@ -454,26 +444,7 @@ class StudentController extends Controller
             $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
         }
 
-        // Sync student phone to linked User account so login always works
-        if ($student->phone) {
-            $studentUser = \App\Models\User::where('student_id', $student->id)->first();
-            if ($studentUser) {
-                $studentUser->update([
-                    'name'          => $student->full_name,
-                    'student_phone' => $student->phone,
-                ]);
-            } else {
-                \App\Models\User::create([
-                    'name'              => $student->full_name,
-                    'email'             => 'student_' . $student->id . '@3lemne.local',
-                    'student_phone'     => $student->phone,
-                    'student_id'        => $student->id,
-                    'password'          => \Illuminate\Support\Facades\Hash::make('123456'),
-                    'role'              => 'student',
-                    'email_verified_at' => now(),
-                ]);
-            }
-        }
+        // No duplicate users row needed — students authenticate directly against the students table.
 
         return redirect()
             ->route('subject.students.show', [$subject, $student])

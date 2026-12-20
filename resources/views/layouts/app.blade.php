@@ -1,15 +1,19 @@
 @php
     $locale = app()->getLocale();
     $isRtl = $locale === 'ar';
-    $theme = session('theme', optional(auth()->user())->theme ?? 'light');
+    $webUser = auth('web')->user();
+    $studentUser = auth('student')->user();
+    $isStudentGuard = !$webUser && (bool) $studentUser;
+    $activeUser = $webUser ?? $studentUser;
+    $theme = session('theme', $activeUser?->theme ?? 'light');
     $isDark = $theme === 'dark';
     $sidebarHiddenClass = $isRtl ? 'translate-x-full md:translate-x-0' : '-translate-x-full md:translate-x-0';
     $sidebarEdgeClass = $isRtl ? 'right-0 md:right-auto' : 'left-0 md:left-auto';
-    $isTeacher = auth()->user()?->role === 'teacher';
+    $isTeacher = $webUser?->role === 'teacher';
     $studentQuizBadge = 0;
-    if (!$isTeacher && auth()->user()?->role === 'student' && auth()->user()?->student) {
+    if ($isStudentGuard && $studentUser) {
         try {
-            $studentQuizBadge = \App\Services\StudentPortalCache::quizNotificationSummary(auth()->user()->student)['count'] ?? 0;
+            $studentQuizBadge = \App\Services\StudentPortalCache::quizNotificationSummary($studentUser)['count'] ?? 0;
         } catch (\Throwable) {
             $studentQuizBadge = 0;
         }
@@ -151,10 +155,12 @@
                         </a>
                     @endforeach
 
-                    <a href="{{ route('profile.edit') }}" class="shell-nav-link {{ request()->routeIs('profile.*') ? 'is-active' : '' }} locale-aware-row rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
-                        <i data-lucide="settings-2" class="h-5 w-5 {{ request()->routeIs('profile.*') ? 'text-white' : 'text-slate-400' }}"></i>
-                        <span>{{ __('Profile Settings') }}</span>
-                    </a>
+                    @if ($isTeacher)
+                        <a href="{{ route('profile.edit') }}" class="shell-nav-link {{ request()->routeIs('profile.*') ? 'is-active' : '' }} locale-aware-row rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
+                            <i data-lucide="settings-2" class="h-5 w-5 {{ request()->routeIs('profile.*') ? 'text-white' : 'text-slate-400' }}"></i>
+                            <span>{{ __('Profile Settings') }}</span>
+                        </a>
+                    @endif
 
                     <div class="mt-6 rounded-2xl bg-indigo-50/50 p-4 dark:bg-indigo-500/5 border border-indigo-100 dark:border-indigo-500/10">
                         <p class="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">{{ __('Support & Help') }}</p>
@@ -167,7 +173,7 @@
                         <p class="mt-2 text-[10px] text-slate-500 leading-relaxed">{{ __('Contact us for support or alternative payment methods.') }}</p>
                     </div>
                     <div class="mt-6 border-t border-slate-200/70 pt-6 dark:border-slate-800/80">
-                        <form method="POST" action="{{ route('logout') }}">
+                        <form method="POST" action="{{ $isStudentGuard ? route('student.logout') : route('logout') }}">
                             @csrf
                             <button type="submit" class="locale-aware-row w-full rounded-2xl border border-rose-200/70 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600 transition-premium hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
                                 <i data-lucide="log-out" class="h-5 w-5"></i>
@@ -189,21 +195,24 @@
                         </button>
 
                         @php
-                            $user = auth()->user();
-                            $activeAnnouncement = \App\Models\Announcement::where('is_active', true)
-                                ->where(function($q) use ($user) {
-                                    $q->where('target_type', 'all')
-                                      ->orWhere(function($sq) use ($user) {
-                                          $sq->where('target_type', 'plan')->where('target_plan_id', $user->plan_id);
-                                      })
-                                      ->orWhere(function($sq) use ($user) {
-                                          $sq->where('target_type', 'manual')->whereHas('users', fn($uq) => $uq->where('users.id', $user->id));
-                                      })
-                                      ->orWhere('target_user_id', $user->id);
-                                })
-                                ->latest()
-                                ->first();
-                            $isDismissed = $activeAnnouncement && $user->dismissed_announcement_id == $activeAnnouncement->id;
+                            $activeAnnouncement = null;
+                            $isDismissed = true;
+                            if ($webUser) {
+                                $activeAnnouncement = \App\Models\Announcement::where('is_active', true)
+                                    ->where(function($q) use ($webUser) {
+                                        $q->where('target_type', 'all')
+                                          ->orWhere(function($sq) use ($webUser) {
+                                              $sq->where('target_type', 'plan')->where('target_plan_id', $webUser->plan_id);
+                                          })
+                                          ->orWhere(function($sq) use ($webUser) {
+                                              $sq->where('target_type', 'manual')->whereHas('users', fn($uq) => $uq->where('users.id', $webUser->id));
+                                          })
+                                          ->orWhere('target_user_id', $webUser->id);
+                                    })
+                                    ->latest()
+                                    ->first();
+                                $isDismissed = $activeAnnouncement && $webUser->dismissed_announcement_id == $activeAnnouncement->id;
+                            }
                         @endphp
 
                         @if ($activeAnnouncement && ! $isDismissed)
@@ -230,12 +239,12 @@
                         </div>
 
                         <div class="{{ $isRtl ? 'text-left' : 'text-right' }} hidden sm:block">
-                            <p class="app-title text-sm font-bold leading-none">{{ auth()->user()->name }}</p>
+                            <p class="app-title text-sm font-bold leading-none">{{ $activeUser?->name }}</p>
                             <p class="app-muted mt-1 text-xs">{{ $isTeacher ? __('Teacher') : __('Student') }}</p>
                         </div>
 
                         <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25">
-                            {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
+                            {{ mb_strtoupper(mb_substr($activeUser?->name ?? '?', 0, 1)) }}
                         </div>
                     </div>
                 </div>

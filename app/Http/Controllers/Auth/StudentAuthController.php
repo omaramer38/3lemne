@@ -42,21 +42,9 @@ class StudentAuthController extends Controller
             $normalizedPhone = '0' . substr($normalizedPhone, 4);
         }
 
-        $user = \App\Models\User::where('role', 'student')
-            ->where('student_phone', $normalizedPhone)
-            ->first();
+        $student = \App\Models\Student::where('phone', $normalizedPhone)->first();
 
-        // Fallback if teacher updated student's phone without syncing users.student_phone
-        if (!$user) {
-            $student = \App\Models\Student::where('phone', $normalizedPhone)->select('id')->first();
-            if ($student) {
-                $user = \App\Models\User::where('role', 'student')
-                    ->where('student_id', $student->id)
-                    ->first();
-            }
-        }
-
-        if (!$user || !\Illuminate\Support\Facades\Hash::check($request->password, $user->password)) {
+        if (!$student || !$student->password || !\Illuminate\Support\Facades\Hash::check($request->password, $student->password)) {
             RateLimiter::hit($this->throttleKey($request), 60);
 
             return back()->withErrors([
@@ -64,7 +52,7 @@ class StudentAuthController extends Controller
             ])->onlyInput('phone');
         }
 
-        Auth::login($user, $request->boolean('remember'));
+        Auth::guard('student')->login($student, $request->boolean('remember'));
 
         RateLimiter::clear($this->throttleKey($request));
         $request->session()->regenerate();
@@ -76,7 +64,7 @@ class StudentAuthController extends Controller
 
     public function logout(Request $request): RedirectResponse
     {
-        Auth::guard('web')->logout();
+        Auth::guard('student')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

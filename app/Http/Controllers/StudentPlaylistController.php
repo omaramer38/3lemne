@@ -112,13 +112,7 @@ class StudentPlaylistController extends Controller
 
     private function resolveAuthenticatedStudent(Request $request): ?Student
     {
-        $user = $request->user();
-
-        if (!$user || $user->role !== 'student') {
-            return null;
-        }
-
-        return Student::where('user_id', $user->id)->first();
+        return \Illuminate\Support\Facades\Auth::guard('student')->user();
     }
 
     private function playlistSessionKey(Playlist $playlist): string

@@ -15,7 +15,7 @@ class StudentDashboardController extends Controller
 
     public function index(): View
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
 
         if (!$student) {
             abort(403, 'Student profile not found.');
@@ -69,7 +69,7 @@ class StudentDashboardController extends Controller
 
     public function showSubject(Subject $subject): View
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
 
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');

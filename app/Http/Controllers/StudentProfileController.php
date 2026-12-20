@@ -16,16 +16,15 @@ class StudentProfileController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('auth');
-        $this->middleware('role:student');
+        $this->middleware('auth:student');
     }
 
     // ─── Profile / Analytics page ─────────────────────────────────────────────
 
     public function index(): View
     {
-        $user    = Auth::user();
-        $student = $user->student;
+        $student = Auth::guard('student')->user();
+        $user    = $student;
 
         if (!$student) {
             abort(403, 'Student profile not found.');
@@ -129,16 +128,23 @@ class StudentProfileController extends Controller
 
     public function updatePassword(Request $request): RedirectResponse
     {
+        $student = Auth::guard('student')->user();
+
         $request->validate([
-            'current_password' => ['required', 'current_password'],
+            'current_password' => ['required', 'string'],
             'password'         => ['required', 'min:6', 'confirmed'],
         ], [
-            'current_password.current_password' => __('كلمة السر الحالية غلط.'),
-            'password.min'                      => __('كلمة السر لازم تكون 6 حروف على الأقل.'),
-            'password.confirmed'                => __('تأكيد كلمة السر مش متطابق.'),
+            'password.min'       => __('كلمة السر لازم تكون 6 حروف على الأقل.'),
+            'password.confirmed' => __('تأكيد كلمة السر مش متطابق.'),
         ]);
 
-        Auth::user()->update([
+        if (!Hash::check($request->current_password, $student->password)) {
+            return back()->withErrors([
+                'current_password' => __('كلمة السر الحالية غلط.'),
+            ]);
+        }
+
+        $student->update([
             'password' => Hash::make($request->password),
         ]);
 
@@ -149,8 +155,8 @@ class StudentProfileController extends Controller
 
     public function exportPdf(): \Illuminate\Http\Response|\Symfony\Component\HttpFoundation\Response
     {
-        $user    = Auth::user();
-        $student = $user->student;
+        $student = Auth::guard('student')->user();
+        $user    = $student;
 
         if (!$student) {
             abort(403);

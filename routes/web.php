@@ -32,12 +32,39 @@ Route::view('/contact', 'pages.contact')->name('contact');
 Route::view('/privacy-policy', 'pages.privacy')->name('privacy');
 Route::view('/terms-of-service', 'pages.terms')->name('terms');
 
-// ─── Student Auth (phone + password login) ────────────────────────────────────
-Route::middleware('guest')->group(function () {
+// ─── Student Auth (phone + password login directly on students table) ────────
+Route::middleware('guest:student')->group(function () {
     Route::get('/student/login', [StudentAuthController::class, 'showLogin'])->name('student.login');
     Route::post('/student/login', [StudentAuthController::class, 'login'])->middleware('throttle:5,1');
 });
-Route::post('/student/logout', [StudentAuthController::class, 'logout'])->name('student.logout')->middleware('auth');
+Route::post('/student/logout', [StudentAuthController::class, 'logout'])->name('student.logout')->middleware('auth:student');
+
+// ─── Student Portal (normalized auth:student guard — zero users duplication) ───
+Route::middleware('auth:student')->group(function () {
+    Route::get('/student/dashboard', [\App\Http\Controllers\StudentDashboardController::class, 'index'])->name('student.dashboard');
+    Route::get('/my-subjects/{subject}', [\App\Http\Controllers\StudentDashboardController::class, 'showSubject'])->name('student.subjects.show');
+    Route::get('/subjects/{subject}/my-quizzes', [StudentQuizController::class, 'list'])->name('student.quizzes.list');
+    Route::post('/subjects/{subject}/my-quizzes/{quiz}/start', [StudentQuizController::class, 'start'])->name('quizzes.start');
+    Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}', [StudentQuizController::class, 'take'])->name('quizzes.take');
+    Route::post('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/submit', [StudentQuizController::class, 'submit'])->name('quizzes.submit');
+    Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/result', [StudentQuizController::class, 'result'])->name('quizzes.result');
+
+    // Student assignments
+    Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index');
+    Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show');
+    Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit');
+    Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment');
+
+    // Student profile & analytics
+    Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');
+    Route::put('/student/profile/password', [StudentProfileController::class, 'updatePassword'])->name('student.profile.password');
+    Route::get('/student/profile/export-pdf', [StudentProfileController::class, 'exportPdf'])->name('student.profile.export-pdf');
+});
+
+// Shared authenticated certificate PDF download (teacher, student, or admin)
+Route::get('/certificates/download/{certificate}', [\App\Http\Controllers\CertificateController::class, 'download'])
+    ->middleware('auth:web,student')
+    ->name('certificates.download');
 
 Route::middleware('auth')->get('/dashboard', function () {
     $user = auth()->user();
@@ -218,31 +245,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // Teacher-scoped Parent PDF Report for one student in one subject
             Route::get('/subjects/{subject}/students/{student}/report-pdf', [\App\Http\Controllers\CertificateController::class, 'subjectStudentReportPdf'])->name('subject.students.report-pdf');
         });
-
-    // Shared authenticated certificate PDF download (authorized inside controller for teacher/student/admin)
-    Route::get('/certificates/download/{certificate}', [\App\Http\Controllers\CertificateController::class, 'download'])->name('certificates.download');
-
-    // Student dashboard and subject routes
-    Route::middleware('role:student')->group(function () {
-        Route::get('/student/dashboard', [\App\Http\Controllers\StudentDashboardController::class, 'index'])->name('student.dashboard');
-        Route::get('/my-subjects/{subject}', [\App\Http\Controllers\StudentDashboardController::class, 'showSubject'])->name('student.subjects.show');
-        Route::get('/subjects/{subject}/my-quizzes', [StudentQuizController::class, 'list'])->name('student.quizzes.list');
-        Route::post('/subjects/{subject}/my-quizzes/{quiz}/start', [StudentQuizController::class, 'start'])->name('quizzes.start');
-        Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}', [StudentQuizController::class, 'take'])->name('quizzes.take');
-        Route::post('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/submit', [StudentQuizController::class, 'submit'])->name('quizzes.submit');
-        Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/result', [StudentQuizController::class, 'result'])->name('quizzes.result');
-
-        // Student assignments
-        Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index');
-        Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show');
-        Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit');
-        Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment');
-
-        // Student profile & analytics
-        Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');
-        Route::put('/student/profile/password', [StudentProfileController::class, 'updatePassword'])->name('student.profile.password');
-        Route::get('/student/profile/export-pdf', [StudentProfileController::class, 'exportPdf'])->name('student.profile.export-pdf');
-    });
 });
 
 

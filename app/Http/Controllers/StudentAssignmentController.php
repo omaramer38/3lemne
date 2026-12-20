@@ -17,7 +17,7 @@ class StudentAssignmentController extends Controller
      */
     public function index(Subject $subject)
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');
         }
@@ -53,7 +53,7 @@ class StudentAssignmentController extends Controller
      */
     public function show(Subject $subject, Assignment $assignment)
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');
         }
@@ -69,7 +69,7 @@ class StudentAssignmentController extends Controller
      */
     public function submit(Request $request, Subject $subject, Assignment $assignment)
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');
         }
@@ -132,7 +132,7 @@ class StudentAssignmentController extends Controller
      */
     public function downloadAttachment(Subject $subject, Assignment $assignment)
     {
-        $student = Auth::user()->student;
+        $student = Auth::guard('student')->user();
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403);
         }
