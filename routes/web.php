@@ -118,7 +118,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::resource('teachers', TeacherController::class)->except(['show']);
             Route::resource('plans', PlanController::class)->except(['show']);
             Route::resource('coupons', CouponController::class)->except(['show']);
-            Route::resource('announcements', \App\Http\Controllers\Admin\AnnouncementController::class)->except(['show']);
+            Route::resource('announcements', \App\Http\Controllers\Admin\AnnouncementController::class)->except(['show', 'create', 'edit']);
             Route::resource('tutorials', \App\Http\Controllers\Admin\SystemTutorialController::class)->except(['show']);
             
             // Platform management
@@ -169,10 +169,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/tutorials/dismiss', [\App\Http\Controllers\TutorialController::class, 'dismiss'])->name('tutorials.dismiss');
         
         Route::get('/weekly-schedule', [TeacherScheduleController::class, 'index'])->name('schedule.weekly');
-        Route::resource('subjects', SubjectController::class);
+        Route::resource('subjects', SubjectController::class)->except(['create', 'edit']);
             Route::post('/subjects/{subject}/students', [SubjectController::class, 'addStudent'])->name('subjects.addStudent');
             Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel');
-            Route::resource('sessions', SessionController::class);
+            Route::resource('sessions', SessionController::class)->except(['create', 'show']);
             Route::resource('students', StudentController::class);
             Route::get('/subjects/{subject}/students/{student}', [StudentController::class, 'showForSubject'])->name('subject.students.show');
             Route::patch('/subjects/{subject}/students/{student}', [StudentController::class, 'updateForSubject'])->name('subject.students.update');
