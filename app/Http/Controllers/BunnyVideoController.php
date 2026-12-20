@@ -1,0 +1,159 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Material;
+use App\Models\Subject;
+use App\Models\TeacherVideoUsage;
+use App\Services\BunnyStreamService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+class BunnyVideoController extends Controller
+{
+    public function __construct(private readonly BunnyStreamService $bunnyStream)
+    {
+        $this->middleware(['auth', 'role:teacher']);
+    }
+
+    /**
+     * Step 1: Validate teacher plan & storage quota, create Bunny video slot, and return signed TUS upload credentials.
+     * The raw video uploads DIRECTLY from the teacher's browser to Bunny Stream (zero load on Hostinger).
+     */
+    public function initUpload(Request $request, Subject $subject): JsonResponse
+    {
+        $this->authorize('update', $subject);
+
+        $teacher = Auth::user()->loadMissing('plan');
+        $plan = $teacher->plan;
+
+        if (!$plan || !$plan->has_protected_video) {
+            return response()->json([
+                'message' => app()->getLocale() === 'ar'
+                    ? 'باقتك الحالية تدعم يوتيوب فقط. قم بالترقية لباقة الفيديو المحمي (Bunny Stream).'
+                    : 'Your current plan supports YouTube only. Upgrade to a protected video plan.',
+            ], 403);
+        }
+
+        if (!$this->bunnyStream->isConfigured()) {
+            return response()->json([
+                'message' => app()->getLocale() === 'ar'
+                    ? 'خدمة الفيديو المحمي غير مفعّلة حالياً من الإدارة.'
+                    : 'Protected video hosting is not configured yet.',
+            ], 503);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'file_size_bytes' => ['required', 'integer', 'min:1024', 'max:5368709120'], // max 5 GB
+            'playlist_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('playlists', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
+            ],
+            'max_views_per_student' => ['nullable', 'integer', 'min:0', 'max:100'],
+        ]);
+
+        $storageLimitBytes = $plan->video_storage_limit_bytes;
+        if ($storageLimitBytes > 0) {
+            // Single aggregate SUM of active Bunny video sizes across all teacher subjects
+            $usedStorageBytes = (int) Material::whereHas('subject', fn ($q) => $q->where('user_id', $teacher->id))
+                ->where('file_type', 'bunny_video')
+                ->sum('file_size_bytes');
+
+            if (($usedStorageBytes + (int) $validated['file_size_bytes']) > $storageLimitBytes) {
+                $remainingMb = number_format(max(0, $storageLimitBytes - $usedStorageBytes) / 1024 / 1024, 1);
+
+                return response()->json([
+                    'message' => app()->getLocale() === 'ar'
+                        ? "مساحة الفيديو المحمي غير كافية في باقتك. المتبقي: {$remainingMb} MB."
+                        : "Insufficient protected video storage quota. Remaining: {$remainingMb} MB.",
+                ], 422);
+            }
+        }
+
+        try {
+            $upload = $this->bunnyStream->createVideoWithDirectUpload($validated['name']);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json([
+                'message' => app()->getLocale() === 'ar'
+                    ? 'تعذر إنشاء الفيديو على سيرفر الحماية. حاول مرة أخرى.'
+                    : 'Failed to initialize protected video upload.',
+            ], 502);
+        }
+
+        $material = DB::transaction(function () use ($subject, $teacher, $validated, $upload) {
+            $mat = $subject->materials()->create([
+                'playlist_id' => $validated['playlist_id'] ?? null,
+                'name' => $validated['name'],
+                'file_path' => $upload['video_id'],
+                'file_size_bytes' => (int) $validated['file_size_bytes'],
+                'file_type' => 'bunny_video',
+                'provider' => 'bunny',
+                'external_video_id' => $upload['video_id'],
+                'video_status' => 'pending',
+                'max_views_per_student' => $validated['max_views_per_student'] ?? null,
+                'is_active' => true,
+            ]);
+
+            $usage = TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
+            $usage->increment('storage_bytes', (int) $validated['file_size_bytes']);
+
+            return $mat;
+        });
+
+        return response()->json([
+            'material_id' => $material->id,
+            'video_id' => $upload['video_id'],
+            'library_id' => $upload['library_id'],
+            'tus_endpoint' => $upload['tus_endpoint'],
+            'authorization_signature' => $upload['authorization_signature'],
+            'authorization_expire' => $upload['authorization_expire'],
+        ], 201);
+    }
+
+    /**
+     * Step 2: Called by the browser once TUS direct upload finishes to sync real metadata and activate the lesson.
+     */
+    public function completeUpload(Request $request, Material $material): JsonResponse
+    {
+        $this->authorize('update', $material->subject);
+        abort_unless($material->isBunnyVideo(), 404);
+
+        $details = $this->bunnyStream->getVideoDetails($material->external_video_id);
+
+        if ($details) {
+            $oldSize = (int) $material->file_size_bytes;
+            $newSize = $details['storage_bytes'] > 0 ? $details['storage_bytes'] : $oldSize;
+            $delta = $newSize - $oldSize;
+
+            $material->update([
+                'video_duration_seconds' => $details['duration_seconds'],
+                'file_size_bytes' => $newSize,
+                'video_status' => 'ready',
+            ]);
+
+            if ($delta !== 0) {
+                $usage = TeacherVideoUsage::forTeacherCurrentMonth(Auth::id());
+                $usage->update([
+                    'storage_bytes' => max(0, (int) $usage->storage_bytes + $delta),
+                ]);
+            }
+        } else {
+            $material->update(['video_status' => 'ready']);
+        }
+
+        return response()->json([
+            'status' => 'ready',
+            'material_id' => $material->id,
+            'message' => app()->getLocale() === 'ar'
+                ? 'تم رفع الفيديو المحمي بنجاح وجاري تجهيز الجودات على السيرفر.'
+                : 'Protected video uploaded and encoding has started.',
+        ]);
+    }
+}

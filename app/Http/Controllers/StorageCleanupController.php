@@ -75,6 +75,28 @@ class StorageCleanupController extends Controller
             ->whereNotNull('pdf_path')
             ->count();
 
+        // 5. Protected Video (Bunny Stream) monthly usage (1 query, safe even before migration)
+        $teacher->loadMissing('plan');
+        $hasProtectedVideo = (bool) ($teacher->plan?->has_protected_video ?? false);
+        $videoStorageLimitGb = (float) ($teacher->plan?->video_storage_gb ?? 0);
+        $videoBandwidthLimitGb = (float) ($teacher->plan?->video_bandwidth_gb ?? 0);
+        $videoStorageUsedBytes = 0;
+        $videoBandwidthUsedBytes = 0;
+        $videoPlaybackSessions = 0;
+
+        if ($hasProtectedVideo) {
+            try {
+                $videoStorageUsedBytes = (int) Material::whereIn('subject_id', $subjectIds)
+                    ->where('file_type', 'bunny_video')
+                    ->sum('file_size_bytes');
+                $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
+                $videoBandwidthUsedBytes = (int) $usage->estimated_bandwidth_bytes;
+                $videoPlaybackSessions = (int) $usage->playback_sessions_count;
+            } catch (\Throwable) {
+                // Safe fallback before migration runs
+            }
+        }
+
         $totalMaterialsBytes = (int) $materialsBySubject->sum('total_bytes');
         $totalSubmissionKb = (int) $submissionsBySubject->sum('total_kb');
         $totalSubmissionFiles = (int) $submissionsBySubject->sum('files_count');
@@ -102,7 +124,13 @@ class StorageCleanupController extends Controller
             'totalSubmissionFiles',
             'protectedSubmissionsCount',
             'cachedCertificatesCount',
-            'storageLimitBytes'
+            'storageLimitBytes',
+            'hasProtectedVideo',
+            'videoStorageLimitGb',
+            'videoBandwidthLimitGb',
+            'videoStorageUsedBytes',
+            'videoBandwidthUsedBytes',
+            'videoPlaybackSessions'
         ));
     }
 

@@ -17,26 +17,36 @@
     <!-- Video Container -->
     <div class="overflow-hidden rounded-[2.5rem] border border-white/10 bg-black shadow-2xl ring-1 ring-white/5 relative group">
         <div class="relative w-full pb-[56.25%]">
-            <iframe
-                id="player"
-                class="absolute left-0 top-0 h-full w-full"
-                src="https://www.youtube-nocookie.com/embed/{{ $material->file_path }}?rel=0&modestbranding=1&showinfo=0&iv_load_policy=3&controls=1"
-                title="{{ $material->name }}"
-                frameborder="0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowfullscreen>
-            </iframe>
+            @if ($material->isBunnyVideo() && !empty($signedEmbedUrl))
+                <iframe
+                    id="player"
+                    class="absolute left-0 top-0 h-full w-full"
+                    src="{{ $signedEmbedUrl }}"
+                    loading="lazy"
+                    title="{{ $material->name }}"
+                    frameborder="0"
+                    allow="accelerometer; gyroscope; encrypted-media; picture-in-picture"
+                    allowfullscreen>
+                </iframe>
+            @else
+                <iframe
+                    id="player"
+                    class="absolute left-0 top-0 h-full w-full"
+                    src="https://www.youtube-nocookie.com/embed/{{ $material->file_path }}?rel=0&modestbranding=1&showinfo=0&iv_load_policy=3&controls=1"
+                    title="{{ $material->name }}"
+                    frameborder="0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowfullscreen>
+                </iframe>
 
-            <!-- Security Overlays -->
-            <!-- Top bar overlay (blocks title and share/copy link) -->
-            <div class="absolute top-0 left-0 w-full h-[80px] z-10 bg-transparent"></div>
-            <!-- Right side overlay (blocks share button if player is small) -->
-            <div class="absolute top-0 right-0 w-[80px] h-full z-10 bg-transparent"></div>
-            <!-- Bottom bar overlay (blocks youtube logo and watch on youtube) -->
-            <div class="absolute bottom-0 right-0 w-[150px] h-[70px] z-10 bg-transparent"></div>
+                <!-- Security Overlays (blocks YouTube share/logo links) -->
+                <div class="absolute top-0 left-0 w-full h-[80px] z-10 bg-transparent"></div>
+                <div class="absolute top-0 right-0 w-[80px] h-full z-10 bg-transparent"></div>
+                <div class="absolute bottom-0 right-0 w-[150px] h-[70px] z-10 bg-transparent"></div>
+            @endif
 
-            <!-- Anti-Copy Watermark -->
-            <div id="watermark" class="pointer-events-none absolute left-[10%] top-[10%] z-50 select-none rounded-lg bg-black/40 px-3 py-1.5 text-[10px] font-mono text-white/40 backdrop-blur-sm transition-all duration-[2000ms] ease-in-out">
+            <!-- Anti-Copy Dynamic Watermark (Student Name + Phone) -->
+            <div id="watermark" class="pointer-events-none absolute left-[10%] top-[10%] z-50 select-none rounded-lg bg-black/45 px-3 py-1.5 text-[11px] font-mono text-white/50 backdrop-blur-sm transition-all duration-[2000ms] ease-in-out">
                 {{ $student->full_name }} • {{ $student->phone }}
             </div>
         </div>
@@ -44,6 +54,20 @@
         <div class="border-t border-white/10 bg-slate-900/90 p-6">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div>
+                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                        @if ($material->isBunnyVideo())
+                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-black text-emerald-300">
+                                <i data-lucide="shield-check" class="h-3 w-3"></i>
+                                {{ __('بث مشفّر ومحمي') }}
+                            </span>
+                        @endif
+                        @if (!empty($maxViews) && $maxViews > 0)
+                            <span class="inline-flex items-center gap-1 rounded-full bg-amber-500/20 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-black text-amber-300">
+                                <i data-lucide="eye" class="h-3 w-3"></i>
+                                {{ __('مشاهداتك:') }} {{ $usedViews ?? 1 }} / {{ $maxViews }}
+                            </span>
+                        @endif
+                    </div>
                     <h1 class="text-2xl font-black text-white">{{ $material->name }}</h1>
                     <p class="mt-1 text-sm font-medium text-slate-400">{{ $material->subject->name }} • {{ $material->playlist?->name }}</p>
                 </div>

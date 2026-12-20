@@ -165,6 +165,52 @@
     </div>
 
     <!-- Per-Subject Storage Table -->
+    @if (!empty($hasProtectedVideo))
+        @php
+            $vStorageUsedGb = round(($videoStorageUsedBytes ?? 0) / 1024 / 1024 / 1024, 2);
+            $vBwUsedGb = round(($videoBandwidthUsedBytes ?? 0) / 1024 / 1024 / 1024, 2);
+            $vStoragePct = ($videoStorageLimitGb ?? 0) > 0 ? min(100, round(($vStorageUsedGb / $videoStorageLimitGb) * 100, 1)) : 0;
+            $vBwPct = ($videoBandwidthLimitGb ?? 0) > 0 ? min(100, round(($vBwUsedGb / $videoBandwidthLimitGb) * 100, 1)) : 0;
+        @endphp
+        <div class="surface-elevated rounded-3xl border border-indigo-200/70 p-5 sm:p-6 dark:border-indigo-500/20">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white">
+                        <i data-lucide="shield-check" class="h-6 w-6"></i>
+                    </div>
+                    <div>
+                        <h2 class="app-title text-lg font-black">{{ __('كوتا الفيديو المحمي (Bunny Stream)') }}</h2>
+                        <p class="app-muted text-xs">{{ __('استهلاكك الشهري الحالي للبث المشفّر — يتجدد تلقائياً أول كل شهر.') }}</p>
+                    </div>
+                </div>
+                <span class="rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                    {{ $videoPlaybackSessions ?? 0 }} {{ __('جلسة مشاهدة هذا الشهر') }}
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60">
+                    <div class="flex justify-between text-xs font-bold mb-2">
+                        <span class="app-muted">{{ __('تخزين الفيديو المحمي') }}</span>
+                        <span class="app-title">{{ $vStorageUsedGb }} / {{ $videoStorageLimitGb }} GB</span>
+                    </div>
+                    <div class="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div class="h-full rounded-full {{ $vStoragePct >= 85 ? 'bg-rose-500' : 'bg-indigo-600' }}" style="width: {{ $vStoragePct }}%"></div>
+                    </div>
+                </div>
+                <div class="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/60">
+                    <div class="flex justify-between text-xs font-bold mb-2">
+                        <span class="app-muted">{{ __('باندويث المشاهدة الشهري') }}</span>
+                        <span class="app-title">{{ $vBwUsedGb }} / {{ $videoBandwidthLimitGb }} GB</span>
+                    </div>
+                    <div class="h-2.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div class="h-full rounded-full {{ $vBwPct >= 85 ? 'bg-rose-500' : 'bg-emerald-600' }}" style="width: {{ $vBwPct }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div class="surface-card overflow-hidden rounded-3xl">
         <div class="border-b border-slate-100 px-5 py-4 dark:border-slate-800">
             <h2 class="app-title text-lg font-black">{{ __('توزيع المساحة حسب المادة') }}</h2>

@@ -73,12 +73,18 @@ class MaterialController extends Controller
         return back()->with('success', 'Material added successfully.');
     }
 
-    public function destroy(Material $material)
+    public function destroy(Material $material, \App\Services\BunnyStreamService $bunnyStream)
     {
         $subject = $material->subject;
         $this->authorize('update', $subject);
 
-        if (Storage::disk('public')->exists($material->file_path)) {
+        if ($material->isBunnyVideo()) {
+            $bunnyStream->deleteVideo($material->external_video_id);
+            $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($subject->user_id);
+            $usage->update([
+                'storage_bytes' => max(0, (int) $usage->storage_bytes - (int) $material->file_size_bytes),
+            ]);
+        } elseif ($material->file_type !== 'youtube_video' && Storage::disk('public')->exists($material->file_path)) {
             Storage::disk('public')->delete($material->file_path);
         }
 

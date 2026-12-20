@@ -13,6 +13,10 @@ class Plan extends Model
         'max_students',
         'max_files',
         'storage_limit_mb',
+        'has_protected_video',
+        'video_storage_gb',
+        'video_bandwidth_gb',
+        'max_video_views_per_student',
         'time_for_expire',
         'price',
         'discount_percentage',
@@ -26,7 +30,21 @@ class Plan extends Model
             'time_for_expire' => 'datetime',
             'discount_percentage' => 'decimal:2',
             'duration_days' => 'integer',
+            'has_protected_video' => 'boolean',
+            'video_storage_gb' => 'decimal:2',
+            'video_bandwidth_gb' => 'decimal:2',
+            'max_video_views_per_student' => 'integer',
         ];
+    }
+
+    public function getVideoStorageLimitBytesAttribute(): int
+    {
+        return (int) round(((float) $this->video_storage_gb) * 1024 * 1024 * 1024);
+    }
+
+    public function getVideoBandwidthLimitBytesAttribute(): int
+    {
+        return (int) round(((float) $this->video_bandwidth_gb) * 1024 * 1024 * 1024);
     }
 
     public function getStorageLimitBytesAttribute(): int

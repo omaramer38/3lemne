@@ -102,6 +102,45 @@
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
                     </div>
+
+                    <div class="md:col-span-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5 space-y-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm font-bold text-indigo-900">Protected Video Hosting (Bunny Stream)</h3>
+                                <p class="text-xs text-indigo-700/80">If unchecked, teachers on this plan can use YouTube only. If checked, they can use both YouTube and encrypted Bunny Stream videos.</p>
+                            </div>
+                            <label class="inline-flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" name="has_protected_video" value="1"
+                                    class="h-5 w-5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                    @checked(old('has_protected_video', $plan->has_protected_video ?? false))>
+                                <span class="text-sm font-bold text-indigo-900">Enable</span>
+                            </label>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                            <div>
+                                <label for="video_storage_gb" class="mb-1 block text-xs font-semibold text-gray-700">Video Storage Quota (GB)</label>
+                                <input type="number" name="video_storage_gb" id="video_storage_gb" min="0" step="0.5"
+                                    value="{{ old('video_storage_gb', $plan->video_storage_gb ?? 0) }}"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                @error('video_storage_gb') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label for="video_bandwidth_gb" class="mb-1 block text-xs font-semibold text-gray-700">Monthly Bandwidth Quota (GB)</label>
+                                <input type="number" name="video_bandwidth_gb" id="video_bandwidth_gb" min="0" step="1"
+                                    value="{{ old('video_bandwidth_gb', $plan->video_bandwidth_gb ?? 0) }}"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                @error('video_bandwidth_gb') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label for="max_video_views_per_student" class="mb-1 block text-xs font-semibold text-gray-700">Default Max Views / Student (0 = Unlimited)</label>
+                                <input type="number" name="max_video_views_per_student" id="max_video_views_per_student" min="0" max="100"
+                                    value="{{ old('max_video_views_per_student', $plan->max_video_views_per_student ?? 0) }}"
+                                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                @error('max_video_views_per_student') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="mt-6 flex gap-3">

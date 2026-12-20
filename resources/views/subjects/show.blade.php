@@ -707,17 +707,159 @@
 </div>
 <!-- add video modal -->
 <div id="addVideoModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl p-6 w-full max-w-md">
-        <h3 class="text-xl font-bold mb-4">{{ __('Add Video') }}</h3>
-        <form action="{{ route('materials.store', $subject) }}" method="POST" class="space-y-4">
+    @php
+        $canUploadBunny = (bool) (auth()->user()?->plan?->has_protected_video ?? false)
+            && app(\App\Services\BunnyStreamService::class)->isConfigured();
+    @endphp
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-xl font-bold">{{ __('Add Video') }}</h3>
+            <button type="button" onclick="closeAddVideoModal()" class="text-gray-400 hover:text-gray-600">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        @if ($canUploadBunny)
+            <div class="grid grid-cols-2 gap-2 rounded-xl bg-gray-100 p-1">
+                <button type="button" id="videoModeYoutubeBtn" onclick="switchVideoUploadMode('youtube')"
+                    class="rounded-lg bg-white px-3 py-2 text-xs font-bold text-gray-800 shadow-sm transition">
+                    YouTube
+                </button>
+                <button type="button" id="videoModeBunnyBtn" onclick="switchVideoUploadMode('bunny')"
+                    class="rounded-lg px-3 py-2 text-xs font-bold text-gray-500 transition flex items-center justify-center gap-1">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                    <span>{{ __('فيديو محمي') }}</span>
+                </button>
+            </div>
+        @endif
+
+        <form id="youtubeVideoForm" action="{{ route('materials.store', $subject) }}" method="POST" class="space-y-4">
             @csrf
             <input type="hidden" name="upload_type" value="video">
             <input type="hidden" name="playlist_id" id="modal_playlist_id">
             <input type="text" name="name" placeholder="{{ __('Video Title') }}" required class="w-full px-3 py-2 border rounded-lg">
             <input type="text" name="video_url" placeholder="{{ __('YouTube URL') }}" required class="w-full px-3 py-2 border rounded-lg">
-            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg">{{ __('Add Video') }}</button>
+            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold">{{ __('Add Video') }}</button>
             <button type="button" onclick="closeAddVideoModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
         </form>
+
+        @if ($canUploadBunny)
+            <form id="bunnyVideoForm" onsubmit="return startBunnyDirectUpload(event)" class="hidden space-y-3">
+                <input type="text" id="bunny_video_name" placeholder="{{ __('Video Title') }}" required class="w-full px-3 py-2 border rounded-lg text-sm">
+                <input type="number" id="bunny_max_views" min="0" max="100" placeholder="{{ __('أقصى مشاهدات للطالب (اختياري)') }}" class="w-full px-3 py-2 border rounded-lg text-sm">
+                <input type="file" id="bunny_video_file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska" required class="w-full text-xs border rounded-lg p-2">
+                <div id="bunnyUploadProgressWrap" class="hidden space-y-1">
+                    <div class="flex justify-between text-xs font-bold text-indigo-700">
+                        <span id="bunnyUploadStatus">{{ __('جاري التهيئة...') }}</span>
+                        <span id="bunnyUploadPct">0%</span>
+                    </div>
+                    <div class="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+                        <div id="bunnyUploadBar" class="h-full bg-indigo-600 transition-all" style="width: 0%"></div>
+                    </div>
+                </div>
+                <p id="bunnyUploadError" class="hidden rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"></p>
+                <button type="submit" id="bunnyUploadSubmitBtn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-lg font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    <span>{{ __('رفع فيديو محمي ومشفّر') }}</span>
+                </button>
+                <button type="button" onclick="closeAddVideoModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
+            </form>
+            <script src="https://cdn.jsdelivr.net/npm/tus-js-client@4.2.3/dist/tus.min.js"></script>
+            <script>
+                function switchVideoUploadMode(mode) {
+                    const ytForm = document.getElementById('youtubeVideoForm');
+                    const bnForm = document.getElementById('bunnyVideoForm');
+                    const ytBtn = document.getElementById('videoModeYoutubeBtn');
+                    const bnBtn = document.getElementById('videoModeBunnyBtn');
+                    if (mode === 'bunny') {
+                        ytForm.classList.add('hidden');
+                        bnForm.classList.remove('hidden');
+                        bnBtn.className = 'rounded-lg bg-white px-3 py-2 text-xs font-bold text-emerald-700 shadow-sm transition flex items-center justify-center gap-1';
+                        ytBtn.className = 'rounded-lg px-3 py-2 text-xs font-bold text-gray-500 transition';
+                    } else {
+                        bnForm.classList.add('hidden');
+                        ytForm.classList.remove('hidden');
+                        ytBtn.className = 'rounded-lg bg-white px-3 py-2 text-xs font-bold text-gray-800 shadow-sm transition';
+                        bnBtn.className = 'rounded-lg px-3 py-2 text-xs font-bold text-gray-500 transition flex items-center justify-center gap-1';
+                    }
+                }
+
+                async function startBunnyDirectUpload(e) {
+                    e.preventDefault();
+                    const name = document.getElementById('bunny_video_name').value.trim();
+                    const maxViewsRaw = document.getElementById('bunny_max_views').value;
+                    const file = document.getElementById('bunny_video_file').files[0];
+                    const playlistId = document.getElementById('modal_playlist_id')?.value || null;
+                    const errEl = document.getElementById('bunnyUploadError');
+                    const wrap = document.getElementById('bunnyUploadProgressWrap');
+                    const statusEl = document.getElementById('bunnyUploadStatus');
+                    const pctEl = document.getElementById('bunnyUploadPct');
+                    const bar = document.getElementById('bunnyUploadBar');
+                    const btn = document.getElementById('bunnyUploadSubmitBtn');
+
+                    if (!name || !file) return false;
+                    errEl.classList.add('hidden');
+                    wrap.classList.remove('hidden');
+                    btn.disabled = true;
+                    statusEl.textContent = '{{ __('جاري التهيئة...') }}';
+
+                    try {
+                        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+                        const initRes = await fetch('{{ route('materials.bunny.init', $subject) }}', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            body: JSON.stringify({
+                                name,
+                                file_size_bytes: file.size,
+                                playlist_id: playlistId || null,
+                                max_views_per_student: maxViewsRaw === '' ? null : parseInt(maxViewsRaw, 10),
+                            }),
+                        });
+                        const initData = await initRes.json();
+                        if (!initRes.ok) {
+                            throw new Error(initData.message || 'Upload initialization failed.');
+                        }
+
+                        statusEl.textContent = '{{ __('جاري الرفع المباشر المشفّر...') }}';
+                        const upload = new tus.Upload(file, {
+                            endpoint: initData.tus_endpoint,
+                            retryDelays: [0, 3000, 5000, 10000],
+                            headers: {
+                                AuthorizationSignature: initData.authorization_signature,
+                                AuthorizationExpire: String(initData.authorization_expire),
+                                VideoId: initData.video_id,
+                                LibraryId: initData.library_id,
+                            },
+                            metadata: { filetype: file.type, title: name },
+                            onError(err) {
+                                errEl.textContent = err.message || 'Upload failed.';
+                                errEl.classList.remove('hidden');
+                                btn.disabled = false;
+                            },
+                            onProgress(uploaded, total) {
+                                const pct = Math.min(100, Math.round((uploaded / total) * 100));
+                                bar.style.width = pct + '%';
+                                pctEl.textContent = pct + '%';
+                            },
+                            async onSuccess() {
+                                statusEl.textContent = '{{ __('جاري التفعيل...') }}';
+                                await fetch('/materials/' + initData.material_id + '/bunny/complete', {
+                                    method: 'POST',
+                                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                                });
+                                window.location.reload();
+                            },
+                        });
+                        upload.start();
+                    } catch (err) {
+                        errEl.textContent = err.message;
+                        errEl.classList.remove('hidden');
+                        btn.disabled = false;
+                    }
+                    return false;
+                }
+            </script>
+        @endif
     </div>
 </div>
 

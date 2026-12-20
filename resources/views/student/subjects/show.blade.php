@@ -120,8 +120,8 @@
                                             @endif
                                             
                                             <div class="flex items-center gap-4">
-                                                <div class="w-12 h-12 rounded-xl {{ $material->file_type === 'youtube_video' ? ($isWatched ? 'bg-green-100 text-green-600' : 'bg-red-50 text-red-600') : 'bg-blue-50 text-blue-600' }} flex items-center justify-center shrink-0">
-                                                    @if($material->file_type === 'youtube_video')
+                                                <div class="w-12 h-12 rounded-xl {{ $material->isVideo() ? ($isWatched ? 'bg-green-100 text-green-600' : 'bg-red-50 text-red-600') : 'bg-blue-50 text-blue-600' }} flex items-center justify-center shrink-0">
+                                                    @if($material->isVideo())
                                                         <i data-lucide="play-circle" class="w-7 h-7"></i>
                                                     @else
                                                         <i data-lucide="file-text" class="w-7 h-7"></i>
@@ -130,7 +130,7 @@
                                                 <div class="min-w-0">
                                                     <h3 class="font-bold text-gray-800 truncate" title="{{ $material->name }}">{{ $material->name }}</h3>
                                                     <div class="flex items-center gap-2">
-                                                        <p class="text-xs text-gray-500">{{ $material->file_type === 'youtube_video' ? 'Video Class' : 'Document' }}</p>
+                                                        <p class="text-xs text-gray-500">{{ $material->isVideo() ? 'Video Class' : 'Document' }}</p>
                                                         @if($isWatched)
                                                             <span class="text-[10px] font-bold text-green-600 bg-green-100 px-1.5 py-0.5 rounded">WATCHED</span>
                                                         @endif
@@ -138,7 +138,7 @@
                                                 </div>
                                             </div>
 
-                                            @if($material->file_type === 'youtube_video')
+                                            @if($material->isVideo())
                                                 <a href="{{ route('student.materials.watch', $material) }}" class="mt-4 flex items-center justify-center w-full py-2 {{ $isWatched ? 'bg-green-600 text-white' : 'bg-gray-50 text-gray-700' }} rounded-lg text-sm font-bold group-hover:bg-blue-600 group-hover:text-white transition">
                                                     {{ $isWatched ? 'Watch Again' : 'Watch Now' }}
                                                 </a>
@@ -185,8 +185,8 @@
                             @endif
 
                             <div class="flex items-center gap-4">
-                                <div class="w-12 h-12 rounded-xl {{ $material->file_type === 'youtube_video' ? ($isWatched ? 'bg-green-100 text-green-600' : 'bg-red-50 text-red-600') : 'bg-blue-50 text-blue-600' }} flex items-center justify-center shrink-0">
-                                    @if($material->file_type === 'youtube_video')
+                                <div class="w-12 h-12 rounded-xl {{ $material->isVideo() ? ($isWatched ? 'bg-green-100 text-green-600' : 'bg-red-50 text-red-600') : 'bg-blue-50 text-blue-600' }} flex items-center justify-center shrink-0">
+                                    @if($material->isVideo())
                                         <i data-lucide="play-circle" class="w-7 h-7"></i>
                                     @else
                                         <i data-lucide="file-text" class="w-7 h-7"></i>
@@ -195,7 +195,7 @@
                                 <div class="min-w-0">
                                     <h3 class="font-bold text-gray-800 truncate">{{ $material->name }}</h3>
                                     <div class="flex items-center gap-2">
-                                        <p class="text-xs text-gray-500">{{ $material->file_type === 'youtube_video' ? 'Video' : 'File' }}</p>
+                                        <p class="text-xs text-gray-500">{{ $material->isVideo() ? 'Video' : 'File' }}</p>
                                         @if($isWatched)
                                             <span class="text-[10px] font-bold text-green-600 bg-green-100 px-1.5 py-0.5 rounded">WATCHED</span>
                                         @endif
@@ -203,7 +203,7 @@
                                 </div>
                             </div>
                             
-                            @if($material->file_type === 'youtube_video')
+                            @if($material->isVideo())
                                 <a href="{{ route('student.materials.watch', $material) }}" class="mt-4 flex items-center justify-center w-full py-2 {{ $isWatched ? 'bg-green-600 text-white' : 'bg-gray-50 text-gray-700' }} rounded-lg text-sm font-bold group-hover:bg-blue-600 group-hover:text-white transition">
                                     {{ $isWatched ? 'Watch Again' : 'Watch Video' }}
                                 </a>
@@ -248,7 +248,7 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-sm text-gray-500">
-                                    {{ $material->file_type === 'youtube_video' ? 'Video' : 'File' }}
+                                    {{ $material->isVideo() ? 'Video' : 'File' }}
                                 </td>
                                 <td class="px-6 py-4 text-center">
                                     @if($isWatched)
@@ -263,7 +263,7 @@
                                     @endif
                                 </td>
                                 <td class="px-6 py-4 text-right">
-                                    @if($material->file_type === 'youtube_video')
+                                    @if($material->isVideo())
                                         <a href="{{ route('student.materials.watch', $material) }}" class="text-sm font-bold text-blue-600 hover:text-blue-800">
                                             {{ $isWatched ? 'Review' : 'Watch' }}
                                         </a>

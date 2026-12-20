@@ -67,6 +67,10 @@ class PlanController extends Controller
             'description' => ['nullable', 'string'],
             'max_students' => ['required', 'integer', 'min:0'],
             'storage_limit_gb' => ['required', 'numeric', 'min:0.1', 'max:1000'],
+            'has_protected_video' => ['nullable', 'boolean'],
+            'video_storage_gb' => ['nullable', 'numeric', 'min:0', 'max:5000'],
+            'video_bandwidth_gb' => ['nullable', 'numeric', 'min:0', 'max:50000'],
+            'max_video_views_per_student' => ['nullable', 'integer', 'min:0', 'max:100'],
             'price' => ['required', 'integer', 'min:0'],
             'discount_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'duration_days' => ['required', 'integer', 'min:1'],
@@ -75,6 +79,10 @@ class PlanController extends Controller
 
         $validated['discount_percentage'] = $validated['discount_percentage'] ?? 0;
         $validated['storage_limit_mb'] = (int) round(((float) $validated['storage_limit_gb']) * 1024);
+        $validated['has_protected_video'] = $request->boolean('has_protected_video');
+        $validated['video_storage_gb'] = $validated['has_protected_video'] ? ($validated['video_storage_gb'] ?? 0) : 0;
+        $validated['video_bandwidth_gb'] = $validated['has_protected_video'] ? ($validated['video_bandwidth_gb'] ?? 0) : 0;
+        $validated['max_video_views_per_student'] = (int) ($validated['max_video_views_per_student'] ?? 0);
         $validated['max_files'] = 0;
 
         unset($validated['storage_limit_gb']);

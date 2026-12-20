@@ -70,11 +70,11 @@ class StudentPlaylistController extends Controller
         return redirect()->route('student.playlists.show', $playlist);
     }
 
-    public function watch(Request $request, Material $material): View|RedirectResponse
+    public function watch(Request $request, Material $material, \App\Services\BunnyStreamService $bunnyStream): View|RedirectResponse
     {
-        abort_unless($material->file_type === 'youtube_video', 404);
+        abort_unless($material->isVideo(), 404);
 
-        $material->loadMissing(['subject', 'playlist']);
+        $material->loadMissing(['subject.teacher.plan', 'playlist']);
 
         $student = $this->resolveStudent($request, $material->playlist);
 
@@ -90,15 +90,50 @@ class StudentPlaylistController extends Controller
 
         abort_unless($student->canWatchMaterial($material), 403, 'Unauthorized video access.');
 
+        $teacher = $material->subject?->teacher;
+        $plan = $teacher?->plan;
+
+        // Enforce per-student view limit (material override -> plan default -> 0 unlimited)
+        $maxViews = (int) ($material->max_views_per_student ?? $plan?->max_video_views_per_student ?? 0);
+        $usedViews = (int) $material->views()->where('student_id', $student->id)->count();
+
+        if ($maxViews > 0 && $usedViews >= $maxViews) {
+            abort(403, app()->getLocale() === 'ar'
+                ? "لقد استنفدت عدد المشاهدات المسموح بها لهذا الفيديو ({$maxViews} مرات)."
+                : "You have reached the maximum allowed views ({$maxViews}) for this video.");
+        }
+
+        $signedEmbedUrl = null;
+        if ($material->isBunnyVideo()) {
+            abort_unless($bunnyStream->isConfigured(), 503, 'Protected video service is currently unavailable.');
+
+            $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
+            $bandwidthLimitBytes = (int) ($plan?->video_bandwidth_limit_bytes ?? 0);
+
+            // Hard teacher quota gate — protects platform owner from runaway Bunny Stream bills
+            if ($bandwidthLimitBytes > 0 && (int) $usage->estimated_bandwidth_bytes >= $bandwidthLimitBytes) {
+                abort(403, app()->getLocale() === 'ar'
+                    ? 'تم الوصول للحد الأقصى لمشاهدات الفيديو هذا الشهر لهذه المادة. يرجى التواصل مع المدرس.'
+                    : 'Monthly video bandwidth quota reached for this teacher.');
+            }
+
+            $signedEmbedUrl = $bunnyStream->buildSignedEmbedUrl($material->external_video_id);
+
+            // Conservative chunked session estimate (~file size capped to 350 MB, min 50 MB)
+            $estimatedBytes = max(50 * 1024 * 1024, min((int) $material->file_size_bytes, 350 * 1024 * 1024));
+            \App\Models\TeacherVideoUsage::recordPlaybackAtomic($teacher->id, $estimatedBytes);
+        }
+
         $material->views()->create([
             'student_id' => $student->id,
-            'ip_address' => request()->ip(),
-            'user_agent' => request()->userAgent(),
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
         ]);
 
+        $usedViews++;
         $isPublicAccess = !$this->resolveAuthenticatedStudent($request);
 
-        return view('student.videos.watch', compact('material', 'student', 'isPublicAccess'));
+        return view('student.videos.watch', compact('material', 'student', 'isPublicAccess', 'signedEmbedUrl', 'usedViews', 'maxViews'));
     }
 
     private function resolveStudent(Request $request, ?Playlist $playlist): ?Student

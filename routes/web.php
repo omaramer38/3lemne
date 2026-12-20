@@ -181,6 +181,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::patch('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'updatePlaylistPayment'])->name('subject.students.playlist-payments.update');
             Route::delete('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'destroyPlaylistPayment'])->name('subject.students.playlist-payments.destroy');
             Route::post('/subjects/{subject}/materials', [MaterialController::class, 'store'])->name('materials.store');
+            Route::post('/subjects/{subject}/materials/bunny/init', [\App\Http\Controllers\BunnyVideoController::class, 'initUpload'])->name('materials.bunny.init')->middleware('throttle:10,1');
+            Route::post('/materials/{material}/bunny/complete', [\App\Http\Controllers\BunnyVideoController::class, 'completeUpload'])->name('materials.bunny.complete')->middleware('throttle:20,1');
             Route::delete('/materials/{material}', [MaterialController::class, 'destroy'])->name('materials.destroy');
             Route::get('/materials/{material}/serve', [MaterialController::class, 'serve'])->name('materials.serve');
             Route::delete('/subjects/{subject}/students/{student}', [SubjectController::class, 'removeStudent'])->name('subjects.removeStudent');

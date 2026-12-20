@@ -50,4 +50,13 @@ return [
         'model' => env('AI_MODEL', 'qwen/qwen3.8-27b'),
     ],
 
+    'bunny_stream' => [
+        'enabled' => (bool) env('BUNNY_STREAM_ENABLED', false),
+        'library_id' => env('BUNNY_STREAM_LIBRARY_ID'),
+        'api_key' => env('BUNNY_STREAM_API_KEY'),
+        'token_key' => env('BUNNY_STREAM_TOKEN_KEY'),
+        'cdn_host' => env('BUNNY_STREAM_CDN_HOST'),
+        'embed_ttl_seconds' => (int) env('BUNNY_STREAM_EMBED_TTL', 1800),
+    ],
+
 ];

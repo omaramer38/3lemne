@@ -44,11 +44,11 @@
             @php $isWatched = in_array($material->id, $watchedMaterialIds); @endphp
             <div class="group relative overflow-hidden rounded-[2rem] border {{ $isWatched ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-white/10 bg-white/5' }} p-6 transition-all duration-300 hover:border-emerald-500/50 hover:bg-white/10 hover:shadow-2xl hover:shadow-emerald-500/10">
                 <div class="flex items-start justify-between">
-                    <div class="flex h-14 w-14 items-center justify-center rounded-2xl {{ $material->file_type === 'youtube_video' ? ($isWatched ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400') : 'bg-sky-500/20 text-sky-400' }}">
-                        <i data-lucide="{{ $material->file_type === 'youtube_video' ? 'play' : 'file-text' }}" class="h-7 w-7"></i>
+                    <div class="flex h-14 w-14 items-center justify-center rounded-2xl {{ $material->isVideo() ? ($isWatched ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400') : 'bg-sky-500/20 text-sky-400' }}">
+                        <i data-lucide="{{ $material->isVideo() ? 'play' : 'file-text' }}" class="h-7 w-7"></i>
                     </div>
                     <div class="flex flex-col items-end gap-2">
-                        @if($material->file_type === 'youtube_video')
+                        @if($material->isVideo())
                             <div class="flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest text-emerald-400">
                                 <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 {{ $isWatched ? '' : 'animate-pulse' }}"></span>
                                 Video
@@ -69,13 +69,13 @@
                         @if($isWatched)
                             {{ __('You have already watched this lesson.') }}
                         @else
-                            {{ $material->file_type === 'youtube_video' ? __('Watch and follow the lesson.') : __('Download reference materials.') }}
+                            {{ $material->isVideo() ? __('Watch and follow the lesson.') : __('Download reference materials.') }}
                         @endif
                     </p>
                 </div>
 
                 <div class="mt-8">
-                    @if($material->file_type === 'youtube_video')
+                    @if($material->isVideo())
                         <a href="{{ route('student.materials.watch', $material) }}" class="flex w-full items-center justify-center gap-2 rounded-2xl {{ $isWatched ? 'bg-emerald-500 text-white' : 'bg-white text-slate-900' }} px-6 py-4 text-sm font-black transition-all hover:bg-emerald-400 hover:scale-[1.02] active:scale-95">
                             <i data-lucide="{{ $isWatched ? 'refresh-cw' : 'play-circle' }}" class="h-5 w-5"></i>
                             {{ $isWatched ? __('Watch Again') : __('Watch Now') }}
