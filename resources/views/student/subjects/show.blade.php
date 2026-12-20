@@ -1,20 +1,23 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="max-w-6xl mx-auto px-4 py-8">
+@php
+    $t = fn (string $en, string $ar) => app()->getLocale() === 'ar' ? $ar : $en;
+@endphp
+<div class="max-w-6xl mx-auto px-4 py-6 sm:py-8">
     <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8">
         <div>
             <div class="flex items-center gap-3 mb-2">
-                <a href="{{ route('student.dashboard') }}" class="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200 transition">
-                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                <a href="{{ route('student.dashboard') }}" class="w-10 h-10 shrink-0 rounded-xl bg-gray-100 dark:bg-slate-800 flex items-center justify-center text-gray-500 hover:bg-gray-200 transition">
+                    <i data-lucide="{{ app()->getLocale() === 'ar' ? 'arrow-right' : 'arrow-left' }}" class="w-5 h-5"></i>
                 </a>
-                <h1 class="text-3xl font-bold text-gray-800">{{ $subject->name }}</h1>
+                <h1 class="text-2xl sm:text-3xl font-bold app-title">{{ $subject->name }}</h1>
             </div>
-            <p class="text-gray-600">Explore educational playlists and materials.</p>
+            <p class="app-muted text-sm">{{ $t('Explore educational playlists and materials.', 'تصفح قوائم التشغيل والمواد التعليمية.') }}</p>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
             @php
                 $totalMaterialsInSubject = $availablePlaylists->sum(fn($p) => $p->materials->count()) + $availableGeneralMaterials->count();
                 $totalWatchedInSubject = $watchedMaterialIds ? count(array_intersect($watchedMaterialIds, 
@@ -23,35 +26,38 @@
                 $subjectPercentage = $totalMaterialsInSubject ? round(($totalWatchedInSubject / $totalMaterialsInSubject) * 100) : 0;
             @endphp
 
-            <div class="hidden sm:flex px-4 py-2 bg-white rounded-xl border border-gray-200 items-center gap-3 shadow-sm">
-                <div class="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
-                    <i data-lucide="line-chart" class="w-4 h-4 text-emerald-600"></i>
+            <div class="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
+                <div class="px-3.5 py-2 bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 flex items-center gap-2.5 shadow-sm">
+                    <div class="w-8 h-8 shrink-0 rounded-full bg-emerald-50 dark:bg-emerald-500/15 flex items-center justify-center">
+                        <i data-lucide="line-chart" class="w-4 h-4 text-emerald-600"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase font-bold text-gray-400 leading-tight">{{ $t('Total Progress', 'نسبة الإنجاز') }}</p>
+                        <p class="text-sm font-bold app-title">{{ $subjectPercentage }}%</p>
+                    </div>
                 </div>
-                <div>
-                    <p class="text-[10px] uppercase font-bold text-gray-400 leading-tight">Total Progress</p>
-                    <p class="text-sm font-bold text-gray-800">{{ $subjectPercentage }}%</p>
+
+                <div class="px-3.5 py-2 bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 flex items-center gap-2.5 shadow-sm">
+                    <div class="w-8 h-8 shrink-0 rounded-full bg-blue-50 dark:bg-blue-500/15 flex items-center justify-center">
+                        <i data-lucide="calendar-check" class="w-4 h-4 text-blue-600"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase font-bold text-gray-400 leading-tight">{{ $t('Month Access', 'اشتراك الشهر') }}</p>
+                        <p class="text-sm font-bold {{ $paidThisMonth ? 'text-emerald-600' : 'text-rose-500' }}">
+                            {{ $paidThisMonth ? $t('Paid', 'مدفوع') : $t('Payment Required', 'مطلوب الدفع') }}
+                        </p>
+                    </div>
                 </div>
             </div>
 
-            <div class="px-4 py-2 bg-white rounded-xl border border-gray-200 flex items-center gap-3 shadow-sm">
-                <div class="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center">
-                    <i data-lucide="calendar-check" class="w-4 h-4 text-blue-600"></i>
-                </div>
-                <div>
-                    <p class="text-[10px] uppercase font-bold text-gray-400 leading-tight">Month Access</p>
-                    <p class="text-sm font-bold {{ $paidThisMonth ? 'text-green-600' : 'text-red-500' }}">
-                        {{ $paidThisMonth ? 'Paid' : 'Payment Required' }}
-                    </p>
-                </div>
-            </div>
-            <div class="flex items-center gap-2">
-                <a href="{{ route('student.assignments.index', $subject) }}" class="px-5 py-2.5 bg-indigo-600 text-white rounded-xl font-medium hover:bg-indigo-700 transition shadow-sm flex items-center gap-1.5">
-                    <i data-lucide="file-text" class="w-4 h-4"></i>
-                    <span>{{ __('الواجبات والتكليفات') }}</span>
+            <div class="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-2">
+                <a href="{{ route('student.assignments.index', $subject) }}" class="px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:bg-indigo-700 transition shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap">
+                    <i data-lucide="file-text" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ $t('Assignments', 'الواجبات والتكليفات') }}</span>
                 </a>
-                <a href="{{ route('student.quizzes.list', $subject) }}" class="px-5 py-2.5 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition shadow-sm flex items-center gap-1.5">
-                    <i data-lucide="award" class="w-4 h-4"></i>
-                    <span>{{ __('My Quizzes') }}</span>
+                <a href="{{ route('student.quizzes.list', $subject) }}" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-xs sm:text-sm font-bold hover:bg-blue-700 transition shadow-sm flex items-center justify-center gap-1.5 whitespace-nowrap">
+                    <i data-lucide="award" class="w-4 h-4 shrink-0"></i>
+                    <span>{{ $t('My Quizzes', 'كويزاتي') }}</span>
                 </a>
             </div>
         </div>
