@@ -370,7 +370,7 @@ class QuizController extends Controller
         $this->authorize('view', $subject);
         $this->authorize('view', $quiz);
 
-        $quiz->loadMissing('groups');
+        $quiz->loadMissing('groups')->loadCount('questions');
         $attemptsQuery = $quiz->attempts()
             ->with(['student.user', 'student.subjects', 'responses.option.question'])
             ->where('is_completed', true);
@@ -429,7 +429,44 @@ class QuizController extends Controller
             ->orderBy('title')
             ->get(['id', 'title', 'subject_id']);
 
-        return view('quizzes.results', compact('subject', 'quiz', 'attempts', 'availableGroups', 'certificateTemplates'));
+        // Single-query score snapshot for live certificate eligibility preview (no N+1)
+        $quizScoreSnapshot = $quiz->attempts()
+            ->where('is_completed', true)
+            ->where('status', '!=', 'absent')
+            ->whereNotNull('score')
+            ->get(['student_id', 'score'])
+            ->unique('student_id')
+            ->values()
+            ->map(fn ($a) => [
+                'student_id' => (int) $a->student_id,
+                'score' => (float) $a->score,
+            ]);
+
+        // Single-query map of already-issued certificates by template for this teacher & subject
+        $existingCerts = \App\Models\StudentCertificate::where('teacher_id', Auth::id())
+            ->where('subject_id', $subject->id)
+            ->whereIn('certificate_template_id', $certificateTemplates->pluck('id'))
+            ->get(['certificate_template_id', 'student_id']);
+
+        $issuedCertsByTemplate = $existingCerts
+            ->groupBy('certificate_template_id')
+            ->map(fn ($rows) => $rows->pluck('student_id')->map(fn ($id) => (int) $id)->unique()->values()->all())
+            ->all();
+
+        $issuedStudentIdsSet = array_flip(
+            $existingCerts->pluck('student_id')->map(fn ($id) => (int) $id)->unique()->all()
+        );
+
+        return view('quizzes.results', compact(
+            'subject',
+            'quiz',
+            'attempts',
+            'availableGroups',
+            'certificateTemplates',
+            'quizScoreSnapshot',
+            'issuedCertsByTemplate',
+            'issuedStudentIdsSet'
+        ));
     }
 
     public function analysis(Subject $subject, Quiz $quiz)

@@ -353,10 +353,18 @@ class CertificateController extends Controller
         }
 
         $msg = app()->getLocale() === 'ar'
-            ? 'تم إصدار ' . count($issued) . ' شهادة بنجاح ووضعها في الـ Queue للتجهيز' . ($skipped > 0 ? " (تم تخطي {$skipped} مكرر)." : '.')
+            ? 'تم إصدار ' . count($issued) . ' شهادة بنجاح وجاري تجهيز ملفات الـ PDF' . ($skipped > 0 ? " (تم تخطي {$skipped} طالب معاهم الشهادة بالفعل)." : '.')
             : count($issued) . ' certificate(s) issued and queued for PDF generation' . ($skipped > 0 ? " ({$skipped} duplicate skipped)." : '.');
 
-        return back()->with('success', $msg);
+        return back()
+            ->with('success', $msg)
+            ->with('issued_certificates_summary', [
+                'issued_count' => count($issued),
+                'skipped_count' => $skipped,
+                'template_title' => $template->title,
+                'min_mode' => $validated['min_mode'],
+                'min_value' => $validated['min_value'],
+            ]);
     }
 
     public function download(StudentCertificate $certificate, CertificatePdfService $pdfService)
