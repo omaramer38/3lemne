@@ -4,24 +4,24 @@
 @php
     $studentQuizzesJson = $quizAttempts->map(function($attempt, $index) {
         $score = $attempt->score;
-        $total = (float)($attempt->quiz->total_score ?? 0);
+        $total = (float)($attempt->quiz?->total_score ?? 0);
         $pct   = ($score !== null && $total > 0) ? round(($score / $total) * 100, 1) : null;
         return [
             'id'      => $attempt->id,
             'number'  => $index + 1,
-            'title'   => $attempt->quiz->title,
-            'subject' => $attempt->quiz->subject->name ?? '—',
+            'title'   => $attempt->quiz?->title ?? '—',
+            'subject' => $attempt->quiz?->subject?->name ?? '—',
             'score'   => $score !== null ? (float)$score : null,
             'total'   => $total,
             'pct'     => $pct,
             'date'    => $attempt->submitted_at?->format('d M Y') ?? '—',
-            'url'     => $attempt->quiz->subject ? route('quizzes.result', [$attempt->quiz->subject, $attempt->quiz, $attempt]) : null,
+            'url'     => ($attempt->quiz && $attempt->quiz->subject) ? route('quizzes.result', [$attempt->quiz->subject, $attempt->quiz, $attempt]) : null,
         ];
     })->values();
 
     $studentSubmissionsJson = $submissions->map(function($sub, $index) {
         $score = $sub->score;
-        $total = (float)($sub->assignment->total_points ?? 0);
+        $total = (float)($sub->assignment?->total_points ?? 0);
         $pct   = ($score !== null && $total > 0) ? round(($score / $total) * 100, 1) : null;
         $statusMap = [
             'submitted' => ['label' => __('مسلّم'), 'class' => 'bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'],
@@ -34,8 +34,8 @@
         return [
             'id'          => $sub->id,
             'number'      => $index + 1,
-            'title'       => $sub->assignment->title,
-            'subject'     => $sub->assignment->subject->name ?? '—',
+            'title'       => $sub->assignment?->title ?? '—',
+            'subject'     => $sub->assignment?->subject?->name ?? '—',
             'status'      => $sub->status,
             'statusLabel' => $s['label'],
             'statusClass' => $s['class'],
@@ -43,7 +43,7 @@
             'total'       => $total,
             'pct'         => $pct,
             'date'        => $sub->submitted_at?->format('d M Y') ?? '—',
-            'url'         => $sub->assignment->subject ? route('student.assignments.show', [$sub->assignment->subject, $sub->assignment]) : null,
+            'url'         => ($sub->assignment && $sub->assignment->subject) ? route('student.assignments.show', [$sub->assignment->subject, $sub->assignment]) : null,
         ];
     })->values();
 @endphp
@@ -623,7 +623,7 @@
                             <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
                             {{ $subject->name }}
                             <span class="text-indigo-400">·</span>
-                            <span class="text-xs font-normal">{{ $subject->teacher->name }}</span>
+                            <span class="text-xs font-normal">{{ $subject->teacher?->name ?? '—' }}</span>
                         </span>
                     @endforeach
                 </div>

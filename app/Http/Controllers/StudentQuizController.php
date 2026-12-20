@@ -14,7 +14,7 @@ class StudentQuizController extends Controller
 {
     public function __construct()
     {
-        $this->middleware('auth');
+        $this->middleware('auth:student');
     }
 
     public function list(Subject $subject)
@@ -73,7 +73,7 @@ class StudentQuizController extends Controller
         // Create attempt
         $attempt = $quiz->attempts()->create([
             'student_id' => $student->id,
-            'user_id' => Auth::id(),
+            'user_id' => $subject->user_id ?? $quiz->user_id,
             'started_at' => now(),
         ]);
 
@@ -201,6 +201,8 @@ class StudentQuizController extends Controller
         if ($hasEssay) {
             \App\Jobs\GradeEssayQuestionsJob::dispatch($attempt);
         }
+
+        \App\Services\StudentPortalCache::forgetStudent($student->id);
 
         return redirect()->route('quizzes.result', [$subject, $quiz, $attempt])
             ->with('success', 'Quiz submitted successfully!');
