@@ -254,6 +254,111 @@ class CertificateController extends Controller
             : count($issued) . ' certificate(s) issued and queued for PDF generation.');
     }
 
+    /**
+     * Bulk issue certificates to students who achieved at least a threshold score/percentage on a quiz.
+     */
+    public function issueFromQuiz(Request $request, Subject $subject, \App\Models\Quiz $quiz): RedirectResponse
+    {
+        $this->authorize('view', $subject);
+        $this->authorize('view', $quiz);
+        abort_unless($quiz->subject_id === $subject->id, 404);
+
+        $validated = $request->validate([
+            'certificate_template_id' => [
+                'required',
+                Rule::exists('certificate_templates', 'id')->where(fn ($q) => $q->where('user_id', Auth::id())),
+            ],
+            'min_mode' => ['required', 'in:percent,score'],
+            'min_value' => ['required', 'numeric', 'min:0'],
+            'score_format' => ['required', 'in:fraction,percent,both,none'],
+        ]);
+
+        $template = CertificateTemplate::where('user_id', Auth::id())
+            ->findOrFail($validated['certificate_template_id']);
+
+        $totalScore = (float) ($quiz->total_score ?? 0);
+        $minRawScore = $validated['min_mode'] === 'percent'
+            ? ($totalScore > 0 ? ($validated['min_value'] / 100) * $totalScore : 0)
+            : (float) $validated['min_value'];
+
+        $eligibleAttempts = $quiz->attempts()
+            ->where('is_completed', true)
+            ->where('status', '!=', 'absent')
+            ->whereNotNull('score')
+            ->where('score', '>=', $minRawScore)
+            ->get(['id', 'student_id', 'score']);
+
+        if ($eligibleAttempts->isEmpty()) {
+            return back()->with('error', app()->getLocale() === 'ar'
+                ? 'لا يوجد طلاب حاصلين على الدرجة المطلوبة أو أعلى في هذا الكويز.'
+                : 'No students met the minimum score threshold on this quiz.');
+        }
+
+        // Prevent duplicate certificates for the same student + template + quiz title
+        $certTitle = $template->title;
+        $existingStudentIds = StudentCertificate::where('certificate_template_id', $template->id)
+            ->where('teacher_id', Auth::id())
+            ->where('subject_id', $subject->id)
+            ->where('title', $certTitle)
+            ->whereIn('student_id', $eligibleAttempts->pluck('student_id'))
+            ->pluck('student_id')
+            ->all();
+
+        $skipped = 0;
+        $issued = DB::transaction(function () use ($eligibleAttempts, $existingStudentIds, $template, $subject, $certTitle, $totalScore, $validated, &$skipped) {
+            $created = [];
+            $seen = array_flip($existingStudentIds);
+
+            foreach ($eligibleAttempts as $attempt) {
+                if (isset($seen[$attempt->student_id])) {
+                    $skipped++;
+                    continue;
+                }
+                $seen[$attempt->student_id] = true;
+
+                $scoreVal = round((float) $attempt->score, 1);
+                $pctVal = $totalScore > 0 ? round(($scoreVal / $totalScore) * 100, 1) : 0;
+
+                $scoreText = match ($validated['score_format']) {
+                    'fraction' => "{$scoreVal} / {$totalScore}",
+                    'percent' => "{$pctVal}%",
+                    'both' => "{$scoreVal} / {$totalScore} ({$pctVal}%)",
+                    default => null,
+                };
+
+                $created[] = StudentCertificate::create([
+                    'certificate_template_id' => $template->id,
+                    'teacher_id' => Auth::id(),
+                    'student_id' => $attempt->student_id,
+                    'subject_id' => $subject->id,
+                    'title' => $certTitle,
+                    'score_text' => $scoreText,
+                    'issued_code' => 'CERT-' . strtoupper(Str::random(10)),
+                    'issued_at' => now(),
+                ]);
+            }
+
+            return $created;
+        });
+
+        foreach ($issued as $certificate) {
+            GenerateCertificatePdfJob::dispatch($certificate->id);
+            StudentPortalCache::forgetStudent($certificate->student_id);
+        }
+
+        if (empty($issued)) {
+            return back()->with('error', app()->getLocale() === 'ar'
+                ? 'تم إصدار هذه الشهادة بالفعل لجميع الطلاب المؤهلين.'
+                : 'All eligible students have already received this certificate.');
+        }
+
+        $msg = app()->getLocale() === 'ar'
+            ? 'تم إصدار ' . count($issued) . ' شهادة بنجاح ووضعها في الـ Queue للتجهيز' . ($skipped > 0 ? " (تم تخطي {$skipped} مكرر)." : '.')
+            : count($issued) . ' certificate(s) issued and queued for PDF generation' . ($skipped > 0 ? " ({$skipped} duplicate skipped)." : '.');
+
+        return back()->with('success', $msg);
+    }
+
     public function download(StudentCertificate $certificate, CertificatePdfService $pdfService)
     {
         $webUser = Auth::guard('web')->user();

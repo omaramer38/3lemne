@@ -117,6 +117,64 @@
             </div>
         </form>
 
+        {{-- Bulk Issue Certificates for Top Scorers --}}
+        <div class="surface-elevated rounded-2xl border border-amber-200/70 bg-amber-50/40 p-5 sm:p-6 dark:border-amber-500/20 dark:bg-amber-500/5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                    <h2 class="text-base font-black app-title flex items-center gap-2">
+                        <i data-lucide="award" class="w-5 h-5 text-amber-500"></i>
+                        <span>{{ __('إصدار شهادات للمتفوقين في هذا الكويز') }}</span>
+                    </h2>
+                    <p class="text-xs app-muted mt-0.5">{{ __('اختر قالب شهادة وحدد الحد الأدنى (نسبة % أو درجة) — سيتم إصدار الشهادات عبر الـ Queue وتظهر فورًا في بروفايل كل طالب.') }}</p>
+                </div>
+            </div>
+
+            @if(isset($certificateTemplates) && $certificateTemplates->isNotEmpty())
+                <form method="POST" action="{{ route('quizzes.issue-certificates', [$subject, $quiz]) }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                    @csrf
+                    <div class="lg:col-span-2">
+                        <label class="block text-[11px] font-bold app-muted mb-1">{{ __('اختر قالب الشهادة') }}</label>
+                        <select name="certificate_template_id" required class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+                            @foreach($certificateTemplates as $tpl)
+                                <option value="{{ $tpl->id }}">{{ $tpl->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold app-muted mb-1">{{ __('المعيار') }}</label>
+                        <select name="min_mode" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+                            <option value="percent">{{ __('نسبة مئوية (%)') }}</option>
+                            <option value="score">{{ __('درجة خام') }} ({{ number_format($quiz->total_score, 0) }})</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold app-muted mb-1">{{ __('الحد الأدنى') }}</label>
+                        <input type="number" name="min_value" step="0.5" min="0" value="90" required class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold app-muted mb-1">{{ __('الدرجة على الشهادة') }}</label>
+                        <select name="score_format" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900">
+                            <option value="both">{{ __('الدرجة + النسبة') }}</option>
+                            <option value="fraction">{{ __('الدرجة فقط') }}</option>
+                            <option value="percent">{{ __('النسبة % فقط') }}</option>
+                            <option value="none">{{ __('بدون درجة') }}</option>
+                        </select>
+                    </div>
+                    <div class="sm:col-span-2 lg:col-span-5 flex justify-end pt-1">
+                        <button type="submit" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs sm:text-sm font-black text-white shadow-md transition hover:bg-emerald-700">
+                            <i data-lucide="award" class="w-4 h-4"></i>
+                            <span>{{ __('إصدار الشهادات للطلاب المؤهلين') }}</span>
+                        </button>
+                    </div>
+                </form>
+            @else
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/70 dark:bg-slate-900/40 px-4 py-3 text-xs font-semibold app-muted">
+                    <span>{{ __('لم تقم برفع أي قالب شهادة لهذه المادة بعد.') }}</span>
+                    <a href="{{ route('certificates.index') }}" class="rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-700">{{ __('إضافة قالب شهادة') }}</a>
+                </div>
+            @endif
+        </div>
+
         <!-- Results Table -->
         <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
             <table class="w-full">

@@ -241,6 +241,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/certificates/{template}/background', [\App\Http\Controllers\CertificateController::class, 'background'])->name('certificates.background');
             Route::delete('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'destroy'])->name('certificates.destroy');
             Route::post('/certificates/{template}/issue', [\App\Http\Controllers\CertificateController::class, 'issue'])->name('certificates.issue');
+            Route::post('/subjects/{subject}/quizzes/{quiz}/issue-certificates', [\App\Http\Controllers\CertificateController::class, 'issueFromQuiz'])->name('quizzes.issue-certificates');
 
             // Teacher-scoped Parent PDF Report for one student in one subject
             Route::get('/subjects/{subject}/students/{student}/report-pdf', [\App\Http\Controllers\CertificateController::class, 'subjectStudentReportPdf'])->name('subject.students.report-pdf');

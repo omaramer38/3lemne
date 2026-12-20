@@ -416,7 +416,12 @@ class QuizController extends Controller
             ? $quiz->groups->sortBy('name')->values()
             : $subject->groups()->orderBy('name')->get();
 
-        return view('quizzes.results', compact('subject', 'quiz', 'attempts', 'availableGroups'));
+        $certificateTemplates = \App\Models\CertificateTemplate::where('user_id', Auth::id())
+            ->where(fn ($q) => $q->where('subject_id', $subject->id)->orWhereNull('subject_id'))
+            ->orderBy('title')
+            ->get(['id', 'title', 'subject_id']);
+
+        return view('quizzes.results', compact('subject', 'quiz', 'attempts', 'availableGroups', 'certificateTemplates'));
     }
 
     public function analysis(Subject $subject, Quiz $quiz)
