@@ -153,7 +153,7 @@ class StudentProfileController extends Controller
 
     // ─── Export PDF ───────────────────────────────────────────────────────────
 
-    public function exportPdf(): \Illuminate\Http\Response|\Symfony\Component\HttpFoundation\Response
+    public function exportPdf(Request $request): \Illuminate\Http\Response|\Symfony\Component\HttpFoundation\Response
     {
         $student = Auth::guard('student')->user();
         $user    = $student;
@@ -161,6 +161,10 @@ class StudentProfileController extends Controller
         if (!$student) {
             abort(403);
         }
+
+        $lang = in_array($request->query('lang'), ['ar', 'en'], true)
+            ? $request->query('lang')
+            : (app()->getLocale() === 'en' ? 'en' : 'ar');
 
         $subjects = $student->subjects()->with('teacher:id,name')->get();
 
@@ -210,16 +214,16 @@ class StudentProfileController extends Controller
             return response()->view('student.profile.pdf', compact(
                 'student', 'subjects', 'quizAttempts', 'submissions',
                 'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
-                'certificates', 'untakenQuizzes'
+                'certificates', 'untakenQuizzes', 'lang'
             ));
         }
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('student.profile.pdf', compact(
             'student', 'subjects', 'quizAttempts', 'submissions',
             'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
-            'certificates', 'untakenQuizzes'
+            'certificates', 'untakenQuizzes', 'lang'
         ))->setPaper('a4');
 
-        return $pdf->download("student-report-{$student->id}.pdf");
+        return $pdf->download("student-report-{$student->id}-{$lang}.pdf");
     }
 }

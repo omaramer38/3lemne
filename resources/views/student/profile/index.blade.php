@@ -62,11 +62,18 @@
                 <p class="app-muted text-xs mt-0.5">{{ $student->full_name }} • {{ __('متابعة الدرجات والتحصيل') }}</p>
             </div>
         </div>
-        <a href="{{ route('student.profile.export-pdf') }}"
-           class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition shadow-sm">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            {{ __('تحميل تقريري PDF') }}
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ route('student.profile.export-pdf', ['lang' => 'ar']) }}"
+               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition shadow-sm">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>{{ __('تقرير عربي PDF') }}</span>
+            </a>
+            <a href="{{ route('student.profile.export-pdf', ['lang' => 'en']) }}"
+               class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100 transition dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>English PDF</span>
+            </a>
+        </div>
     </div>
 
     {{-- Flash Message --}}

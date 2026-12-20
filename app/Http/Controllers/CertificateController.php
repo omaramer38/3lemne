@@ -248,10 +248,14 @@ class CertificateController extends Controller
      * Teacher-only PDF report for ONE student scoped strictly to THIS teacher's subject
      * so it can be shared with the student's parent without leaking other teachers' data.
      */
-    public function subjectStudentReportPdf(Subject $subject, Student $student)
+    public function subjectStudentReportPdf(Request $request, Subject $subject, Student $student)
     {
         $this->authorize('view', $subject);
         abort_unless($student->isEnrolledInSubject($subject), 404);
+
+        $lang = in_array($request->query('lang'), ['ar', 'en'], true)
+            ? $request->query('lang')
+            : (app()->getLocale() === 'en' ? 'en' : 'ar');
 
         $subject->loadMissing('teacher:id,name');
 
@@ -292,8 +296,9 @@ class CertificateController extends Controller
             'certificates' => $certificates,
             'avgQuizScore' => $avgQuizScore,
             'avgAssignmentScore' => $avgAssignmentScore,
+            'lang' => $lang,
         ])->setPaper('a4');
 
-        return $pdf->download("parent-report-{$subject->id}-{$student->id}.pdf");
+        return $pdf->download("parent-report-{$subject->id}-{$student->id}-{$lang}.pdf");
     }
 }

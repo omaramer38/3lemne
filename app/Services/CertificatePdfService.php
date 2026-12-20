@@ -64,7 +64,7 @@ class CertificatePdfService
         if (class_exists(\ArPHP\I18N\Arabic::class)) {
             try {
                 $arabic = new \ArPHP\I18N\Arabic();
-                return $arabic->utf8Glyphs($text);
+                return $arabic->utf8Glyphs($text, 1000, true, true);
             } catch (\Throwable) {
                 return $text;
             }
