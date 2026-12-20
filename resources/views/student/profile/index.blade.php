@@ -103,6 +103,115 @@
         </div>
     </div>
 
+    {{-- Overall Academic Evaluation Card (Live on Page) --}}
+    @php
+        if ($overallWeightedPct === null) {
+            $evalTier = __('قيد التقييم');
+            $evalColor = 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200';
+            $evalNote = __('لا توجد اختبارات أو واجبات مصححة كافية للتقييم حتى الآن.');
+        } elseif ($overallWeightedPct >= 85) {
+            $evalTier = __('مستوى ممتاز');
+            $evalColor = 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200';
+            $evalNote = __('أداء أكاديمي متميز والتزام مستمر في الاختبارات والواجبات.');
+        } elseif ($overallWeightedPct >= 75) {
+            $evalTier = __('مستوى جيد جدًا');
+            $evalColor = 'border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200';
+            $evalNote = __('تقدم أكاديمي قوي مع فرصة ممتازة للوصول لأعلى الدرجات.');
+        } elseif ($overallWeightedPct >= 60) {
+            $evalTier = __('مستوى جيد — يحتاج متابعة');
+            $evalColor = 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200';
+            $evalNote = __('أداء مقبول؛ يُنصح بالمراجعة المستمرة واستكمال أي واجبات أو اختبارات فائتة.');
+        } else {
+            $evalTier = __('يحتاج متابعة أكاديمية عاجلة');
+            $evalColor = 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200';
+            $evalNote = __('يُوصى بمتابعة مكثفة بين ولي الأمر والمدرس لتحسين الدرجات والالتزام.');
+        }
+    @endphp
+    <div class="mb-6 rounded-2xl border p-5 {{ $evalColor }}">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-wider opacity-75">{{ __('التقييم الأكاديمي العام') }}</p>
+                <h2 class="mt-1 text-xl font-black">{{ $evalTier }}</h2>
+                <p class="mt-1 text-xs font-medium opacity-90">{{ $evalNote }}</p>
+            </div>
+            <div class="rounded-2xl bg-white/70 px-5 py-3 text-center dark:bg-slate-900/50">
+                <p class="text-2xl font-black" dir="ltr">{{ $overallWeightedPct !== null ? $overallWeightedPct . '%' : '—' }}</p>
+                <p class="text-[10px] font-bold opacity-75">{{ __('المعدل العام') }}</p>
+            </div>
+        </div>
+    </div>
+
+    {{-- Per-Subject & Teacher Summary --}}
+    @if($subjectSummaries->isNotEmpty())
+        <div class="mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-5 shadow-sm">
+            <h2 class="text-base font-black app-title flex items-center gap-2 mb-4">
+                <i data-lucide="layers" class="w-5 h-5 text-indigo-500"></i>
+                <span>{{ __('تقييم الأداء حسب المادة والمدرس') }}</span>
+            </h2>
+            <div class="overflow-x-auto">
+                <table class="min-w-[560px] w-full text-right text-sm">
+                    <thead>
+                        <tr>
+                            <th class="px-3 py-2 text-xs font-bold">{{ __('المادة') }}</th>
+                            <th class="px-3 py-2 text-xs font-bold">{{ __('المدرس') }}</th>
+                            <th class="px-3 py-2 text-xs font-bold">{{ __('الاختبارات (تم / فائت)') }}</th>
+                            <th class="px-3 py-2 text-xs font-bold">{{ __('متوسط الاختبارات') }}</th>
+                            <th class="px-3 py-2 text-xs font-bold">{{ __('الواجبات') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
+                        @foreach($subjectSummaries as $row)
+                            <tr>
+                                <td class="px-3 py-3 font-bold app-title">{{ $row['subject_name'] }}</td>
+                                <td class="px-3 py-3 text-xs app-muted">أ. {{ $row['teacher_name'] }}</td>
+                                <td class="px-3 py-3 text-xs">
+                                    <span class="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{{ $row['quizzes_taken'] }}</span>
+                                    @if($row['quizzes_missed'] > 0)
+                                        <span class="rounded-full bg-rose-100 px-2 py-0.5 font-bold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">{{ $row['quizzes_missed'] }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-3 py-3 font-bold app-title">{{ $row['quiz_avg_pct'] !== null ? $row['quiz_avg_pct'] . '%' : '—' }}</td>
+                                <td class="px-3 py-3 text-xs app-muted">{{ $row['assignments_count'] }} {{ $row['assign_avg_pct'] !== null ? '(' . $row['assign_avg_pct'] . '%)' : '' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+
+    {{-- Unit-by-Unit Mastery Evaluation --}}
+    @if($unitEvaluations->isNotEmpty())
+        <div class="mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-5 shadow-sm">
+            <h2 class="text-base font-black app-title flex items-center gap-2 mb-4">
+                <i data-lucide="target" class="w-5 h-5 text-emerald-500"></i>
+                <span>{{ __('التقييم التفصيلي على كل وحدة دراسية') }}</span>
+            </h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                @foreach($unitEvaluations as $unit)
+                    @php
+                        $uPct = $unit['pct'];
+                        $uBar = $uPct >= 80 ? 'bg-emerald-500' : ($uPct >= 60 ? 'bg-amber-500' : 'bg-rose-500');
+                        $uBadge = $uPct >= 80 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : ($uPct >= 60 ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300');
+                        $uText = $uPct >= 80 ? __('ممتاز') : ($uPct >= 60 ? __('جيد') : __('يحتاج مراجعة'));
+                    @endphp
+                    <div class="rounded-2xl border border-slate-100 dark:border-slate-700 p-4">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <p class="font-bold text-sm app-title">{{ $unit['unit_name'] }}</p>
+                                <p class="text-xs app-muted">{{ $unit['subject_name'] }} · {{ $unit['correct_count'] }}/{{ $unit['total_answered'] }} {{ __('إجابة صحيحة') }}</p>
+                            </div>
+                            <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold {{ $uBadge }}">{{ $uText }} ({{ $uPct }}%)</span>
+                        </div>
+                        <div class="mt-3 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
+                            <div class="h-full rounded-full {{ $uBar }}" style="width: {{ min($uPct, 100) }}%"></div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     {{-- Certificates Issued by Teachers --}}
     @if($certificates->isNotEmpty())
         <div class="mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-5 shadow-sm">

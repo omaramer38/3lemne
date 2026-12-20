@@ -107,7 +107,9 @@ class StudentProfileController extends Controller
             ->latest('issued_at')
             ->get();
 
-        return view('student.profile.index', compact(
+        $reportExtras = $this->buildReportExtras($student, $subjects, $quizAttempts, $submissions, $untakenQuizzes);
+
+        return view('student.profile.index', array_merge(compact(
             'user',
             'student',
             'subjects',
@@ -121,7 +123,87 @@ class StudentProfileController extends Controller
             'overallAssignmentAvg',
             'untakenQuizzes',
             'certificates',
-        ));
+        ), $reportExtras));
+    }
+
+    private function buildReportExtras($student, $subjects, $quizAttempts, $submissions, $untakenQuizzes): array
+    {
+        $subjectIds = $subjects->pluck('id');
+        $attemptsBySubject = $quizAttempts->groupBy(fn ($a) => $a->quiz?->subject_id);
+        $untakenBySubject = $untakenQuizzes->groupBy('subject_id');
+        $subsBySubject = $submissions->groupBy(fn ($s) => $s->assignment?->subject_id);
+
+        $subjectSummaries = $subjects->map(function ($sub) use ($attemptsBySubject, $untakenBySubject, $subsBySubject) {
+            $subAttempts = $attemptsBySubject->get($sub->id, collect());
+            $subUntaken = $untakenBySubject->get($sub->id, collect());
+            $subAssignments = $subsBySubject->get($sub->id, collect());
+
+            $quizPctList = $subAttempts->map(function ($a) {
+                $total = (float) ($a->quiz?->total_score ?? 0);
+                return ($a->score !== null && $total > 0) ? ($a->score / $total) * 100 : null;
+            })->filter(fn ($v) => $v !== null);
+
+            $assignPctList = $subAssignments->map(function ($s) {
+                $total = (float) ($s->assignment?->total_points ?? 0);
+                return ($s->score !== null && $total > 0) ? ($s->score / $total) * 100 : null;
+            })->filter(fn ($v) => $v !== null);
+
+            return [
+                'subject_name' => $sub->name,
+                'teacher_name' => $sub->teacher?->name ?? '—',
+                'quizzes_taken' => $subAttempts->count(),
+                'quizzes_missed' => $subUntaken->filter(fn ($q) => $q->end_time && $q->end_time->isPast())->count(),
+                'quiz_avg_pct' => $quizPctList->isNotEmpty() ? round($quizPctList->avg(), 1) : null,
+                'assignments_count' => $subAssignments->whereIn('status', ['submitted', 'graded'])->count(),
+                'assign_avg_pct' => $assignPctList->isNotEmpty() ? round($assignPctList->avg(), 1) : null,
+            ];
+        });
+
+        $unitEvaluations = $subjectIds->isNotEmpty()
+            ? \Illuminate\Support\Facades\DB::table('quiz_responses')
+                ->join('quiz_attempts', 'quiz_responses.quiz_attempt_id', '=', 'quiz_attempts.id')
+                ->join('quiz_questions', 'quiz_responses.quiz_question_id', '=', 'quiz_questions.id')
+                ->join('questions', 'quiz_questions.question_id', '=', 'questions.id')
+                ->join('units', 'questions.unit_id', '=', 'units.id')
+                ->join('subjects', 'units.subject_id', '=', 'subjects.id')
+                ->where('quiz_attempts.student_id', $student->id)
+                ->where('quiz_attempts.is_completed', true)
+                ->selectRaw('units.id as unit_id, units.name as unit_name, subjects.name as subject_name, COUNT(*) as total_answered, SUM(CASE WHEN quiz_responses.is_correct = 1 THEN 1 ELSE 0 END) as correct_count')
+                ->groupBy('units.id', 'units.name', 'subjects.name')
+                ->orderBy('subjects.name')
+                ->orderBy('units.name')
+                ->get()
+                ->map(function ($u) {
+                    $pct = $u->total_answered > 0 ? round(($u->correct_count / $u->total_answered) * 100, 1) : 0;
+                    return [
+                        'unit_name' => $u->unit_name,
+                        'subject_name' => $u->subject_name,
+                        'total_answered' => (int) $u->total_answered,
+                        'correct_count' => (int) $u->correct_count,
+                        'pct' => $pct,
+                    ];
+                })
+            : collect();
+
+        $pctItems = collect();
+        foreach ($quizAttempts as $a) {
+            $tot = (float) ($a->quiz?->total_score ?? 0);
+            if ($a->score !== null && $tot > 0) {
+                $pctItems->push(min(100, ($a->score / $tot) * 100));
+            }
+        }
+        foreach ($submissions as $s) {
+            $tot = (float) ($s->assignment?->total_points ?? 0);
+            if ($s->score !== null && $tot > 0) {
+                $pctItems->push(min(100, ($s->score / $tot) * 100));
+            }
+        }
+
+        return [
+            'subjectSummaries' => $subjectSummaries,
+            'unitEvaluations' => $unitEvaluations,
+            'overallWeightedPct' => $pctItems->isNotEmpty() ? round($pctItems->avg(), 1) : null,
+        ];
     }
 
     // ─── Update password ──────────────────────────────────────────────────────
