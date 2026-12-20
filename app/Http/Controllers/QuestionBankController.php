@@ -208,6 +208,7 @@ class QuestionBankController extends Controller
         $this->authorize('export', [Question::class, $subject]);
 
         try {
+            $rawSubjectName = $subject->name;
             $questions = $this->questionBankService->getAllQuestionsForExport($subject->id);
             $grouped = $questions->groupBy(fn ($question) => $question->unit?->name ?? __('General'));
             $subject->loadMissing('user:id,name');
@@ -249,8 +250,9 @@ class QuestionBankController extends Controller
 
             $pdf->setPaper('A4', 'portrait');
 
-            // Safe filename
-            $filename = 'question_bank_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $subject->name) . '_' . now()->format('Ymd') . '.pdf';
+            // Safe filename computed from the raw subject name (before Arabic glyph shaping)
+            $safeName = trim(preg_replace('/[^a-zA-Z0-9_-]+/', '_', $rawSubjectName), '_');
+            $filename = 'question_bank_' . ($safeName !== '' ? $safeName : ('subject_' . $subject->id)) . '_' . now()->format('Ymd') . '.pdf';
 
             return $pdf->download($filename);
         } catch (\Exception $e) {
@@ -383,7 +385,11 @@ class QuestionBankController extends Controller
         if ($element instanceof \PhpOffice\PhpWord\Element\Image) {
             $imageBinary = $element->getImageString();
             if ($imageBinary) {
-                $ext = $element->getImageExtension() ?: 'png';
+                $ext = strtolower((string) ($element->getImageExtension() ?: 'png'));
+                $allowedExts = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+                if (!in_array($ext, $allowedExts, true)) {
+                    return;
+                }
                 $filename = 'questions/' . $subject->id . '/' . \Illuminate\Support\Str::random(32) . '.' . $ext;
                 \Illuminate\Support\Facades\Storage::disk('public')->put($filename, $imageBinary);
                 $extracted[] = ['type' => 'image', 'path' => $filename];

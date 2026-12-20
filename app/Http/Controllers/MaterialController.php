@@ -28,10 +28,15 @@ class MaterialController extends Controller
         $uploadType = $request->upload_type ?? ($request->hasFile('file') ? 'file' : 'video');
 
         if ($uploadType === 'video') {
-            $videoId = $request->video_url;
-            if (preg_match('/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i', $videoId, $match)) {
-                $videoId = $match[1];
+            $rawUrl = trim((string) $request->video_url);
+            if (!preg_match('/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i', $rawUrl, $match)) {
+                return back()->withErrors([
+                    'video_url' => app()->getLocale() === 'ar'
+                        ? 'يرجى إدخال رابط يوتيوب صحيح.'
+                        : 'Please enter a valid YouTube URL.',
+                ])->withInput();
             }
+            $videoId = $match[1];
 
             $material = $subject->materials()->create([
                 'playlist_id' => $request->playlist_id,

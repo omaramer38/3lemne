@@ -288,8 +288,9 @@ class QuizController extends Controller
     {
         $this->authorize('view', $subject);
         $this->authorize('view', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
-        $quiz->load(['questions.options', 'attempts.student.user', 'groups']);
+        $quiz->load(['questions.options', 'attempts.student', 'groups']);
         return view('quizzes.show', compact('subject', 'quiz'));
     }
 
@@ -297,6 +298,7 @@ class QuizController extends Controller
     {
         $this->authorize('view', $subject);
         $this->authorize('update', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
         $quiz->load(['questions.options', 'groups']);
         return view('quizzes.edit', compact('subject', 'quiz'));
@@ -305,6 +307,7 @@ class QuizController extends Controller
     public function update(Request $request, Subject $subject, Quiz $quiz)
     {
         $this->authorize('update', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
         $validated = $this->validateQuiz($request, $subject);
         $this->validateConcurrencyLimit($validated, $subject, $quiz);
@@ -359,6 +362,7 @@ class QuizController extends Controller
     public function destroy(Subject $subject, Quiz $quiz)
     {
         $this->authorize('delete', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
         $quiz->delete();
         return redirect()->route('quizzes.index', $subject)
@@ -369,6 +373,7 @@ class QuizController extends Controller
     {
         $this->authorize('view', $subject);
         $this->authorize('view', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
         $quiz->loadMissing('groups')->loadCount('questions');
         $attemptsQuery = $quiz->attempts()
@@ -473,6 +478,7 @@ class QuizController extends Controller
     {
         $this->authorize('view', $subject);
         $this->authorize('view', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
         $groupId = request('group_id');
         $quiz->loadMissing('groups');

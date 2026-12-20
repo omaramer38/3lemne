@@ -8,6 +8,7 @@ use App\Models\AssignmentSubmission;
 use App\Models\Subject;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class AssignmentController extends Controller
 {
@@ -59,8 +60,11 @@ class AssignmentController extends Controller
             'allowed_file_types' => 'nullable|string',
             'max_file_size_mb'   => 'required|integer|min:1|max:50',
             'groups'             => 'nullable|array',
-            'groups.*'           => 'exists:groups,id',
-            'attachment'         => 'nullable|file|max:20480', // Max 20MB teacher attachment
+            'groups.*'           => [
+                'integer',
+                Rule::exists('groups', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
+            ],
+            'attachment'         => 'nullable|file|mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar|max:20480', // Max 20MB teacher attachment
         ]);
 
         $attachmentPath = null;
@@ -98,6 +102,7 @@ class AssignmentController extends Controller
     public function show(Subject $subject, Assignment $assignment)
     {
         $this->authorize('view', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
         $assignment->load(['groups', 'teacher']);
 
@@ -123,6 +128,7 @@ class AssignmentController extends Controller
     public function edit(Subject $subject, Assignment $assignment)
     {
         $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
         $groups = $subject->groups()->orderBy('name')->get();
         $selectedGroups = $assignment->groups()->pluck('groups.id')->toArray();
@@ -136,6 +142,7 @@ class AssignmentController extends Controller
     public function update(Request $request, Subject $subject, Assignment $assignment)
     {
         $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
         $validated = $request->validate([
             'title'              => 'required|string|max:255',
@@ -148,9 +155,12 @@ class AssignmentController extends Controller
             'allowed_file_types' => 'nullable|string',
             'max_file_size_mb'   => 'required|integer|min:1|max:50',
             'groups'             => 'nullable|array',
-            'groups.*'           => 'exists:groups,id',
+            'groups.*'           => [
+                'integer',
+                Rule::exists('groups', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
+            ],
             'is_active'          => 'nullable|boolean',
-            'attachment'         => 'nullable|file|max:20480',
+            'attachment'         => 'nullable|file|mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar|max:20480',
         ]);
 
         $attachmentPath = $assignment->attachment_path;
@@ -188,6 +198,7 @@ class AssignmentController extends Controller
     public function destroy(Subject $subject, Assignment $assignment)
     {
         $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
         $assignment->delete();
 
@@ -201,6 +212,8 @@ class AssignmentController extends Controller
     public function overrideGrade(Request $request, Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
         $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        abort_unless((int) $submission->assignment_id === (int) $assignment->id, 404);
 
         $validated = $request->validate([
             'score'            => 'required|numeric|min:0|max:' . $assignment->total_points,
@@ -224,6 +237,8 @@ class AssignmentController extends Controller
     public function regradeAi(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
         $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        abort_unless((int) $submission->assignment_id === (int) $assignment->id, 404);
 
         if (!$submission->hasFile()) {
             return back()->with('error', __('لا يوجد ملف متاح لإعادة التصحيح بالذكاء الاصطناعي.'));
@@ -240,6 +255,8 @@ class AssignmentController extends Controller
     public function deleteFile(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
         $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        abort_unless((int) $submission->assignment_id === (int) $assignment->id, 404);
 
         $submission->deletePhysicalFile();
 
@@ -252,6 +269,8 @@ class AssignmentController extends Controller
     public function downloadFile(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
         $this->authorize('view', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        abort_unless((int) $submission->assignment_id === (int) $assignment->id, 404);
 
         if (!$submission->hasFile()) {
             abort(404, __('الملف غير موجود أو تم حذفه مسبقاً لتوفير المساحة.'));
@@ -269,6 +288,8 @@ class AssignmentController extends Controller
     public function previewFile(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
         $this->authorize('view', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        abort_unless((int) $submission->assignment_id === (int) $assignment->id, 404);
 
         if (!$submission->hasFile()) {
             abort(404, __('الملف غير موجود أو تم حذفه مسبقاً لتوفير المساحة.'));

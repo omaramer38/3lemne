@@ -13,6 +13,7 @@ use App\Models\VideoView;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use App\Models\SystemTutorial;
 use Carbon\Carbon;
 
@@ -169,10 +170,16 @@ class SubjectController extends Controller
     {
         $this->authorize('view', $subject);
 
+        $now = Carbon::now();
+        $startOfCurrentMonth = $now->copy()->startOfMonth();
+        $endOfCurrentMonth = $now->copy()->endOfMonth();
+        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth();
+        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth();
+
         $subject->load([
             'sessions',
             'materials',
-            'students.payments',
+            'students.payments' => fn ($q) => $q->whereBetween('paid_at', [$startOfLastMonth, $endOfCurrentMonth]),
             'quizzes',
             'assignments' => function ($query) {
                 $query->withCount(['submissions as total_submissions', 'submissions as graded_submissions' => function ($q) {
@@ -199,12 +206,6 @@ class SubjectController extends Controller
                 ])->orderBy('created_at');
             },
         ]);
-
-        $now = Carbon::now();
-        $startOfCurrentMonth = $now->copy()->startOfMonth();
-        $endOfCurrentMonth = $now->copy()->endOfMonth();
-        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth();
-        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth();
 
         // Pre-fetch all payments for this subject in the relevant date ranges
         $allPayments = StudentPayment::where('subject_id', $subject->id)
@@ -385,12 +386,17 @@ class SubjectController extends Controller
             'full_name' => 'required|string|max:255',
             'phone' => 'required|string|max:50',
             'parents_phone' => 'nullable|string|max:50',
+            'group_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('groups', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
+            ],
         ]);
 
         $phone = trim($request->phone);
         $phone = strtr($phone, [
             '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
-            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','٨'=>'8','٩'=>'9'
+            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9'
         ]);
 
         $teacher = $subject->user;
@@ -419,13 +425,21 @@ class SubjectController extends Controller
                 $teacher->checkStudentLimit();
             }
 
-            // Update student name/parents_phone if provided
-            $updates = array_filter([
-                'full_name' => $request->full_name,
-                'parents_phone' => $request->parents_phone,
-            ]);
-            if (!empty($updates)) {
-                $student->update($updates);
+            // Security: do NOT overwrite a shared student's global name/parents_phone for other teachers
+            $isSharedWithOtherTeacher = $student->subjects()
+                ->where('subjects.user_id', '!=', $teacher->id)
+                ->exists();
+
+            if (!$isSharedWithOtherTeacher && $student->user_id === $teacher->id) {
+                $updates = array_filter([
+                    'full_name' => $request->full_name,
+                    'parents_phone' => $request->parents_phone,
+                ]);
+                if (!empty($updates)) {
+                    $student->update($updates);
+                }
+            } elseif (empty($student->parents_phone) && $request->filled('parents_phone')) {
+                $student->update(['parents_phone' => $request->parents_phone]);
             }
         } else {
             // Brand new student: check teacher limit first
