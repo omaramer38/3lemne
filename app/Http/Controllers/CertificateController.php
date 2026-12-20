@@ -116,6 +116,12 @@ class CertificateController extends Controller
             'date_y' => ['required', 'numeric', 'between:0,100'],
             'date_font_size' => ['required', 'integer', 'between:8,60'],
             'date_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'show_teacher' => ['nullable', 'boolean'],
+            'teacher_label' => ['nullable', 'string', 'max:120'],
+            'teacher_x' => ['required', 'numeric', 'between:0,100'],
+            'teacher_y' => ['required', 'numeric', 'between:0,100'],
+            'teacher_font_size' => ['required', 'integer', 'between:10,80'],
+            'teacher_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
         ]);
 
         $template->update([
@@ -136,6 +142,12 @@ class CertificateController extends Controller
             'date_y' => $validated['date_y'],
             'date_font_size' => $validated['date_font_size'],
             'date_color' => $validated['date_color'],
+            'show_teacher' => $request->boolean('show_teacher'),
+            'teacher_label' => $validated['teacher_label'] ?? null,
+            'teacher_x' => $validated['teacher_x'],
+            'teacher_y' => $validated['teacher_y'],
+            'teacher_font_size' => $validated['teacher_font_size'],
+            'teacher_color' => $validated['teacher_color'],
         ]);
 
         return back()->with('success', app()->getLocale() === 'ar'

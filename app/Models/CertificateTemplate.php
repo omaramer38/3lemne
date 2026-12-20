@@ -28,17 +28,26 @@ class CertificateTemplate extends Model
         'date_y',
         'date_font_size',
         'date_color',
+        'show_teacher',
+        'teacher_label',
+        'teacher_x',
+        'teacher_y',
+        'teacher_font_size',
+        'teacher_color',
     ];
 
     protected $casts = [
         'show_score' => 'boolean',
         'show_date' => 'boolean',
+        'show_teacher' => 'boolean',
         'name_x' => 'float',
         'name_y' => 'float',
         'score_x' => 'float',
         'score_y' => 'float',
         'date_x' => 'float',
         'date_y' => 'float',
+        'teacher_x' => 'float',
+        'teacher_y' => 'float',
     ];
 
     public function teacher(): BelongsTo

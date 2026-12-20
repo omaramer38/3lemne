@@ -14,6 +14,8 @@ class CertificatePdfService
 
         $template = $certificate->template;
         $studentName = $this->shapeArabicIfNeeded((string) $certificate->student->full_name);
+        $teacherRaw = $template?->teacher_label ?: ($certificate->teacher?->name ?? '');
+        $teacherName = $teacherRaw !== '' ? $this->shapeArabicIfNeeded((string) $teacherRaw) : null;
         $scoreText = $certificate->score_text
             ? $this->shapeArabicIfNeeded((string) $certificate->score_text)
             : null;
@@ -33,6 +35,7 @@ class CertificatePdfService
             'certificate' => $certificate,
             'template' => $template,
             'studentName' => $studentName,
+            'teacherName' => $teacherName,
             'scoreText' => $scoreText,
             'dateText' => $dateText,
             'backgroundDataUri' => $backgroundDataUri,

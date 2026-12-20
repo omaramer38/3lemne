@@ -1,11 +1,11 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="mx-auto max-w-6xl space-y-6 px-4 py-6">
+<div class="mx-auto max-w-6xl space-y-6 px-4 py-4 sm:py-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
             <a href="{{ route('certificates.index') }}" class="app-muted inline-flex items-center gap-1.5 text-xs font-bold hover:text-indigo-600">
-                <i data-lucide="arrow-right" class="h-4 w-4"></i>
+                <i data-lucide="{{ app()->getLocale() === 'ar' ? 'arrow-right' : 'arrow-left' }}" class="h-4 w-4"></i>
                 <span>{{ __('رجوع للشهادات') }}</span>
             </a>
             <h1 class="app-title mt-1 text-2xl font-black">{{ $template->title }}</h1>
@@ -13,29 +13,39 @@
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1.25fr_0.75fr]">
-        {{-- Interactive Preview Canvas --}}
+        {{-- Interactive Drag-and-Drop Preview Canvas --}}
         <div class="surface-elevated rounded-[1.5rem] p-4 sm:p-6 space-y-4">
             <div class="flex flex-wrap items-center gap-2">
-                <span class="app-muted text-xs font-bold">{{ __('اختر الحقل ثم اضغط على الصورة لتحديد مكانه:') }}</span>
+                <span class="app-muted text-xs font-bold">{{ __('اسحب أي نص بالماوس مباشرة أو اختر الحقل واضغط على الصورة:') }}</span>
                 <button type="button" data-pick="name" class="pick-btn rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white">{{ __('اسم الطالب') }}</button>
+                <button type="button" data-pick="teacher" class="pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{{ __('اسم المدرس') }}</button>
                 <button type="button" data-pick="score" class="pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{{ __('الدرجة') }}</button>
                 <button type="button" data-pick="date" class="pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{{ __('التاريخ') }}</button>
             </div>
 
-            <div id="cert-stage" class="relative w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-slate-100 select-none dark:border-slate-700">
+            <div id="cert-stage" class="relative w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-slate-100 select-none touch-none dark:border-slate-700">
                 <img src="{{ route('certificates.background', $template) }}" alt="Certificate Preview" class="block w-full h-auto pointer-events-none">
 
-                <div id="preview-name" class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap font-bold"
+                <div id="preview-name" data-drag-field="name"
+                     class="draggable-field absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing whitespace-nowrap rounded px-1.5 py-0.5 font-bold ring-1 ring-indigo-400/50 bg-white/30 backdrop-blur-[1px]"
                      style="left: {{ $template->name_x }}%; top: {{ $template->name_y }}%; font-size: {{ $template->name_font_size }}px; color: {{ $template->name_color }};">
                     أحمد محمد علي
                 </div>
 
-                <div id="preview-score" class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap font-bold {{ $template->show_score ? '' : 'hidden' }}"
+                <div id="preview-teacher" data-drag-field="teacher"
+                     class="draggable-field absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing whitespace-nowrap rounded px-1.5 py-0.5 font-bold ring-1 ring-sky-400/50 bg-white/30 backdrop-blur-[1px] {{ $template->show_teacher ? '' : 'hidden' }}"
+                     style="left: {{ $template->teacher_x }}%; top: {{ $template->teacher_y }}%; font-size: {{ $template->teacher_font_size }}px; color: {{ $template->teacher_color }};">
+                    {{ $template->teacher_label ?: auth()->user()->name }}
+                </div>
+
+                <div id="preview-score" data-drag-field="score"
+                     class="draggable-field absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing whitespace-nowrap rounded px-1.5 py-0.5 font-bold ring-1 ring-emerald-400/50 bg-white/30 backdrop-blur-[1px] {{ $template->show_score ? '' : 'hidden' }}"
                      style="left: {{ $template->score_x }}%; top: {{ $template->score_y }}%; font-size: {{ $template->score_font_size }}px; color: {{ $template->score_color }};">
                     98 / 100
                 </div>
 
-                <div id="preview-date" class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap font-bold {{ $template->show_date ? '' : 'hidden' }}"
+                <div id="preview-date" data-drag-field="date"
+                     class="draggable-field absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing whitespace-nowrap rounded px-1.5 py-0.5 font-bold ring-1 ring-slate-400/50 bg-white/30 backdrop-blur-[1px] {{ $template->show_date ? '' : 'hidden' }}"
                      style="left: {{ $template->date_x }}%; top: {{ $template->date_y }}%; font-size: {{ $template->date_font_size }}px; color: {{ $template->date_color }};">
                     {{ now()->format('d / m / Y') }}
                 </div>
@@ -82,6 +92,24 @@
                 </div>
             </div>
 
+            {{-- Teacher Name controls --}}
+            <div class="surface-card-muted rounded-xl p-3.5 space-y-2.5">
+                <label class="flex items-center gap-2 text-xs font-black text-sky-600 dark:text-sky-400 cursor-pointer">
+                    <input id="show_teacher" type="checkbox" name="show_teacher" value="1" @checked($template->show_teacher)>
+                    <span>{{ __('إظهار اسم المدرس') }}</span>
+                </label>
+                <div>
+                    <label class="text-[11px] app-muted">{{ __('الاسم المطبوع للمدرس (اختياري)') }}</label>
+                    <input id="teacher_label" type="text" name="teacher_label" value="{{ old('teacher_label', $template->teacher_label) }}" placeholder="{{ auth()->user()->name }}">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div><label class="text-[11px] app-muted">X %</label><input id="teacher_x" type="number" step="0.1" min="0" max="100" name="teacher_x" value="{{ $template->teacher_x }}"></div>
+                    <div><label class="text-[11px] app-muted">Y %</label><input id="teacher_y" type="number" step="0.1" min="0" max="100" name="teacher_y" value="{{ $template->teacher_y }}"></div>
+                    <div><label class="text-[11px] app-muted">{{ __('حجم الخط') }}</label><input id="teacher_font_size" type="number" min="10" max="80" name="teacher_font_size" value="{{ $template->teacher_font_size }}"></div>
+                    <div><label class="text-[11px] app-muted">{{ __('اللون') }}</label><input id="teacher_color" type="color" name="teacher_color" value="{{ $template->teacher_color }}" class="h-10 w-full rounded-xl border border-slate-200 p-1"></div>
+                </div>
+            </div>
+
             {{-- Score controls --}}
             <div class="surface-card-muted rounded-xl p-3.5 space-y-2.5">
                 <label class="flex items-center gap-2 text-xs font-black text-emerald-600 dark:text-emerald-400 cursor-pointer">
@@ -119,7 +147,7 @@
     {{-- Issue Certificates to Students --}}
     <div class="surface-elevated rounded-[1.5rem] p-5 sm:p-7">
         <h2 class="app-title text-lg font-black">{{ __('إصدار الشهادة للطلاب') }}</h2>
-        <p class="app-muted mt-1 text-xs">{{ __('اختار طالب أو أكثر واضغط إصدار — هيتم تجهيز ملفات الـ PDF في الخلفية عبر الـ Queue وإظهارها في بروفايل كل طالب.') }}</p>
+        <p class="app-muted mt-1 text-xs">{{ __('اختار طالب أو أكثر واضغط إصدار — بيتم وضع الشهادات في الـ Queue وتوليد ملفات الـ PDF في الخلفية وإظهارها في بروفايل كل طالب.') }}</p>
 
         <form action="{{ route('certificates.issue', $template) }}" method="POST" class="mt-4 space-y-4">
             @csrf
@@ -165,18 +193,21 @@
 
 <script>
     let activeField = 'name';
+    let draggingField = null;
     const stage = document.getElementById('cert-stage');
 
-    document.querySelectorAll('.pick-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            activeField = btn.dataset.pick;
-            document.querySelectorAll('.pick-btn').forEach((b) => {
-                const isAct = b === btn;
-                b.className = isAct
-                    ? 'pick-btn rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white'
-                    : 'pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200';
-            });
+    function setActivePick(field) {
+        activeField = field;
+        document.querySelectorAll('.pick-btn').forEach((b) => {
+            const isAct = b.dataset.pick === field;
+            b.className = isAct
+                ? 'pick-btn rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white'
+                : 'pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200';
         });
+    }
+
+    document.querySelectorAll('.pick-btn').forEach((btn) => {
+        btn.addEventListener('click', () => setActivePick(btn.dataset.pick));
     });
 
     function syncPreview(prefix) {
@@ -196,16 +227,50 @@
         }
     }
 
-    stage.addEventListener('click', (e) => {
+    function updatePositionFromClient(field, clientX, clientY) {
         const rect = stage.getBoundingClientRect();
-        const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)).toFixed(1);
-        const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)).toFixed(1);
-        document.getElementById(activeField + '_x').value = x;
-        document.getElementById(activeField + '_y').value = y;
-        syncPreview(activeField);
+        const x = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)).toFixed(1);
+        const y = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)).toFixed(1);
+        document.getElementById(field + '_x').value = x;
+        document.getElementById(field + '_y').value = y;
+        syncPreview(field);
+    }
+
+    // Drag-and-drop directly on any text element (mouse + touch)
+    document.querySelectorAll('.draggable-field').forEach((el) => {
+        el.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            draggingField = el.dataset.dragField;
+            setActivePick(draggingField);
+            el.setPointerCapture?.(e.pointerId);
+        });
     });
 
-    ['name', 'score', 'date'].forEach((prefix) => {
+    window.addEventListener('pointermove', (e) => {
+        if (!draggingField) return;
+        updatePositionFromClient(draggingField, e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointerup', () => {
+        draggingField = null;
+    });
+
+    // Click anywhere on background to place currently active field
+    stage.addEventListener('click', (e) => {
+        if (e.target.closest('.draggable-field')) return;
+        updatePositionFromClient(activeField, e.clientX, e.clientY);
+    });
+
+    // Live sync teacher label preview
+    const teacherLabelInput = document.getElementById('teacher_label');
+    if (teacherLabelInput) {
+        teacherLabelInput.addEventListener('input', () => {
+            const el = document.getElementById('preview-teacher');
+            if (el) el.textContent = teacherLabelInput.value.trim() || @json(auth()->user()->name);
+        });
+    }
+
+    ['name', 'teacher', 'score', 'date'].forEach((prefix) => {
         ['x', 'y', 'font_size', 'color'].forEach((prop) => {
             document.getElementById(prefix + '_' + prop)?.addEventListener('input', () => syncPreview(prefix));
         });

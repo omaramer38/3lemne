@@ -52,6 +52,12 @@
                 {{ $studentName }}
             </div>
 
+            @if ($template->show_teacher && !empty($teacherName))
+                <div class="field" style="left: {{ $template->teacher_x }}%; top: {{ $template->teacher_y }}%; font-size: {{ $template->teacher_font_size }}px; color: {{ $template->teacher_color }};">
+                    {{ $teacherName }}
+                </div>
+            @endif
+
             @if ($template->show_score && $scoreText)
                 <div class="field" style="left: {{ $template->score_x }}%; top: {{ $template->score_y }}%; font-size: {{ $template->score_font_size }}px; color: {{ $template->score_color }};">
                     {{ $scoreText }}
