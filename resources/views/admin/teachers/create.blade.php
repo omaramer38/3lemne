@@ -17,7 +17,17 @@
         <!-- Form -->
         <div class="bg-white rounded-2xl p-6 border border-gray-100">
 
-            <form method="POST" action="{{ $teacher->exists ? route('admin.teachers.update', $teacher) : route('admin.teachers.store') }}">
+            @if ($errors->any())
+                <div class="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+                    <ul class="list-disc list-inside space-y-1">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
+            <form method="POST" autocomplete="off" action="{{ $teacher->exists ? route('admin.teachers.update', $teacher) : route('admin.teachers.store') }}">
                 @csrf
                 @if ($teacher->exists)
                     @method('PUT')
@@ -100,7 +110,7 @@
                             value="{{ old('subscription_duration_days', 30) }}"
                             class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                         @if(isset($subscription))
-                            <p class="mt-1 text-[10px] text-indigo-600 font-semibold italic">Current Expiry: {{ $subscription->ended_at->format('Y-m-d') }} ({{ now()->diffInDays($subscription->ended_at, false) }} days left)</p>
+                            <p class="mt-1 text-[10px] text-indigo-600 font-semibold italic">Current Expiry: {{ $subscription->ended_at->format('Y-m-d') }} ({{ (int) max(0, ceil(now()->diffInDays($subscription->ended_at, false))) }} days left)</p>
                         @endif
                         <p class="mt-1 text-[10px] text-gray-400">Days from NOW. Default: 30.</p>
                         @error('subscription_duration_days')
@@ -135,7 +145,8 @@
                         <label for="password" class="block text-sm font-medium text-gray-700 mb-2">
                             {{ $teacher->exists ? 'New Password (optional)' : 'Password' }}
                         </label>
-                        <input type="password" name="password" id="password"
+                        <input type="password" name="password" id="password" autocomplete="new-password"
+                            placeholder="{{ $teacher->exists ? 'Leave empty to keep current password' : '' }}"
                             class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                             {{ $teacher->exists ? '' : 'required' }}>
                         @error('password')
@@ -145,7 +156,7 @@
 
                     <div>
                         <label for="password_confirmation" class="block text-sm font-medium text-gray-700 mb-2">Confirm Password</label>
-                        <input type="password" name="password_confirmation" id="password_confirmation"
+                        <input type="password" name="password_confirmation" id="password_confirmation" autocomplete="new-password"
                             class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
                     </div>
 
