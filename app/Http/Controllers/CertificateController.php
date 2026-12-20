@@ -150,6 +150,14 @@ class CertificateController extends Controller
             'teacher_color' => $validated['teacher_color'],
         ]);
 
+        // Invalidate cached PDFs for this template so downloads reflect the new layout
+        $template->certificates()->whereNotNull('pdf_path')->each(function (StudentCertificate $cert) {
+            if ($cert->pdf_path && Storage::disk('local')->exists($cert->pdf_path)) {
+                Storage::disk('local')->delete($cert->pdf_path);
+            }
+            $cert->update(['pdf_path' => null]);
+        });
+
         return back()->with('success', app()->getLocale() === 'ar'
             ? 'تم حفظ إعدادات وأماكن النصوص على الشهادة بنجاح.'
             : 'Certificate layout saved successfully.');

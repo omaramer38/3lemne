@@ -138,9 +138,12 @@
                 </div>
             </div>
 
-            <button type="submit" class="w-full rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-black text-white shadow-md transition hover:bg-indigo-700">
+            <button id="save-layout-btn" type="submit" class="w-full rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-black text-white shadow-md transition hover:bg-indigo-700">
                 {{ __('حفظ الأماكن والتنسيق') }}
             </button>
+            <p id="unsaved-warning" class="hidden text-center text-xs font-bold text-amber-600 dark:text-amber-400">
+                {{ __('⚠️ لديك تعديلات لم تُحفظ بعد — اضغط حفظ قبل إصدار الشهادات.') }}
+            </p>
         </form>
     </div>
 
@@ -227,6 +230,16 @@
         }
     }
 
+    function markDirty() {
+        const warn = document.getElementById('unsaved-warning');
+        const btn = document.getElementById('save-layout-btn');
+        if (warn) warn.classList.remove('hidden');
+        if (btn) {
+            btn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+            btn.classList.add('bg-amber-600', 'hover:bg-amber-700');
+        }
+    }
+
     function updatePositionFromClient(field, clientX, clientY) {
         const rect = stage.getBoundingClientRect();
         const x = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)).toFixed(1);
@@ -234,6 +247,7 @@
         document.getElementById(field + '_x').value = x;
         document.getElementById(field + '_y').value = y;
         syncPreview(field);
+        markDirty();
     }
 
     // Drag-and-drop directly on any text element (mouse + touch)

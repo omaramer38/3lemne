@@ -25,19 +25,22 @@
             width: 100%;
             height: 100%;
         }
+        /* DomPDF does not reliably support CSS transform: translate(-50%, -50%).
+           Using a fixed 60% width centered box with left = (x - 30)% centers reliably at exact X%. */
         .field {
             position: absolute;
-            transform: translate(-50%, -50%);
+            width: 60%;
             text-align: center;
             white-space: nowrap;
             font-weight: bold;
+            line-height: 1.2;
         }
         .code {
             position: absolute;
             bottom: 12px;
             left: 18px;
             font-size: 9px;
-            color: rgba(15, 23, 42, 0.55);
+            color: #64748b;
         }
     </style>
 </head>
@@ -48,24 +51,32 @@
         @endif
 
         @if ($template)
-            <div class="field" style="left: {{ $template->name_x }}%; top: {{ $template->name_y }}%; font-size: {{ $template->name_font_size }}px; color: {{ $template->name_color }};">
+            @php
+                $scale = ($template->orientation === 'portrait') ? 1.15 : 1.35;
+                $nameFs = round($template->name_font_size * $scale);
+                $teacherFs = round($template->teacher_font_size * $scale);
+                $scoreFs = round($template->score_font_size * $scale);
+                $dateFs = round($template->date_font_size * $scale);
+            @endphp
+
+            <div class="field" style="left: {{ $template->name_x - 30 }}%; top: {{ $template->name_y }}%; margin-top: -{{ round($nameFs * 0.65) }}px; font-size: {{ $nameFs }}px; color: {{ $template->name_color }};">
                 {{ $studentName }}
             </div>
 
             @if ($template->show_teacher && !empty($teacherName))
-                <div class="field" style="left: {{ $template->teacher_x }}%; top: {{ $template->teacher_y }}%; font-size: {{ $template->teacher_font_size }}px; color: {{ $template->teacher_color }};">
+                <div class="field" style="left: {{ $template->teacher_x - 30 }}%; top: {{ $template->teacher_y }}%; margin-top: -{{ round($teacherFs * 0.65) }}px; font-size: {{ $teacherFs }}px; color: {{ $template->teacher_color }};">
                     {{ $teacherName }}
                 </div>
             @endif
 
             @if ($template->show_score && $scoreText)
-                <div class="field" style="left: {{ $template->score_x }}%; top: {{ $template->score_y }}%; font-size: {{ $template->score_font_size }}px; color: {{ $template->score_color }};">
+                <div class="field" style="left: {{ $template->score_x - 30 }}%; top: {{ $template->score_y }}%; margin-top: -{{ round($scoreFs * 0.65) }}px; font-size: {{ $scoreFs }}px; color: {{ $template->score_color }};">
                     {{ $scoreText }}
                 </div>
             @endif
 
             @if ($template->show_date)
-                <div class="field" style="left: {{ $template->date_x }}%; top: {{ $template->date_y }}%; font-size: {{ $template->date_font_size }}px; color: {{ $template->date_color }};">
+                <div class="field" style="left: {{ $template->date_x - 30 }}%; top: {{ $template->date_y }}%; margin-top: -{{ round($dateFs * 0.65) }}px; font-size: {{ $dateFs }}px; color: {{ $template->date_color }};">
                     {{ $dateText }}
                 </div>
             @endif
