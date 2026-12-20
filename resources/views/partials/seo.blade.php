@@ -152,6 +152,7 @@
     ];
 @endphp
 <title>{{ $pageTitle }}</title>
+<meta name="google-site-verification" content="qZZv7SwUQYP9uXvev82Iv8NaLY0d-rD3x48gA0XlxIM" />
 <meta name="description" content="{{ $pageDescription }}">
 <meta name="keywords" content="منصة تعليمية, منصة للمدرسين, تدريس اونلاين, online learning platform, create course platform, e-learning Egypt, 3lemne">
 
