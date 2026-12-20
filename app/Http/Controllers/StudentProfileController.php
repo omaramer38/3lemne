@@ -208,20 +208,55 @@ class StudentProfileController extends Controller
                 ->get()
             : collect();
 
+        // Executive per-subject summary (zero extra DB queries — computed from loaded collections)
+        $attemptsBySubject = $quizAttempts->groupBy(fn ($a) => $a->quiz?->subject_id);
+        $untakenBySubject = $untakenQuizzes->groupBy('subject_id');
+        $subsBySubject = $submissions->groupBy(fn ($s) => $s->assignment?->subject_id);
+
+        $subjectSummaries = $subjects->map(function ($sub) use ($attemptsBySubject, $untakenBySubject, $subsBySubject) {
+            $subAttempts = $attemptsBySubject->get($sub->id, collect());
+            $subUntaken = $untakenBySubject->get($sub->id, collect());
+            $subAssignments = $subsBySubject->get($sub->id, collect());
+
+            $quizPctList = $subAttempts->map(function ($a) {
+                $total = (float) ($a->quiz?->total_score ?? 0);
+                return ($a->score !== null && $total > 0) ? ($a->score / $total) * 100 : null;
+            })->filter(fn ($v) => $v !== null);
+
+            $assignPctList = $subAssignments->map(function ($s) {
+                $total = (float) ($s->assignment?->total_points ?? 0);
+                return ($s->score !== null && $total > 0) ? ($s->score / $total) * 100 : null;
+            })->filter(fn ($v) => $v !== null);
+
+            $quizAvgPct = $quizPctList->isNotEmpty() ? round($quizPctList->avg(), 1) : null;
+            $assignAvgPct = $assignPctList->isNotEmpty() ? round($assignPctList->avg(), 1) : null;
+            $missedCount = $subUntaken->filter(fn ($q) => $q->end_time && $q->end_time->isPast())->count();
+
+            return [
+                'subject_name' => $sub->name,
+                'teacher_name' => $sub->teacher?->name ?? '—',
+                'quizzes_taken' => $subAttempts->count(),
+                'quizzes_missed' => $missedCount,
+                'quiz_avg_pct' => $quizAvgPct,
+                'assignments_count' => $subAssignments->whereIn('status', ['submitted', 'graded'])->count(),
+                'assign_avg_pct' => $assignAvgPct,
+            ];
+        });
+
         // Check if dompdf is installed
         if (!class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
             // Fallback: render plain HTML print view
             return response()->view('student.profile.pdf', compact(
                 'student', 'subjects', 'quizAttempts', 'submissions',
                 'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
-                'certificates', 'untakenQuizzes', 'lang'
+                'certificates', 'untakenQuizzes', 'subjectSummaries', 'lang'
             ));
         }
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('student.profile.pdf', compact(
             'student', 'subjects', 'quizAttempts', 'submissions',
             'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
-            'certificates', 'untakenQuizzes', 'lang'
+            'certificates', 'untakenQuizzes', 'subjectSummaries', 'lang'
         ))->setPaper('a4');
 
         return $pdf->download("student-report-{$student->id}-{$lang}.pdf");

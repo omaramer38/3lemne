@@ -14,72 +14,152 @@
     };
 
     $t = fn (string $en, string $ar): string => $shape($isAr ? $ar : $en);
+
+    $pctList = collect();
+    foreach ($attemptsByQuiz as $a) {
+        if ($a->is_completed && $a->score !== null) {
+            $q = $quizzes->firstWhere('id', $a->quiz_id);
+            $tot = (float) ($q?->total_score ?? 0);
+            if ($tot > 0) {
+                $pctList->push(min(100, ($a->score / $tot) * 100));
+            }
+        }
+    }
+    foreach ($submissions as $s) {
+        $tot = (float) ($s->assignment?->total_points ?? 0);
+        if ($s->score !== null && $tot > 0) {
+            $pctList->push(min(100, ($s->score / $tot) * 100));
+        }
+    }
+    $subjectOverallPct = $pctList->isNotEmpty() ? round($pctList->avg(), 1) : null;
+
+    if ($subjectOverallPct === null) {
+        $tierLabel = $t('Pending Evaluation', 'قيد التقييم');
+        $tierColor = '#475569';
+        $tierBg = '#f1f5f9';
+    } elseif ($subjectOverallPct >= 85) {
+        $tierLabel = $t('Excellent Standing', 'مستوى ممتاز');
+        $tierColor = '#065f46';
+        $tierBg = '#d1fae5';
+    } elseif ($subjectOverallPct >= 75) {
+        $tierLabel = $t('Very Good Standing', 'مستوى جيد جدًا');
+        $tierColor = '#1e40af';
+        $tierBg = '#dbeafe';
+    } elseif ($subjectOverallPct >= 60) {
+        $tierLabel = $t('Satisfactory Standing', 'مستوى جيد — يحتاج متابعة');
+        $tierColor = '#92400e';
+        $tierBg = '#fef3c7';
+    } else {
+        $tierLabel = $t('Needs Academic Follow-up', 'يحتاج متابعة عاجلة');
+        $tierColor = '#991b1b';
+        $tierBg = '#fee2e2';
+    }
+
+    $takenCount = $attemptsByQuiz->where('is_completed', true)->count();
+    $missedCount = $quizzes->filter(fn ($q) => !($attemptsByQuiz->get($q->id)?->is_completed) && $q->end_time && $q->end_time->isPast())->count();
+    $reportRef = 'SUB-' . $subject->id . '-' . $student->id . '-' . now()->format('Ymd');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ $lang }}">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $t('Parent Report', 'تقرير ولي الأمر') }}</title>
+    <title>{{ $t('Official Subject Report', 'تقرير المادة الرسمي') }}</title>
     <style>
+        @page { margin: 18px 20px; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'DejaVu Sans', sans-serif; color: #0f172a; font-size: 11px; background: #fff; line-height: 1.5; }
-        .page { padding: 24px 28px; }
-        .header-table { width: 100%; border-bottom: 3px solid #4f46e5; padding-bottom: 12px; margin-bottom: 18px; }
-        .brand { font-size: 22px; font-weight: bold; color: #4f46e5; }
-        .sub { font-size: 10px; color: #64748b; margin-top: 3px; }
-        .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
-        .title { font-size: 13px; font-weight: bold; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 5px; margin-bottom: 10px; text-align: {{ $isAr ? 'right' : 'left' }}; }
-        table.data { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-        table.data th { background: #eef2ff; color: #3730a3; padding: 7px 8px; text-align: {{ $isAr ? 'right' : 'left' }}; border-bottom: 1px solid #c7d2fe; }
-        table.data td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; text-align: {{ $isAr ? 'right' : 'left' }}; }
-        table.summary { width: 100%; border-collapse: separate; border-spacing: 8px 0; margin-bottom: 18px; }
-        table.summary td { width: 25%; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; }
-        .num { font-size: 18px; font-weight: bold; color: #4f46e5; display: block; }
-        .lbl { font-size: 9px; color: #64748b; display: block; margin-top: 2px; }
-        .badge-ok { color: #065f46; font-weight: bold; }
-        .badge-miss { color: #991b1b; font-weight: bold; }
-        .badge-pend { color: #92400e; font-weight: bold; }
-        .footer { margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 9px; color: #94a3b8; text-align: center; }
+        body { font-family: 'DejaVu Sans', sans-serif; color: #0f172a; font-size: 10.5px; background: #fff; line-height: 1.45; }
+        .page { padding: 6px 8px; }
+        .top-bar { width: 100%; border-bottom: 3px solid #4338ca; padding-bottom: 10px; margin-bottom: 14px; }
+        .brand { font-size: 22px; font-weight: bold; color: #4338ca; }
+        .brand-sub { font-size: 9px; color: #64748b; }
+        .doc-title { font-size: 14px; font-weight: bold; color: #0f172a; }
+        .doc-meta { font-size: 9px; color: #475569; margin-top: 2px; }
+
+        .id-box { width: 100%; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
+        .id-table { width: 100%; border-collapse: collapse; }
+        .id-table td { padding: 3px 6px; text-align: {{ $isAr ? 'right' : 'left' }}; }
+        .lbl { font-size: 8.5px; color: #64748b; display: block; }
+        .val { font-size: 10.5px; font-weight: bold; color: #1e293b; }
+
+        .eval-box { width: 100%; border-radius: 6px; padding: 9px 12px; margin-bottom: 14px; border: 1px solid #e2e8f0; background: {{ $tierBg }}; }
+        .eval-title { font-size: 12px; font-weight: bold; color: {{ $tierColor }}; }
+        .eval-score { font-size: 20px; font-weight: bold; color: {{ $tierColor }}; text-align: center; }
+
+        .kpi-table { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin-bottom: 14px; }
+        .kpi-cell { width: 25%; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 6px; text-align: center; }
+        .kpi-num { font-size: 15px; font-weight: bold; display: block; }
+        .kpi-lbl { font-size: 8.5px; color: #64748b; display: block; margin-top: 2px; }
+
+        .section { margin-bottom: 14px; page-break-inside: avoid; }
+        .sec-title {
+            font-size: 12px; font-weight: bold; color: #1e1b4b; background: #eef2ff;
+            border-{{ $isAr ? 'right' : 'left' }}: 4px solid #4338ca; padding: 5px 10px; margin-bottom: 8px;
+            text-align: {{ $isAr ? 'right' : 'left' }};
+        }
+        table.data { width: 100%; border-collapse: collapse; font-size: 10px; }
+        table.data th { background: #f1f5f9; color: #334155; font-size: 9px; font-weight: bold; padding: 6px 7px; border-bottom: 1.5px solid #cbd5e1; text-align: {{ $isAr ? 'right' : 'left' }}; }
+        table.data td { padding: 6px 7px; border-bottom: 1px solid #e2e8f0; color: #1e293b; text-align: {{ $isAr ? 'right' : 'left' }}; }
+        .badge { display: inline-block; padding: 2px 6px; border-radius: 8px; font-size: 8.5px; font-weight: bold; }
+        .b-green { background: #d1fae5; color: #065f46; }
+        .b-amber { background: #fef3c7; color: #92400e; }
+        .b-red   { background: #fee2e2; color: #991b1b; }
+        .sign-table { width: 100%; margin-top: 18px; border-top: 1.5px solid #cbd5e1; padding-top: 10px; font-size: 9px; color: #64748b; }
     </style>
 </head>
 <body>
 <div class="page">
-    <table class="header-table">
+    <table class="top-bar">
         <tr>
-            <td style="text-align: left;"><span class="brand">3lemne</span></td>
+            <td style="text-align: left;"><div class="brand">3lemne</div><div class="brand-sub">{{ $t('Subject Progress Report', 'تقرير متابعة المادة') }}</div></td>
             <td style="text-align: right;">
-                <strong>{{ $t('Parent Follow-up Report', 'تقرير متابعة ولي الأمر') }}</strong>
-                <div class="sub">{{ $shape($subject->name) }} | {{ $shape($subject->teacher?->name) }} | {{ now()->format('Y-m-d') }}</div>
+                <div class="doc-title">{{ $t('Guardian & School Report', 'تقرير ولي الأمر والمدرسة') }}</div>
+                <div class="doc-meta">{{ $reportRef }} | {{ now()->format('Y-m-d') }}</div>
             </td>
         </tr>
     </table>
 
-    <div class="box" style="text-align: {{ $isAr ? 'right' : 'left' }};">
-        <strong>{{ $t('Student:', 'الطالب:') }}</strong> {{ $shape($student->full_name) }}
-        &nbsp;&nbsp;|&nbsp;&nbsp;
-        <strong>{{ $t('Phone:', 'رقم الطالب:') }}</strong> {{ $student->phone ?? '—' }}
-        &nbsp;&nbsp;|&nbsp;&nbsp;
-        <strong>{{ $t('Parent:', 'ولي الأمر:') }}</strong> {{ $student->parents_phone ?? '—' }}
+    <div class="id-box">
+        <table class="id-table">
+            <tr>
+                <td style="width: 30%;"><span class="lbl">{{ $t('Student', 'الطالب') }}</span><span class="val">{{ $shape($student->full_name) }}</span></td>
+                <td style="width: 25%;"><span class="lbl">{{ $t('Subject', 'المادة') }}</span><span class="val">{{ $shape($subject->name) }}</span></td>
+                <td style="width: 25%;"><span class="lbl">{{ $t('Instructor', 'المدرس') }}</span><span class="val">{{ $shape($subject->teacher?->name) }}</span></td>
+                <td style="width: 20%;"><span class="lbl">{{ $t('Guardian Phone', 'ولي الأمر') }}</span><span class="val">{{ $student->parents_phone ?? '—' }}</span></td>
+            </tr>
+        </table>
     </div>
 
-    <table class="summary">
+    <div class="eval-box">
+        <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td style="width: 78%; text-align: {{ $isAr ? 'right' : 'left' }}; vertical-align: middle;">
+                    <div class="eval-title">{{ $t('Subject Evaluation:', 'تقييم المادة:') }} {{ $tierLabel }}</div>
+                </td>
+                <td style="width: 22%; vertical-align: middle;">
+                    <div class="eval-score">{{ $subjectOverallPct !== null ? $subjectOverallPct . '%' : '—' }}</div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <table class="kpi-table">
         <tr>
-            <td><span class="num">{{ $quizzes->count() }}</span><span class="lbl">{{ $t('Total Quizzes', 'إجمالي الكويزات') }}</span></td>
-            <td><span class="num">{{ $avgQuizScore !== null ? $avgQuizScore . '%' : '—' }}</span><span class="lbl">{{ $t('Quiz Average', 'متوسط الكويزات') }}</span></td>
-            <td><span class="num">{{ $submissions->count() }}</span><span class="lbl">{{ $t('Assignments', 'الواجبات المسلمة') }}</span></td>
-            <td><span class="num">{{ $avgAssignmentScore !== null ? $avgAssignmentScore . '%' : '—' }}</span><span class="lbl">{{ $t('Assignment Avg', 'متوسط الواجبات') }}</span></td>
+            <td class="kpi-cell"><span class="kpi-num" style="color: #059669;">{{ $takenCount }}</span><span class="kpi-lbl">{{ $t('Quizzes Taken', 'اختبارات مكتملة') }}</span></td>
+            <td class="kpi-cell"><span class="kpi-num" style="color: #dc2626;">{{ $missedCount }}</span><span class="kpi-lbl">{{ $t('Quizzes Missed', 'اختبارات فائتة') }}</span></td>
+            <td class="kpi-cell"><span class="kpi-num" style="color: #2563eb;">{{ $submissions->count() }}</span><span class="kpi-lbl">{{ $t('Assignments', 'الواجبات المسلمة') }}</span></td>
+            <td class="kpi-cell"><span class="kpi-num" style="color: #d97706;">{{ $certificates->count() }}</span><span class="kpi-lbl">{{ $t('Certificates', 'الشهادات') }}</span></td>
         </tr>
     </table>
 
-    <div class="box">
-        <div class="title">{{ $t('Quizzes Record', 'سجل الكويزات') }}</div>
+    <div class="section">
+        <div class="sec-title">{{ $t('Quizzes Record', 'سجل الاختبارات') }}</div>
         @if($quizzes->isEmpty())
-            <p style="color:#64748b; text-align: {{ $isAr ? 'right' : 'left' }};">{{ $t('No quizzes recorded for this subject yet.', 'لا توجد كويزات مسجلة لهذه المادة حتى الآن.') }}</p>
+            <p style="color:#64748b; text-align: {{ $isAr ? 'right' : 'left' }};">{{ $t('No quizzes recorded for this subject yet.', 'لا توجد اختبارات مسجلة لهذه المادة حتى الآن.') }}</p>
         @else
             <table class="data">
                 <thead>
                     <tr>
-                        <th>{{ $t('Quiz', 'الكويز') }}</th>
+                        <th>{{ $t('Quiz', 'الاختبار') }}</th>
                         <th>{{ $t('Schedule', 'الموعد') }}</th>
                         <th>{{ $t('Status', 'الحالة') }}</th>
                         <th>{{ $t('Score', 'الدرجة') }}</th>
@@ -97,11 +177,11 @@
                             <td>{{ $quiz->start_time?->format('Y-m-d H:i') ?? '—' }}</td>
                             <td>
                                 @if($isCompleted)
-                                    <span class="badge-ok">{{ $t('Completed', 'تم الدخول') }}</span>
+                                    <span class="badge b-green">{{ $t('Completed', 'تم الدخول') }}</span>
                                 @elseif($isEnded)
-                                    <span class="badge-miss">{{ $t('Missed', 'لم يدخل') }}</span>
+                                    <span class="badge b-red">{{ $t('Missed', 'لم يدخل') }}</span>
                                 @else
-                                    <span class="badge-pend">{{ $t('Upcoming', 'قادم / متاح') }}</span>
+                                    <span class="badge b-amber">{{ $t('Upcoming', 'قادم') }}</span>
                                 @endif
                             </td>
                             <td>
@@ -118,8 +198,8 @@
         @endif
     </div>
 
-    <div class="box">
-        <div class="title">{{ $t('Assignments Record', 'سجل الواجبات') }}</div>
+    <div class="section">
+        <div class="sec-title">{{ $t('Assignments Record', 'سجل الواجبات') }}</div>
         @if($submissions->isEmpty())
             <p style="color:#64748b; text-align: {{ $isAr ? 'right' : 'left' }};">{{ $t('No assignments recorded for this subject.', 'لا توجد واجبات مسجلة لهذه المادة.') }}</p>
         @else
@@ -147,23 +227,23 @@
     </div>
 
     @if($certificates->isNotEmpty())
-        <div class="box">
-            <div class="title">{{ $t('Certificates', 'الشهادات الصادرة') }}</div>
+        <div class="section">
+            <div class="sec-title">{{ $t('Certificates Issued', 'الشهادات الصادرة') }}</div>
             <table class="data">
                 <thead>
                     <tr>
                         <th>{{ $t('Certificate', 'الشهادة') }}</th>
                         <th>{{ $t('Grade', 'التقدير') }}</th>
-                        <th>{{ $t('Code', 'الكود') }}</th>
+                        <th>{{ $t('Verification Code', 'كود التحقق') }}</th>
                         <th>{{ $t('Date', 'التاريخ') }}</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach($certificates as $cert)
                         <tr>
-                            <td>{{ $shape($cert->title) }}</td>
+                            <td><strong>{{ $shape($cert->title) }}</strong></td>
                             <td>{{ $shape($cert->score_text) }}</td>
-                            <td>{{ $cert->issued_code }}</td>
+                            <td><code>{{ $cert->issued_code }}</code></td>
                             <td>{{ $cert->issued_at?->format('Y-m-d') }}</td>
                         </tr>
                     @endforeach
@@ -172,9 +252,13 @@
         </div>
     @endif
 
-    <div class="footer">
-        3lemne — {{ $shape($subject->name) }}
-    </div>
+    <table class="sign-table">
+        <tr>
+            <td style="text-align: left;">3lemne Platform — {{ $shape($subject->name) }}</td>
+            <td style="text-align: center;">{{ $t('Official Subject Report', 'تقرير مادة رسمي') }}</td>
+            <td style="text-align: right;">{{ $reportRef }}</td>
+        </tr>
+    </table>
 </div>
 </body>
 </html>
