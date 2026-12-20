@@ -108,9 +108,12 @@ class StudentPlaylistController extends Controller
             abort_unless($bunnyStream->isConfigured(), 503, 'Protected video service is currently unavailable.');
 
             $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
-            $bandwidthLimitBytes = (int) ($plan?->video_bandwidth_limit_bytes ?? 0);
+            $planBandwidthGb = (float) ($plan?->video_bandwidth_gb ?? 0);
+            $bandwidthLimitBytes = $planBandwidthGb > 0
+                ? $usage->effectiveBandwidthLimitBytes($planBandwidthGb)
+                : 0;
 
-            // Hard teacher quota gate — protects platform owner from runaway Bunny Stream bills
+            // Hard teacher quota gate (plan quota + any admin bonus GB) — protects platform owner from runaway Bunny bills
             if ($bandwidthLimitBytes > 0 && (int) $usage->estimated_bandwidth_bytes >= $bandwidthLimitBytes) {
                 abort(403, app()->getLocale() === 'ar'
                     ? 'تم الوصول للحد الأقصى لمشاهدات الفيديو هذا الشهر لهذه المادة. يرجى التواصل مع المدرس.'

@@ -13,14 +13,23 @@ class TeacherVideoUsage extends Model
         'period_month',
         'storage_bytes',
         'estimated_bandwidth_bytes',
+        'bonus_bandwidth_gb',
         'playback_sessions_count',
     ];
 
     protected $casts = [
         'storage_bytes' => 'integer',
         'estimated_bandwidth_bytes' => 'integer',
+        'bonus_bandwidth_gb' => 'decimal:2',
         'playback_sessions_count' => 'integer',
     ];
+
+    public function effectiveBandwidthLimitBytes(float $planBandwidthGb): int
+    {
+        $totalGb = max(0, $planBandwidthGb) + max(0, (float) $this->bonus_bandwidth_gb);
+
+        return (int) round($totalGb * 1024 * 1024 * 1024);
+    }
 
     public function teacher(): BelongsTo
     {

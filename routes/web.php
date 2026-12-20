@@ -154,6 +154,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::get('/', [\App\Http\Controllers\Admin\SettingsController::class, 'index'])->name('index');
                 Route::patch('/update', [\App\Http\Controllers\Admin\SettingsController::class, 'update'])->name('update');
             });
+
+            // Bunny Stream Protected Video Monitor & Quota Controls
+            Route::prefix('bunny-videos')->name('bunny.')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'index'])->name('index');
+                Route::post('/test-connection', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'testConnection'])->name('test');
+                Route::post('/{user}/bonus-bandwidth', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'addBonusBandwidth'])->name('bonus');
+                Route::post('/{user}/reset-usage', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'resetMonthlyUsage'])->name('reset');
+            });
         });
 
     Route::post('/announcements/dismiss', [ProfileController::class, 'dismissAnnouncement'])->name('announcements.dismiss');

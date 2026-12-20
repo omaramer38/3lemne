@@ -63,6 +63,7 @@
                         ['route' => 'admin.platform.subjects', 'icon' => 'book-open', 'label' => __('Subjects')],
                         ['route' => 'admin.platform.materials', 'icon' => 'folder-open', 'label' => __('Materials')],
                         ['route' => 'admin.platform.playlists.index', 'icon' => 'layers', 'label' => __('Playlists')],
+                        ['route' => 'admin.bunny.index', 'icon' => 'shield-check', 'label' => __('الفيديو المحمي')],
                         ['route' => 'admin.platform.quizzes', 'icon' => 'clipboard-check', 'label' => __('Quizzes')],
                         ['route' => 'admin.platform.assignments', 'icon' => 'file-text', 'label' => __('Assignments')],
                         ['route' => 'admin.platform.subscriptions', 'icon' => 'credit-card', 'label' => __('Financials'), 'badge' => $pendingSubscriptionsCount],

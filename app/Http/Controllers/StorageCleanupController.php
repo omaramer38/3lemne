@@ -92,6 +92,7 @@ class StorageCleanupController extends Controller
                 $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
                 $videoBandwidthUsedBytes = (int) $usage->estimated_bandwidth_bytes;
                 $videoPlaybackSessions = (int) $usage->playback_sessions_count;
+                $videoBandwidthLimitGb += (float) ($usage->bonus_bandwidth_gb ?? 0);
             } catch (\Throwable) {
                 // Safe fallback before migration runs
             }
