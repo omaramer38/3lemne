@@ -42,19 +42,29 @@ class StudentAuthController extends Controller
             $normalizedPhone = '0' . substr($normalizedPhone, 4);
         }
 
-        $credentials = [
-            'student_phone' => $normalizedPhone,
-            'password'      => $request->password,
-            'role'          => 'student',
-        ];
+        $user = \App\Models\User::where('role', 'student')
+            ->where('student_phone', $normalizedPhone)
+            ->first();
 
-        if (!Auth::attempt($credentials, $request->boolean('remember'))) {
+        // Fallback if teacher updated student's phone without syncing users.student_phone
+        if (!$user) {
+            $student = \App\Models\Student::where('phone', $normalizedPhone)->select('id')->first();
+            if ($student) {
+                $user = \App\Models\User::where('role', 'student')
+                    ->where('student_id', $student->id)
+                    ->first();
+            }
+        }
+
+        if (!$user || !\Illuminate\Support\Facades\Hash::check($request->password, $user->password)) {
             RateLimiter::hit($this->throttleKey($request), 60);
 
             return back()->withErrors([
                 'phone' => __('رقم التليفون أو كلمة السر غلط.'),
             ])->onlyInput('phone');
         }
+
+        Auth::login($user, $request->boolean('remember'));
 
         RateLimiter::clear($this->throttleKey($request));
         $request->session()->regenerate();

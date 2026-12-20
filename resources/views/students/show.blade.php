@@ -111,7 +111,7 @@
                 setTimeout(() => this.copiedLink = false, 2500);
             },
             copyMessage() {
-                const msg = `مرحباً ${this.name}،\nرابط دخولك لحسابك في منصة علمني لمتابعة كويزاتك وواجباتك:\n${this.link}\nرقم الموبايل (اسم الدخول): ${this.phone}\nكلمة المرور: 123456`;
+                const msg = `مرحباً ${this.name}،\nرابط دخولك لحسابك في منصة علمني لمتابعة كويزاتك وواجباتك ودرجاتك:\n${this.link}\nرقم الموبايل (اسم الدخول): ${this.phone}\n(كلمة المرور خاصة بك — تقدر تغيرها من داخل بروفايلك).`;
                 if (navigator.clipboard && window.isSecureContext) {
                     navigator.clipboard.writeText(msg);
                 } else {
@@ -175,18 +175,27 @@
                     <strong class="font-bold text-sky-950 dark:text-sky-100 font-mono" dir="ltr">{{ $student->phone ?? '—' }}</strong>
                 </span>
 
-                <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-500/30 text-slate-700 dark:text-slate-200 shadow-xs">
-                    <i data-lucide="key-round" class="w-3.5 h-3.5 text-sky-600"></i>
-                    <span>{{ __('كلمة المرور:') }}</span>
-                    <strong class="font-bold text-sky-950 dark:text-sky-100 font-mono">123456</strong>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i>
+                    <span>{{ __('كلمة المرور خاصة بالطالب ومحمية') }}</span>
                 </span>
             </div>
 
-            <a href="{{ $studentLoginUrl }}" target="_blank"
-               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-sky-700 dark:text-sky-300 hover:text-sky-900 hover:bg-white/70 dark:hover:bg-slate-800/70 transition">
-                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                <span>{{ __('تجربة الدخول كطالب') }}</span>
-            </a>
+            <div class="flex items-center gap-2 flex-wrap">
+                @isset($subject)
+                    <a href="{{ route('subject.students.report-pdf', [$subject, $student]) }}"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-sm">
+                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                        <span>{{ __('تقرير ولي الأمر PDF') }}</span>
+                    </a>
+                @endisset
+
+                <a href="{{ $studentLoginUrl }}" target="_blank"
+                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-sky-700 dark:text-sky-300 hover:text-sky-900 hover:bg-white/70 dark:hover:bg-slate-800/70 transition">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    <span>{{ __('فتح صفحة دخول الطالب') }}</span>
+                </a>
+            </div>
         </div>
     </div>
 
