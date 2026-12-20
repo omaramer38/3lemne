@@ -21,6 +21,11 @@ class Subject extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function teacher(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
     public function sessions(): HasMany
     {
         return $this->hasMany(Session::class);
