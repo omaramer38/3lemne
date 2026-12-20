@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\AssignmentSubmission;
+use App\Models\StudentCertificate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -85,6 +87,27 @@ class StudentProfileController extends Controller
         $totalAssignmentsSubmitted = $submissions->where('status', 'submitted')->count();
         $overallAssignmentAvg   = $submissions->whereNotNull('score')->avg('score');
 
+        // ── Untaken / Upcoming / Missed quizzes (zero N+1) ─────────────────
+        $takenQuizIds = $quizAttempts->pluck('quiz_id')->all();
+        $subjectIds = $subjects->pluck('id');
+
+        $untakenQuizzes = $subjectIds->isNotEmpty()
+            ? Quiz::whereIn('subject_id', $subjectIds)
+                ->where('is_active', true)
+                ->whereNotIn('id', $takenQuizIds)
+                ->with(['subject:id,name,user_id', 'subject.teacher:id,name', 'groups'])
+                ->orderByDesc('start_time')
+                ->get()
+                ->filter(fn (Quiz $quiz) => $quiz->appliesToStudent($student))
+                ->values()
+            : collect();
+
+        // ── Certificates issued to this student (with teacher & subject) ───
+        $certificates = StudentCertificate::where('student_id', $student->id)
+            ->with(['teacher:id,name', 'subject:id,name', 'template:id,title'])
+            ->latest('issued_at')
+            ->get();
+
         return view('student.profile.index', compact(
             'user',
             'student',
@@ -97,6 +120,8 @@ class StudentProfileController extends Controller
             'overallQuizAvg',
             'totalAssignmentsSubmitted',
             'overallAssignmentAvg',
+            'untakenQuizzes',
+            'certificates',
         ));
     }
 
@@ -158,18 +183,35 @@ class StudentProfileController extends Controller
         $overallQuizAvg       = round($quizAttempts->whereNotNull('score')->avg('score') ?? 0, 1);
         $overallAssignmentAvg = round($submissions->whereNotNull('score')->avg('score') ?? 0, 1);
 
+        $certificates = StudentCertificate::where('student_id', $student->id)
+            ->with(['teacher:id,name', 'subject:id,name'])
+            ->latest('issued_at')
+            ->get();
+
+        $takenQuizIds = $quizAttempts->pluck('quiz_id')->all();
+        $untakenQuizzes = $subjects->isNotEmpty()
+            ? Quiz::whereIn('subject_id', $subjects->pluck('id'))
+                ->where('is_active', true)
+                ->whereNotIn('id', $takenQuizIds)
+                ->with(['subject:id,name,user_id', 'subject.teacher:id,name'])
+                ->orderByDesc('start_time')
+                ->get()
+            : collect();
+
         // Check if dompdf is installed
         if (!class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
             // Fallback: render plain HTML print view
             return response()->view('student.profile.pdf', compact(
                 'student', 'subjects', 'quizAttempts', 'submissions',
-                'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg'
+                'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
+                'certificates', 'untakenQuizzes'
             ));
         }
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('student.profile.pdf', compact(
             'student', 'subjects', 'quizAttempts', 'submissions',
-            'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg'
+            'quizStatsBySubject', 'overallQuizAvg', 'overallAssignmentAvg',
+            'certificates', 'untakenQuizzes'
         ))->setPaper('a4');
 
         return $pdf->download("student-report-{$student->id}.pdf");

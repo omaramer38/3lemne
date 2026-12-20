@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\Subject;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class MaterialController extends Controller
 {
@@ -16,9 +17,12 @@ class MaterialController extends Controller
         $request->validate([
             'name'        => 'required|string|max:255',
             'upload_type' => 'nullable|in:file,video',
-            'file'        => 'required_without:video_url|file|max:50000',
+            'file'        => 'required_without:video_url|file|mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar|max:50000',
             'video_url'   => 'required_without:file|string|max:500',
-            'playlist_id' => 'nullable|exists:playlists,id',
+            'playlist_id' => [
+                'nullable',
+                Rule::exists('playlists', 'id')->where(fn ($query) => $query->where('subject_id', $subject->id)),
+            ],
         ]);
 
         $uploadType = $request->upload_type ?? ($request->hasFile('file') ? 'file' : 'video');

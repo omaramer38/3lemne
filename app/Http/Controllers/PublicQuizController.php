@@ -46,15 +46,12 @@ class PublicQuizController extends Controller
         $phone = trim($validated['phone']);
         $phone = strtr($phone, [
             '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
-            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','٨'=>'8','۹'=>'9'
+            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9'
         ]);
-
-        \Illuminate\Support\Facades\Log::info("Quiz verification attempt", ['quiz_id' => $quiz->id, 'input_phone' => $validated['phone'], 'normalized_phone' => $phone]);
 
         $student = Student::where('phone', $phone)->first();
 
         if (!$student) {
-            \Illuminate\Support\Facades\Log::info("Quiz verification failed: Student not found", ['phone' => $phone]);
             return back()->withErrors([
                 'phone' => __('This phone number is not registered in the platform.'),
             ])->withInput();

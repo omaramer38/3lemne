@@ -18,18 +18,62 @@
         </a>
     </div>
 
+    {{-- Live / Upcoming Quiz Alert Banner (Redis-cached) --}}
+    @if(!empty($quizNotification['count']) && !empty($quizNotification['next_quiz']))
+        @php
+            $nq = $quizNotification['next_quiz'];
+            $startAt = $nq['start_time'] ? \Carbon\Carbon::parse($nq['start_time']) : null;
+            $endAt = $nq['end_time'] ? \Carbon\Carbon::parse($nq['end_time']) : null;
+        @endphp
+        <div class="mb-6 rounded-2xl border {{ $nq['is_live'] ? 'border-emerald-200 bg-emerald-50/90 dark:border-emerald-500/30 dark:bg-emerald-500/10' : 'border-amber-200 bg-amber-50/90 dark:border-amber-500/30 dark:bg-amber-500/10' }} p-4 sm:p-5">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex items-start gap-3">
+                    <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl {{ $nq['is_live'] ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white' }}">
+                        <i data-lucide="bell-ring" class="h-5 w-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-sm font-black app-title">
+                            {{ $nq['is_live'] ? __('يوجد كويز متاح الآن!') : __('تم إضافة كويز جديد قادم!') }}
+                            <span class="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white ms-1">{{ $quizNotification['count'] }}</span>
+                        </p>
+                        <p class="mt-1 text-xs font-semibold app-muted">
+                            {{ $nq['title'] }} · {{ $nq['subject_name'] }}
+                            @if($startAt)
+                                · {{ __('الموعد:') }} <strong dir="ltr">{{ $startAt->format('d/m h:i A') }}</strong>
+                            @endif
+                            @if($endAt)
+                                — <span dir="ltr">{{ $endAt->format('h:i A') }}</span>
+                            @endif
+                        </p>
+                    </div>
+                </div>
+                <a href="{{ route('student.quizzes.list', $nq['subject_id']) }}" class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-700">
+                    <i data-lucide="clipboard-list" class="h-4 w-4"></i>
+                    <span>{{ __('عرض الكويزات') }}</span>
+                </a>
+            </div>
+        </div>
+    @endif
+
     {{-- Subjects Grid --}}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
         @forelse($subjects as $subject)
             @php
                 $takenCount   = $attemptCounts[$subject->id] ?? 0;
                 $pendingCount = $pendingAssignmentCounts[$subject->id] ?? 0;
+                $newQuizCount = $upcomingQuizCounts[$subject->id] ?? 0;
                 $colors = ['from-blue-600 to-indigo-700', 'from-emerald-500 to-teal-600', 'from-violet-600 to-purple-700', 'from-orange-500 to-amber-600', 'from-rose-500 to-pink-600', 'from-cyan-500 to-sky-600'];
                 $color = $colors[$subject->id % count($colors)];
             @endphp
             <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700 overflow-hidden hover:shadow-md transition-all group">
                 {{-- Colored top bar --}}
                 <div class="h-28 bg-gradient-to-r {{ $color }} p-5 flex flex-col justify-end relative">
+                    @if($newQuizCount > 0)
+                        <span class="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-rose-500 px-2.5 py-1 text-[10px] font-black text-white shadow">
+                            <i data-lucide="bell" class="w-3 h-3"></i>
+                            {{ $newQuizCount }} {{ __('كويز جديد') }}
+                        </span>
+                    @endif
                     <h2 class="text-lg font-bold text-white leading-tight">{{ $subject->name }}</h2>
                     <p class="text-white/75 text-xs mt-0.5">{{ __('أ.') }} {{ $subject->teacher->name }}</p>
                 </div>

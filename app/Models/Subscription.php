@@ -25,14 +25,25 @@ class Subscription extends Model
         'amount',
         'gateway_reference',
         'gateway_transaction_id',
+        'receipt_path',
+        'sender_reference',
+        'admin_note',
+        'reviewed_at',
+        'reviewed_by',
         'gateway_response',
     ];
 
     protected $casts = [
         'started_at' => 'datetime',
         'ended_at' => 'datetime',
+        'reviewed_at' => 'datetime',
         'gateway_response' => 'array',
     ];
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
 
     public function user(): BelongsTo
     {

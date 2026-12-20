@@ -44,6 +44,11 @@
 
             <nav class="flex-1 min-h-0 space-y-2 overflow-y-auto px-4 py-5">
                 @php
+                    $pendingSubscriptionsCount = 0;
+                    try {
+                        $pendingSubscriptionsCount = \App\Models\Subscription::where('status', 'pending')->count();
+                    } catch (\Throwable) {}
+
                     $navItems = [
                         ['route' => 'admin.dashboard', 'icon' => 'layout-dashboard', 'label' => __('Dashboard')],
                         ['route' => 'admin.system-health', 'icon' => 'activity', 'label' => __('System Health')],
@@ -56,7 +61,7 @@
                         ['route' => 'admin.platform.playlists.index', 'icon' => 'layers', 'label' => __('Playlists')],
                         ['route' => 'admin.platform.quizzes', 'icon' => 'clipboard-check', 'label' => __('Quizzes')],
                         ['route' => 'admin.platform.assignments', 'icon' => 'file-text', 'label' => __('Assignments')],
-                        ['route' => 'admin.platform.subscriptions', 'icon' => 'credit-card', 'label' => __('Financials')],
+                        ['route' => 'admin.platform.subscriptions', 'icon' => 'credit-card', 'label' => __('Financials'), 'badge' => $pendingSubscriptionsCount],
                         ['route' => 'admin.plans.index', 'icon' => 'shield-check', 'label' => __('Plans')],
                         ['route' => 'admin.coupons.index', 'icon' => 'ticket-percent', 'label' => __('Coupons')],
                         ['route' => 'admin.announcements.index', 'icon' => 'megaphone', 'label' => __('Broadcast')],
@@ -68,9 +73,16 @@
 
                 @foreach ($navItems as $item)
                     @php $active = request()->routeIs($item['route'] . '*'); @endphp
-                    <a href="{{ route($item['route']) }}" class="shell-nav-link {{ $active ? 'is-active' : '' }} locale-aware-row rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
-                        <i data-lucide="{{ $item['icon'] }}" class="h-5 w-5 {{ $active ? 'text-white' : 'text-slate-400' }}"></i>
-                        <span>{{ $item['label'] }}</span>
+                    <a href="{{ route($item['route']) }}" class="shell-nav-link {{ $active ? 'is-active' : '' }} locale-aware-row justify-between rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
+                        <span class="locale-aware-row">
+                            <i data-lucide="{{ $item['icon'] }}" class="h-5 w-5 {{ $active ? 'text-white' : 'text-slate-400' }}"></i>
+                            <span>{{ $item['label'] }}</span>
+                        </span>
+                        @if (!empty($item['badge']))
+                            <span class="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-black {{ $active ? 'bg-white text-indigo-700' : 'bg-amber-500 text-white' }}">
+                                {{ $item['badge'] }}
+                            </span>
+                        @endif
                     </a>
                 @endforeach
 

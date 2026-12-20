@@ -96,6 +96,77 @@
         </div>
     </div>
 
+    {{-- Certificates Issued by Teachers --}}
+    @if($certificates->isNotEmpty())
+        <div class="mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base font-black app-title flex items-center gap-2">
+                    <i data-lucide="award" class="w-5 h-5 text-amber-500"></i>
+                    <span>{{ __('شهاداتي وتكريماتي') }} ({{ $certificates->count() }})</span>
+                </h2>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                @foreach($certificates as $cert)
+                    <div class="rounded-2xl border border-amber-200/70 bg-amber-50/40 dark:border-amber-500/20 dark:bg-amber-500/5 p-4 flex flex-col justify-between gap-3">
+                        <div>
+                            <p class="font-black text-sm app-title">{{ $cert->title }}</p>
+                            <p class="text-xs app-muted mt-1">
+                                {{ __('المدرس:') }} <strong>أ. {{ $cert->teacher?->name ?? '—' }}</strong>
+                            </p>
+                            @if($cert->subject)
+                                <p class="text-xs app-muted">{{ __('المادة:') }} <strong>{{ $cert->subject->name }}</strong></p>
+                            @endif
+                            @if($cert->score_text)
+                                <p class="text-xs font-bold text-indigo-600 dark:text-indigo-400 mt-1">{{ __('التقدير / الدرجة:') }} {{ $cert->score_text }}</p>
+                            @endif
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-2 border-t border-amber-200/50 dark:border-amber-500/10">
+                            <span class="text-[10px] app-muted">{{ $cert->issued_at?->format('Y-m-d') }}</span>
+                            <a href="{{ route('certificates.download', $cert) }}" class="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition">
+                                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                <span>{{ __('تحميل PDF') }}</span>
+                            </a>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
+    {{-- Untaken / Upcoming / Missed Quizzes --}}
+    @if($untakenQuizzes->isNotEmpty())
+        <div class="mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-5 shadow-sm">
+            <h2 class="text-base font-black app-title flex items-center gap-2 mb-3">
+                <i data-lucide="clock" class="w-5 h-5 text-rose-500"></i>
+                <span>{{ __('كويزات لم تدخلها بعد / قادمة') }} ({{ $untakenQuizzes->count() }})</span>
+            </h2>
+            <div class="divide-y divide-gray-100 dark:divide-slate-700">
+                @foreach($untakenQuizzes as $quiz)
+                    @php $ended = $quiz->end_time && $quiz->end_time->isPast(); @endphp
+                    <div class="py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <div>
+                            <p class="font-bold app-title">{{ $quiz->title }}</p>
+                            <p class="text-xs app-muted">
+                                {{ $quiz->subject?->name ?? '—' }} · {{ __('أ.') }} {{ $quiz->subject?->teacher?->name ?? '—' }}
+                                @if($quiz->start_time)
+                                    · <span dir="ltr">{{ $quiz->start_time->format('d/m h:i A') }}</span>
+                                @endif
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            @if($ended)
+                                <span class="rounded-full bg-rose-100 dark:bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-600 dark:text-rose-300">{{ __('فاته (انتهى)') }}</span>
+                            @else
+                                <span class="rounded-full bg-amber-100 dark:bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">{{ __('قادم / متاح') }}</span>
+                                <a href="{{ route('student.quizzes.list', $quiz->subject_id) }}" class="rounded-xl bg-indigo-600 px-3 py-1 text-xs font-bold text-white hover:bg-indigo-700">{{ __('فتح') }}</a>
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
     {{-- Tabs --}}
     <div x-data="{
         tab: 'quizzes',

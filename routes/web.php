@@ -51,8 +51,7 @@ Route::middleware('auth')->get('/dashboard', function () {
 
 Route::get('/plans/{plan}/subscribe', [SubscriptionCheckoutController::class, 'show'])->name('checkout.show');
 Route::post('/plans/{plan}/subscribe', [SubscriptionCheckoutController::class, 'checkout'])->name('checkout.store')->middleware('throttle:5,1');
-Route::get('/subscriptions/{subscription}/result', [SubscriptionCheckoutController::class, 'result'])->name('checkout.result')->middleware('auth');
-Route::match(['post', 'get'], '/payments/paymob/webhook', [SubscriptionCheckoutController::class, 'webhook'])->name('checkout.webhook');
+Route::get('/subscriptions/{subscription}/result', [SubscriptionCheckoutController::class, 'result'])->name('checkout.result');
 
 Route::get('/q/{token}', [PublicQuizController::class, 'entry'])->name('public.quizzes.entry');
 Route::post('/q/{token}/verify', [PublicQuizController::class, 'verify'])->name('public.quizzes.verify')->middleware('throttle:10,1');
@@ -64,7 +63,7 @@ Route::get('/v/{token}', [PublicVideoController::class, 'entry'])->name('public.
 Route::post('/v/{token}/verify', [PublicVideoController::class, 'verify'])->name('public.videos.verify')->middleware('throttle:10,1');
 Route::get('/v/{token}/watch', [PublicVideoController::class, 'watch'])->name('public.videos.watch');
 Route::get('/student/playlists/{playlist}', [StudentPlaylistController::class, 'show'])->name('student.playlists.show');
-Route::post('/student/playlists/{playlist}/verify', [StudentPlaylistController::class, 'verify'])->name('student.playlists.verify');
+Route::post('/student/playlists/{playlist}/verify', [StudentPlaylistController::class, 'verify'])->name('student.playlists.verify')->middleware('throttle:10,1');
 Route::get('/student/materials/{material}/watch', [StudentPlaylistController::class, 'watch'])->name('student.materials.watch');
 
 Route::get('/set-locale/{locale}', [\App\Http\Controllers\PreferenceController::class, 'setLocale'])->name('set-locale');
@@ -119,6 +118,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             });
 
             Route::get('/subscriptions', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptions'])->name('platform.subscriptions');
+            Route::get('/subscriptions/{subscription}/receipt', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptionReceipt'])->name('platform.subscriptions.receipt');
+            Route::post('/subscriptions/{subscription}/approve', [\App\Http\Controllers\Admin\PlatformController::class, 'approveSubscription'])->name('platform.subscriptions.approve');
+            Route::post('/subscriptions/{subscription}/reject', [\App\Http\Controllers\Admin\PlatformController::class, 'rejectSubscription'])->name('platform.subscriptions.reject');
             Route::patch('/teachers/{user}/locale', [TeacherController::class, 'updateLocale'])->name('teachers.updateLocale');
 
             Route::prefix('settings')->name('settings.')->group(function () {
@@ -203,7 +205,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/file', [AssignmentController::class, 'deleteFile'])->name('assignments.submissions.deleteFile');
             Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/download', [AssignmentController::class, 'downloadFile'])->name('assignments.submissions.download');
             Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/preview', [AssignmentController::class, 'previewFile'])->name('assignments.submissions.preview');
+
+            // Teacher Certificates Builder & Issuing
+            Route::get('/certificates', [\App\Http\Controllers\CertificateController::class, 'index'])->name('certificates.index');
+            Route::post('/certificates', [\App\Http\Controllers\CertificateController::class, 'store'])->name('certificates.store');
+            Route::get('/certificates/{template}/edit', [\App\Http\Controllers\CertificateController::class, 'edit'])->name('certificates.edit');
+            Route::put('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'update'])->name('certificates.update');
+            Route::get('/certificates/{template}/background', [\App\Http\Controllers\CertificateController::class, 'background'])->name('certificates.background');
+            Route::delete('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'destroy'])->name('certificates.destroy');
+            Route::post('/certificates/{template}/issue', [\App\Http\Controllers\CertificateController::class, 'issue'])->name('certificates.issue');
+
+            // Teacher-scoped Parent PDF Report for one student in one subject
+            Route::get('/subjects/{subject}/students/{student}/report-pdf', [\App\Http\Controllers\CertificateController::class, 'subjectStudentReportPdf'])->name('subject.students.report-pdf');
         });
+
+    // Shared authenticated certificate PDF download (authorized inside controller for teacher/student/admin)
+    Route::get('/certificates/download/{certificate}', [\App\Http\Controllers\CertificateController::class, 'download'])->name('certificates.download');
 
     // Student dashboard and subject routes
     Route::middleware('role:student')->group(function () {

@@ -44,11 +44,24 @@ class StudentDashboardController extends Controller
             ->groupByRaw('subject_id')
             ->pluck('total', 'subject_id');
 
+        $quizNotification = \App\Services\StudentPortalCache::quizNotificationSummary($student);
+
+        // Per-subject upcoming/live untaken quizzes count
+        $upcomingQuizCounts = \App\Models\Quiz::whereIn('subject_id', $subjectIds)
+            ->where('is_active', true)
+            ->where('end_time', '>=', now())
+            ->whereNotIn('id', QuizAttempt::where('student_id', $student->id)->where('is_completed', true)->pluck('quiz_id'))
+            ->selectRaw('subject_id, COUNT(*) as total')
+            ->groupBy('subject_id')
+            ->pluck('total', 'subject_id');
+
         return view('student.dashboard', compact(
             'subjects',
             'student',
             'attemptCounts',
-            'pendingAssignmentCounts'
+            'pendingAssignmentCounts',
+            'quizNotification',
+            'upcomingQuizCounts'
         ));
     }
 

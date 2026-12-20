@@ -57,10 +57,14 @@ class PlatformController extends Controller
         $quiz->load(['subject.user', 'questions']);
         $attempts = $quiz->attempts()->with(['student', 'responses.option.question'])->latest()->paginate(50);
         
+        $aggregates = $quiz->attempts()
+            ->selectRaw('COUNT(*) as total, SUM(CASE WHEN is_completed = 1 THEN 1 ELSE 0 END) as completed, AVG(CASE WHEN is_completed = 1 THEN score ELSE NULL END) as avg_score')
+            ->first();
+
         $stats = [
-            'total' => $quiz->attempts()->count(),
-            'completed' => $quiz->attempts()->where('is_completed', true)->count(),
-            'avg_score' => $quiz->attempts()->where('is_completed', true)->avg('score') ?? 0,
+            'total' => (int) ($aggregates->total ?? 0),
+            'completed' => (int) ($aggregates->completed ?? 0),
+            'avg_score' => (float) ($aggregates->avg_score ?? 0),
         ];
 
         return view('admin.platform.quiz_details', compact('quiz', 'attempts', 'stats'));
@@ -96,7 +100,7 @@ class PlatformController extends Controller
         $totalParticipants = $attemptIds->count();
 
         $questionsData = $quiz->questions->map(function ($question) use ($attemptIds) {
-            $responses = $question->responses()->whereIn('quiz_attempt_id', $attemptIds)->get();
+            $responses = $question->responses->whereIn('quiz_attempt_id', $attemptIds);
             $correctOptionId = $question->options->where('is_correct', true)->first()?->id;
 
             $correctCount = $responses->where('quiz_option_id', $correctOptionId)->count();
@@ -339,9 +343,61 @@ class PlatformController extends Controller
         $subscriptions = $query->latest()->paginate(25)->withQueryString();
         $plans = Plan::orderBy('name')->get();
         $totalRevenue = Subscription::where('status', 'paid')->sum('amount');
-        $methods = ['cash', 'card', 'transfer', 'others'];
+        $methods = ['instapay', 'vodafone_cash', 'cash', 'card', 'transfer', 'others'];
         $statuses = ['paid', 'pending', 'failed'];
 
         return view('admin.platform.subscriptions', compact('subscriptions', 'plans', 'totalRevenue', 'methods', 'statuses'));
+    }
+
+    public function subscriptionReceipt(Subscription $subscription)
+    {
+        abort_unless($subscription->receipt_path, 404);
+        abort_unless(\Storage::disk('local')->exists($subscription->receipt_path), 404);
+
+        return \Storage::disk('local')->response($subscription->receipt_path);
+    }
+
+    public function approveSubscription(Subscription $subscription)
+    {
+        if ($subscription->status === 'paid') {
+            return back()->with('success', __('This subscription is already active.'));
+        }
+
+        $startedAt = now();
+        $endedAt = $startedAt->copy()->addDays($subscription->plan->duration_days);
+
+        $subscription->update([
+            'status' => 'paid',
+            'started_at' => $startedAt,
+            'ended_at' => $endedAt,
+            'reviewed_at' => now(),
+            'reviewed_by' => auth()->id(),
+            'admin_note' => null,
+        ]);
+
+        $subscription->user->update([
+            'plan_id' => $subscription->plan_id,
+            'status' => 'active',
+        ]);
+
+        \Illuminate\Support\Facades\Cache::forget("user_subscription:{$subscription->user_id}");
+
+        return back()->with('success', __('Subscription approved and teacher account activated.'));
+    }
+
+    public function rejectSubscription(Request $request, Subscription $subscription)
+    {
+        $validated = $request->validate([
+            'admin_note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $subscription->update([
+            'status' => 'failed',
+            'reviewed_at' => now(),
+            'reviewed_by' => auth()->id(),
+            'admin_note' => $validated['admin_note'] ?? null,
+        ]);
+
+        return back()->with('success', __('Subscription marked as rejected.'));
     }
 }

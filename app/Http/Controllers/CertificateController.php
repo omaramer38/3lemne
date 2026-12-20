@@ -1,0 +1,297 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\GenerateCertificatePdfJob;
+use App\Models\AssignmentSubmission;
+use App\Models\CertificateTemplate;
+use App\Models\QuizAttempt;
+use App\Models\Student;
+use App\Models\StudentCertificate;
+use App\Models\Subject;
+use App\Services\CertificatePdfService;
+use App\Services\StudentPortalCache;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class CertificateController extends Controller
+{
+    public function index(): View
+    {
+        $teacher = Auth::user();
+
+        $templates = CertificateTemplate::where('user_id', $teacher->id)
+            ->with('subject:id,name')
+            ->withCount('certificates')
+            ->latest()
+            ->get();
+
+        $certificates = StudentCertificate::where('teacher_id', $teacher->id)
+            ->with(['student:id,full_name,phone', 'subject:id,name', 'template:id,title'])
+            ->latest('issued_at')
+            ->paginate(20);
+
+        $subjects = Subject::where('user_id', $teacher->id)->orderBy('name')->get(['id', 'name']);
+
+        return view('certificates.index', compact('templates', 'certificates', 'subjects'));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $teacher = Auth::user();
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'subject_id' => [
+                'nullable',
+                Rule::exists('subjects', 'id')->where(fn ($q) => $q->where('user_id', $teacher->id)),
+            ],
+            'orientation' => ['required', 'in:landscape,portrait'],
+            'background' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:6144'],
+        ]);
+
+        $path = $request->file('background')->store("certificate-templates/{$teacher->id}", 'local');
+
+        $template = CertificateTemplate::create([
+            'user_id' => $teacher->id,
+            'subject_id' => $validated['subject_id'] ?? null,
+            'title' => $validated['title'],
+            'background_path' => $path,
+            'orientation' => $validated['orientation'],
+        ]);
+
+        return redirect()
+            ->route('certificates.edit', $template)
+            ->with('success', app()->getLocale() === 'ar'
+                ? 'تم رفع تصميم الشهادة! اضغط على الصورة لتحديد مكان اسم الطالب والدرجة.'
+                : 'Template uploaded! Click on the preview to position student name and score.');
+    }
+
+    public function edit(CertificateTemplate $template): View
+    {
+        abort_unless($template->user_id === Auth::id(), 403);
+
+        $subjects = Subject::where('user_id', Auth::id())->orderBy('name')->get(['id', 'name']);
+
+        $students = $template->subject_id
+            ? Student::whereHas('subjects', fn ($q) => $q->whereKey($template->subject_id))
+                ->orderBy('full_name')
+                ->get(['id', 'full_name', 'phone'])
+            : Student::where('user_id', Auth::id())
+                ->orderBy('full_name')
+                ->get(['id', 'full_name', 'phone']);
+
+        return view('certificates.edit', compact('template', 'subjects', 'students'));
+    }
+
+    public function update(Request $request, CertificateTemplate $template): RedirectResponse
+    {
+        abort_unless($template->user_id === Auth::id(), 403);
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'subject_id' => [
+                'nullable',
+                Rule::exists('subjects', 'id')->where(fn ($q) => $q->where('user_id', Auth::id())),
+            ],
+            'orientation' => ['required', 'in:landscape,portrait'],
+            'name_x' => ['required', 'numeric', 'between:0,100'],
+            'name_y' => ['required', 'numeric', 'between:0,100'],
+            'name_font_size' => ['required', 'integer', 'between:10,96'],
+            'name_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'show_score' => ['nullable', 'boolean'],
+            'score_x' => ['required', 'numeric', 'between:0,100'],
+            'score_y' => ['required', 'numeric', 'between:0,100'],
+            'score_font_size' => ['required', 'integer', 'between:10,80'],
+            'score_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'show_date' => ['nullable', 'boolean'],
+            'date_x' => ['required', 'numeric', 'between:0,100'],
+            'date_y' => ['required', 'numeric', 'between:0,100'],
+            'date_font_size' => ['required', 'integer', 'between:8,60'],
+            'date_color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ]);
+
+        $template->update([
+            'title' => $validated['title'],
+            'subject_id' => $validated['subject_id'] ?? null,
+            'orientation' => $validated['orientation'],
+            'name_x' => $validated['name_x'],
+            'name_y' => $validated['name_y'],
+            'name_font_size' => $validated['name_font_size'],
+            'name_color' => $validated['name_color'],
+            'show_score' => $request->boolean('show_score'),
+            'score_x' => $validated['score_x'],
+            'score_y' => $validated['score_y'],
+            'score_font_size' => $validated['score_font_size'],
+            'score_color' => $validated['score_color'],
+            'show_date' => $request->boolean('show_date'),
+            'date_x' => $validated['date_x'],
+            'date_y' => $validated['date_y'],
+            'date_font_size' => $validated['date_font_size'],
+            'date_color' => $validated['date_color'],
+        ]);
+
+        return back()->with('success', app()->getLocale() === 'ar'
+            ? 'تم حفظ إعدادات وأماكن النصوص على الشهادة بنجاح.'
+            : 'Certificate layout saved successfully.');
+    }
+
+    public function background(CertificateTemplate $template)
+    {
+        abort_unless($template->user_id === Auth::id(), 403);
+        abort_unless(Storage::disk('local')->exists($template->background_path), 404);
+
+        return Storage::disk('local')->response($template->background_path);
+    }
+
+    public function destroy(CertificateTemplate $template): RedirectResponse
+    {
+        abort_unless($template->user_id === Auth::id(), 403);
+
+        if (Storage::disk('local')->exists($template->background_path)) {
+            Storage::disk('local')->delete($template->background_path);
+        }
+
+        $template->delete();
+
+        return redirect()->route('certificates.index')->with('success', app()->getLocale() === 'ar'
+            ? 'تم حذف قالب الشهادة.'
+            : 'Certificate template deleted.');
+    }
+
+    public function issue(Request $request, CertificateTemplate $template): RedirectResponse
+    {
+        abort_unless($template->user_id === Auth::id(), 403);
+
+        $validated = $request->validate([
+            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids.*' => ['integer', 'exists:students,id'],
+            'score_text' => ['nullable', 'string', 'max:100'],
+            'subject_id' => [
+                'nullable',
+                Rule::exists('subjects', 'id')->where(fn ($q) => $q->where('user_id', Auth::id())),
+            ],
+        ]);
+
+        $subjectId = $validated['subject_id'] ?? $template->subject_id;
+
+        // Security: only issue to students actually belonging to this teacher (or enrolled in the subject)
+        $allowedStudentIds = Student::whereIn('id', $validated['student_ids'])
+            ->where(function ($q) use ($subjectId) {
+                if ($subjectId) {
+                    $q->whereHas('subjects', fn ($sq) => $sq->whereKey($subjectId));
+                } else {
+                    $q->where('user_id', Auth::id());
+                }
+            })
+            ->pluck('id');
+
+        if ($allowedStudentIds->isEmpty()) {
+            return back()->with('error', app()->getLocale() === 'ar'
+                ? 'لا يوجد طلاب مصرح بإصدار شهادات لهم في الاختيار.'
+                : 'No eligible students found for this template.');
+        }
+
+        $issued = DB::transaction(function () use ($allowedStudentIds, $template, $subjectId, $validated) {
+            $created = [];
+            foreach ($allowedStudentIds as $studentId) {
+                $created[] = StudentCertificate::create([
+                    'certificate_template_id' => $template->id,
+                    'teacher_id' => Auth::id(),
+                    'student_id' => $studentId,
+                    'subject_id' => $subjectId,
+                    'title' => $template->title,
+                    'score_text' => $validated['score_text'] ?? null,
+                    'issued_code' => 'CERT-' . strtoupper(Str::random(10)),
+                    'issued_at' => now(),
+                ]);
+            }
+
+            return $created;
+        });
+
+        foreach ($issued as $certificate) {
+            // Queue PDF generation so issuing to a full class doesn't block the HTTP request
+            GenerateCertificatePdfJob::dispatch($certificate->id);
+            StudentPortalCache::forgetStudent($certificate->student_id);
+        }
+
+        return back()->with('success', app()->getLocale() === 'ar'
+            ? 'تم إصدار ' . count($issued) . ' شهادة بنجاح وجاري تجهيز ملفات الـ PDF.'
+            : count($issued) . ' certificate(s) issued and queued for PDF generation.');
+    }
+
+    public function download(StudentCertificate $certificate, CertificatePdfService $pdfService)
+    {
+        $user = Auth::user();
+        $isOwningTeacher = $user->role === 'teacher' && $certificate->teacher_id === $user->id;
+        $isOwningStudent = $user->role === 'student' && optional($user->student)->id === $certificate->student_id;
+        $isAdmin = $user->role === 'admin';
+
+        abort_unless($isOwningTeacher || $isOwningStudent || $isAdmin, 403);
+
+        $path = $pdfService->ensurePdfExists($certificate);
+
+        return Storage::disk('local')->download($path, "certificate-{$certificate->issued_code}.pdf");
+    }
+
+    /**
+     * Teacher-only PDF report for ONE student scoped strictly to THIS teacher's subject
+     * so it can be shared with the student's parent without leaking other teachers' data.
+     */
+    public function subjectStudentReportPdf(Subject $subject, Student $student)
+    {
+        $this->authorize('view', $subject);
+        abort_unless($student->isEnrolledInSubject($subject), 404);
+
+        $subject->loadMissing('teacher:id,name');
+
+        $quizzes = $subject->quizzes()
+            ->where('is_active', true)
+            ->orderByDesc('start_time')
+            ->get(['id', 'title', 'start_time', 'end_time', 'total_score']);
+
+        $attemptsByQuiz = QuizAttempt::where('student_id', $student->id)
+            ->whereIn('quiz_id', $quizzes->pluck('id'))
+            ->get()
+            ->keyBy('quiz_id');
+
+        $submissions = AssignmentSubmission::where('student_id', $student->id)
+            ->whereHas('assignment', fn ($q) => $q->where('subject_id', $subject->id))
+            ->with('assignment:id,title,due_time,total_points')
+            ->orderByDesc('submitted_at')
+            ->get();
+
+        $certificates = StudentCertificate::where('student_id', $student->id)
+            ->where('teacher_id', $subject->user_id)
+            ->where(fn ($q) => $q->where('subject_id', $subject->id)->orWhereNull('subject_id'))
+            ->latest('issued_at')
+            ->get();
+
+        $completedAttempts = $attemptsByQuiz->where('is_completed', true)->whereNotNull('score');
+        $avgQuizScore = $completedAttempts->count() ? round($completedAttempts->avg('score'), 1) : null;
+
+        $gradedSubs = $submissions->whereNotNull('score');
+        $avgAssignmentScore = $gradedSubs->count() ? round($gradedSubs->avg('score'), 1) : null;
+
+        $pdf = Pdf::loadView('students.subject-report-pdf', [
+            'subject' => $subject,
+            'student' => $student,
+            'quizzes' => $quizzes,
+            'attemptsByQuiz' => $attemptsByQuiz,
+            'submissions' => $submissions,
+            'certificates' => $certificates,
+            'avgQuizScore' => $avgQuizScore,
+            'avgAssignmentScore' => $avgAssignmentScore,
+        ])->setPaper('a4');
+
+        return $pdf->download("parent-report-{$subject->id}-{$student->id}.pdf");
+    }
+}

@@ -6,16 +6,25 @@
     $sidebarHiddenClass = $isRtl ? 'translate-x-full md:translate-x-0' : '-translate-x-full md:translate-x-0';
     $sidebarEdgeClass = $isRtl ? 'right-0 md:right-auto' : 'left-0 md:left-auto';
     $isTeacher = auth()->user()?->role === 'teacher';
+    $studentQuizBadge = 0;
+    if (!$isTeacher && auth()->user()?->role === 'student' && auth()->user()?->student) {
+        try {
+            $studentQuizBadge = \App\Services\StudentPortalCache::quizNotificationSummary(auth()->user()->student)['count'] ?? 0;
+        } catch (\Throwable) {
+            $studentQuizBadge = 0;
+        }
+    }
     $navItems = $isTeacher
         ? [
             ['route' => 'subjects.index', 'icon' => 'book-open', 'label' => __('Subjects')],
             ['route' => 'sessions.index', 'icon' => 'calendar-clock', 'label' => __('Sessions')],
             ['route' => 'schedule.weekly', 'icon' => 'calendar-days', 'label' => __('Weekly Schedule')],
+            ['route' => 'certificates.index', 'icon' => 'award', 'label' => __('الشهادات')],
             ['route' => 'tutorials.index', 'icon' => 'monitor-play', 'label' => __('System Tutorials')],
         ]
         : [
-            ['route' => 'student.dashboard', 'icon' => 'layout-dashboard', 'label' => __('Dashboard')],
-            ['route' => 'student.profile',   'icon' => 'user-circle',      'label' => __('بروفايلي')],
+            ['route' => 'student.dashboard', 'icon' => 'layout-dashboard', 'label' => __('Dashboard'), 'badge' => $studentQuizBadge],
+            ['route' => 'student.profile',   'icon' => 'user-circle',      'label' => __('بروفايلي والتقرير')],
         ];
 @endphp
 <!DOCTYPE html>
@@ -129,9 +138,16 @@
                 <nav class="flex-1 min-h-0 space-y-2 overflow-y-auto px-4 py-5">
                     @foreach ($navItems as $item)
                         @php $active = request()->routeIs($item['route'] . '*'); @endphp
-                        <a href="{{ route($item['route']) }}" class="shell-nav-link {{ $active ? 'is-active' : '' }} locale-aware-row rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
-                            <i data-lucide="{{ $item['icon'] }}" class="h-5 w-5 {{ $active ? 'text-white' : 'text-slate-400' }}"></i>
-                            <span>{{ $item['label'] }}</span>
+                        <a href="{{ route($item['route']) }}" class="shell-nav-link {{ $active ? 'is-active' : '' }} locale-aware-row justify-between rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
+                            <span class="locale-aware-row">
+                                <i data-lucide="{{ $item['icon'] }}" class="h-5 w-5 {{ $active ? 'text-white' : 'text-slate-400' }}"></i>
+                                <span>{{ $item['label'] }}</span>
+                            </span>
+                            @if (!empty($item['badge']))
+                                <span class="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-black {{ $active ? 'bg-white text-indigo-700' : 'bg-rose-500 text-white' }}">
+                                    {{ $item['badge'] }}
+                                </span>
+                            @endif
                         </a>
                     @endforeach
 

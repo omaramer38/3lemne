@@ -28,8 +28,8 @@ class CheckSubscription
                 
                 if ($pendingSubscription) {
                     $message = 'ar' === app()->getLocale()
-                        ? 'عملية الدفع قيد التأكيد أو لم تكتمل بعد. إذا لم تقم بالدفع، يمكنك المحاولة مرة أخرى من صفحة الخطط.'
-                        : 'Your payment is pending or incomplete. If you haven\'t paid yet, you can try again from the plans section.';
+                        ? 'تم استلام طلب الاشتراك وصورة التحويل بنجاح. جاري المراجعة وسيتم تفعيل حسابك خلال 24 ساعة كحد أقصى.'
+                        : 'We received your transfer receipt. Your account is under review and will be activated within 24 hours maximum.';
                     return $this->redirectWithWarning($request, $message);
                 }
 

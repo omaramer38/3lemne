@@ -20,40 +20,59 @@
 </head>
 <body class="app-shell-bg antialiased">
     <div class="min-h-screen">
-        <header class="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-8">
-            <a href="{{ route('landing') }}" class="locale-aware-row">
-                <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-sky-500 text-lg font-extrabold text-white shadow-lg shadow-indigo-500/30">3</div>
-                <div>
-                    <p class="app-title text-lg font-extrabold tracking-tight">3lemne</p>
-                    <p class="app-muted text-xs font-semibold">{{ __('Teacher Growth Platform') }}</p>
-                </div>
-            </a>
+        <header class="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
+            <div class="flex items-center justify-between gap-3">
+                <a href="{{ route('landing') }}" class="locale-aware-row min-w-0 shrink-0">
+                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-sky-500 text-base font-extrabold text-white shadow-lg shadow-indigo-500/30 sm:h-12 sm:w-12 sm:rounded-2xl sm:text-lg">3</div>
+                    <div class="min-w-0">
+                        <p class="app-title whitespace-nowrap text-base font-extrabold tracking-tight sm:text-lg">3lemne</p>
+                        <p class="app-muted hidden whitespace-nowrap text-xs font-semibold sm:block">{{ __('Teacher Growth Platform') }}</p>
+                    </div>
+                </a>
 
-            <div class="locale-aware-row">
-                <div class="locale-controls locale-aware-row rounded-2xl p-1">
-                    <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
-                        <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
-                    </a>
-                    <a href="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="header-control inline-flex min-w-12 items-center justify-center rounded-xl px-3 text-xs font-extrabold uppercase">
-                        {{ $isRtl ? 'EN' : 'AR' }}
-                    </a>
-                </div>
-
-                @auth
-                    <a href="{{ route('dashboard') }}" class="inline-flex items-center rounded-2xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700">
-                        {{ __('Dashboard') }}
-                    </a>
-                @else
-                    <div class="locale-aware-row gap-4">
-                        <a href="{{ route('login') }}" class="inline-flex items-center rounded-2xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-700">
-                            {{ __('Log in') }}
+                <div class="flex shrink-0 items-center gap-2 sm:gap-3">
+                    <div class="locale-controls flex items-center gap-1 rounded-xl p-1 sm:rounded-2xl">
+                        <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" aria-label="{{ $isDark ? __('Light mode') : __('Dark mode') }}" class="header-control inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-10 sm:w-10 sm:rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
+                            <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
                         </a>
-                        <a href="#plans" class="inline-flex items-center rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-indigo-700">
-                            {{ __('Start Now') }}
+                        <a href="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="header-control inline-flex h-8 min-w-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-xs font-extrabold uppercase sm:h-10 sm:min-w-12 sm:rounded-xl sm:px-3">
+                            {{ $isRtl ? 'EN' : 'AR' }}
                         </a>
                     </div>
-                @endauth
+
+                    @auth
+                        <a href="{{ route('dashboard') }}" class="hidden items-center whitespace-nowrap rounded-2xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700 sm:inline-flex">
+                            {{ __('Dashboard') }}
+                        </a>
+                    @else
+                        <div class="hidden items-center gap-3 sm:flex">
+                            <a href="{{ route('login') }}" class="inline-flex items-center whitespace-nowrap rounded-2xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-emerald-500/30 transition hover:bg-emerald-700">
+                                {{ __('Log in') }}
+                            </a>
+                            <a href="#plans" class="inline-flex items-center whitespace-nowrap rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-indigo-700">
+                                {{ __('Start Now') }}
+                            </a>
+                        </div>
+                    @endauth
+                </div>
             </div>
+
+            @auth
+                <div class="mt-3 sm:hidden">
+                    <a href="{{ route('dashboard') }}" class="inline-flex w-full items-center justify-center whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700">
+                        {{ __('Dashboard') }}
+                    </a>
+                </div>
+            @else
+                <div class="mt-3 grid grid-cols-2 gap-2.5 sm:hidden">
+                    <a href="{{ route('login') }}" class="inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-500/20 transition hover:bg-emerald-700">
+                        {{ __('Log in') }}
+                    </a>
+                    <a href="#plans" class="inline-flex items-center justify-center whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition hover:bg-indigo-700">
+                        {{ __('Start Now') }}
+                    </a>
+                </div>
+            @endauth
         </header>
 
         @if (session('error'))
@@ -88,7 +107,7 @@
                                     'Student & group management',
                                     'Videos, playlists & study materials',
                                     'Timed quizzes, question banks & assignments',
-                                    'Paymob subscription checkout & coupons'
+                                    'InstaPay & Vodafone Cash manual checkout with receipt upload'
                                 ],
                                 pages: {
                                     home: 'https://3lemne.com/',

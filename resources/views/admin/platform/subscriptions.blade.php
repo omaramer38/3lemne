@@ -99,13 +99,43 @@
                             </div>
                             <div>
                                 <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">{{ __('Method') }}</span>
-                                <span class="text-xs font-black text-slate-900 capitalize">{{ $sub->method }}</span>
+                                <span class="text-xs font-black text-slate-900">{{ $sub->method === 'instapay' ? 'InstaPay' : ($sub->method === 'vodafone_cash' ? 'Vodafone Cash' : ucfirst($sub->method)) }}</span>
+                                @if($sub->sender_reference)
+                                    <span class="block text-[10px] text-slate-400 mt-0.5">{{ $sub->sender_reference }}</span>
+                                @endif
                             </div>
                             <div>
                                 <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest block mb-1">{{ __('Expiry') }}</span>
                                 <span class="text-xs font-black text-rose-600">{{ $sub->ended_at?->format('d/m/Y') ?? 'N/A' }}</span>
                             </div>
                         </div>
+
+                        @if($sub->receipt_path || $sub->status === 'pending')
+                            <div class="flex flex-wrap gap-2">
+                                @if($sub->receipt_path)
+                                    <a href="{{ route('admin.platform.subscriptions.receipt', $sub) }}" target="_blank" class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200">
+                                        <i data-lucide="image" class="w-3.5 h-3.5"></i>
+                                        {{ __('Receipt') }}
+                                    </a>
+                                @endif
+                                @if($sub->status === 'pending')
+                                    <form action="{{ route('admin.platform.subscriptions.approve', $sub) }}" method="POST" class="flex-1" onsubmit="return confirm('{{ __('Activate this teacher account?') }}')">
+                                        @csrf
+                                        <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">
+                                            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                                            {{ __('Activate') }}
+                                        </button>
+                                    </form>
+                                    <form action="{{ route('admin.platform.subscriptions.reject', $sub) }}" method="POST" class="flex-1" onsubmit="return confirm('{{ __('Reject this subscription?') }}')">
+                                        @csrf
+                                        <button type="submit" class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700">
+                                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                                            {{ __('Reject') }}
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        @endif
 
                         <div class="flex items-center justify-between pt-1">
                             <span class="text-[10px] font-bold text-slate-400">ID: #{{ $sub->id }}</span>
@@ -129,7 +159,8 @@
                                 <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Plan') }}</th>
                                 <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Amount') }}</th>
                                 <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Status') }}</th>
-                                <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Gateway') }}</th>
+                                <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Method') }}</th>
+                                <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Receipt / Action') }}</th>
                                 <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Validity') }}</th>
                                 <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-right">{{ __('Date') }}</th>
                             </tr>
@@ -172,8 +203,39 @@
                                     </td>
                                     <td class="px-6 py-5 text-center">
                                         <span class="px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider border border-slate-100 bg-slate-50 text-slate-600">
-                                            {{ $sub->method }}
+                                            {{ $sub->method === 'instapay' ? 'InstaPay' : ($sub->method === 'vodafone_cash' ? 'Vodafone Cash' : $sub->method) }}
                                         </span>
+                                        @if($sub->sender_reference)
+                                            <p class="text-[10px] text-slate-400 mt-1">{{ $sub->sender_reference }}</p>
+                                        @endif
+                                    </td>
+                                    <td class="px-6 py-5 text-center">
+                                        <div class="flex flex-wrap items-center justify-center gap-1.5">
+                                            @if($sub->receipt_path)
+                                                <a href="{{ route('admin.platform.subscriptions.receipt', $sub) }}" target="_blank" class="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-[10px] font-bold text-slate-700 hover:bg-slate-200">
+                                                    <i data-lucide="image" class="w-3 h-3"></i>
+                                                    {{ __('View') }}
+                                                </a>
+                                            @endif
+                                            @if($sub->status === 'pending')
+                                                <form action="{{ route('admin.platform.subscriptions.approve', $sub) }}" method="POST" onsubmit="return confirm('{{ __('Activate this teacher account?') }}')">
+                                                    @csrf
+                                                    <button type="submit" class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-emerald-700">
+                                                        <i data-lucide="check" class="w-3 h-3"></i>
+                                                        {{ __('Activate') }}
+                                                    </button>
+                                                </form>
+                                                <form action="{{ route('admin.platform.subscriptions.reject', $sub) }}" method="POST" onsubmit="return confirm('{{ __('Reject this subscription?') }}')">
+                                                    @csrf
+                                                    <button type="submit" class="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-rose-700">
+                                                        <i data-lucide="x" class="w-3 h-3"></i>
+                                                        {{ __('Reject') }}
+                                                    </button>
+                                                </form>
+                                            @elseif(!$sub->receipt_path)
+                                                <span class="text-[10px] text-slate-400">—</span>
+                                            @endif
+                                        </div>
                                     </td>
                                     <td class="px-6 py-5 text-center">
                                         <span class="text-[10px] font-black text-rose-600 bg-rose-50 px-2 py-1 rounded-lg">{{ $sub->ended_at?->format('d/m/Y') ?? 'N/A' }}</span>

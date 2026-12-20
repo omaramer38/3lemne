@@ -17,10 +17,6 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\AgentContentMiddleware::class,
         ]);
 
-        $middleware->validateCsrfTokens(except: [
-            'payments/paymob/webhook',
-        ]);
-
         $middleware->alias([
             'auth' => \Illuminate\Auth\Middleware\Authenticate::class,
             'auth.basic' => \Illuminate\Auth\Middleware\AuthenticateWithBasicAuth::class,

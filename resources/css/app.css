@@ -383,11 +383,5 @@ span.bg-slate-900.text-white,
 
 /* Global Mobile Safe Area Fix */
 main {
-    padding-bottom: env(safe-area-inset-bottom, 80px) !important;
-}
-
-@media (max-width: 768px) {
-    main {
-        padding-bottom: 240px !important;
-    }
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 24px);
 }

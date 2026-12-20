@@ -179,6 +179,63 @@
     </div>
     @endif
 
+    {{-- Untaken / Upcoming Quizzes --}}
+    @if(!empty($untakenQuizzes) && $untakenQuizzes->isNotEmpty())
+    <div class="section">
+        <div class="section-title">كويزات لم يتم دخولها / قادمة</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>الكويز</th>
+                    <th>المادة / المدرس</th>
+                    <th>الموعد</th>
+                    <th>الحالة</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($untakenQuizzes as $quiz)
+                    @php $ended = $quiz->end_time && $quiz->end_time->isPast(); @endphp
+                    <tr>
+                        <td>{{ $quiz->title }}</td>
+                        <td>{{ $quiz->subject?->name ?? '—' }} ({{ $quiz->subject?->teacher?->name ?? '—' }})</td>
+                        <td>{{ $quiz->start_time?->format('Y-m-d H:i') ?? '—' }}</td>
+                        <td><span class="badge {{ $ended ? 'badge-red' : 'badge-amber' }}">{{ $ended ? 'فاته' : 'قادم / متاح' }}</span></td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    @endif
+
+    {{-- Certificates --}}
+    @if(!empty($certificates) && $certificates->isNotEmpty())
+    <div class="section">
+        <div class="section-title">الشهادات والتكريمات</div>
+        <table>
+            <thead>
+                <tr>
+                    <th>الشهادة</th>
+                    <th>المدرس</th>
+                    <th>المادة</th>
+                    <th>الدرجة / التقدير</th>
+                    <th>تاريخ الإصدار</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($certificates as $cert)
+                    <tr>
+                        <td>{{ $cert->title }}</td>
+                        <td>أ. {{ $cert->teacher?->name ?? '—' }}</td>
+                        <td>{{ $cert->subject?->name ?? '—' }}</td>
+                        <td>{{ $cert->score_text ?? '—' }}</td>
+                        <td>{{ $cert->issued_at?->format('d M Y') ?? '—' }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+    @endif
+
     {{-- Footer --}}
     <div class="footer">
         <span>{{ $student->full_name }} — تقرير الأداء</span>

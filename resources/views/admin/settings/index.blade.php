@@ -61,6 +61,32 @@
                 </div>
             </div>
 
+            <!-- Manual Payment Settings -->
+            <div class="space-y-6">
+                <div class="flex items-center gap-3">
+                    <div class="p-2 bg-purple-100 text-purple-600 rounded-lg">
+                        <i data-lucide="wallet" class="w-5 h-5"></i>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-900 dark:text-white">{{ __('Manual Transfer Accounts (InstaPay & Vodafone Cash)') }}</h2>
+                </div>
+
+                <div class="premium-card p-8 bg-white grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-2">{{ __('InstaPay Address / Handle') }}</label>
+                        <input type="text" name="settings[instapay_address]" dir="ltr" value="{{ $settings['payment']->where('key', 'instapay_address')->first()->value ?? '' }}"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 transition-premium"
+                            placeholder="e.g. username@instapay or 010xxxxxxxx">
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-2">{{ __('Vodafone Cash Number') }}</label>
+                        <input type="text" name="settings[vodafone_cash_number]" dir="ltr" value="{{ $settings['payment']->where('key', 'vodafone_cash_number')->first()->value ?? '' }}"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 transition-premium"
+                            placeholder="e.g. 010xxxxxxxx">
+                    </div>
+                </div>
+            </div>
+
             <!-- Platform Settings -->
             <div class="space-y-6">
                 <div class="flex items-center gap-3">
@@ -79,19 +105,6 @@
                         <select name="settings[video_system_active]" class="px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 transition-premium">
                             <option value="1" @selected(($settings['video']->where('key', 'video_system_active')->first()->value ?? '1') == '1')>{{ __('Active') }}</option>
                             <option value="0" @selected(($settings['video']->where('key', 'video_system_active')->first()->value ?? '1') == '0')>{{ __('Disabled') }}</option>
-                        </select>
-                    </div>
-
-                    <div class="h-px bg-slate-100"></div>
-
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <p class="text-sm font-bold text-slate-700">{{ __('Payment Gateway Active') }}</p>
-                            <p class="text-xs text-slate-500">{{ __('Enable or disable new subscriptions and payments.') }}</p>
-                        </div>
-                        <select name="settings[payment_gateway_active]" class="px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 transition-premium">
-                            <option value="1" @selected(($settings['general']->where('key', 'payment_gateway_active')->first()->value ?? '1') == '1')>{{ __('Active') }}</option>
-                            <option value="0" @selected(($settings['general']->where('key', 'payment_gateway_active')->first()->value ?? '1') == '0')>{{ __('Disabled') }}</option>
                         </select>
                     </div>
                 </div>
