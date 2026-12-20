@@ -19,7 +19,14 @@ class CertificatePdfService
         $scoreText = $certificate->score_text
             ? $this->shapeArabicIfNeeded((string) $certificate->score_text)
             : null;
-        $dateText = $certificate->issued_at?->format('d / m / Y') ?? now()->format('d / m / Y');
+        $dateFormat = $template?->date_format ?: 'd / m / Y';
+        $dateText = ($certificate->issued_at ?? now())->format($dateFormat);
+
+        $activeFont = trim((string) ($template?->custom_google_font ?: $template?->font_family ?: 'DejaVu Sans'));
+        $builtInFonts = ['DejaVu Sans', 'DejaVu Serif', 'Courier'];
+        $googleFontUrl = !in_array($activeFont, $builtInFonts, true)
+            ? 'https://fonts.googleapis.com/css2?family=' . str_replace(' ', '+', $activeFont) . ':wght@400;700&display=swap'
+            : null;
 
         $backgroundDataUri = null;
         if ($template && Storage::disk('local')->exists($template->background_path)) {
@@ -38,8 +45,10 @@ class CertificatePdfService
             'teacherName' => $teacherName,
             'scoreText' => $scoreText,
             'dateText' => $dateText,
+            'activeFont' => $activeFont,
+            'googleFontUrl' => $googleFontUrl,
             'backgroundDataUri' => $backgroundDataUri,
-        ])->setPaper('a4', $orientation);
+        ])->setPaper('a4', $orientation)->setOption(['isRemoteEnabled' => true]);
 
         $path = "certificates/pdf/{$certificate->issued_code}.pdf";
         Storage::disk('local')->put($path, $pdf->output());

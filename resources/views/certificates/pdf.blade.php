@@ -2,6 +2,9 @@
 <html lang="ar">
 <head>
     <meta charset="UTF-8">
+    @if(!empty($googleFontUrl))
+        <link rel="stylesheet" href="{{ $googleFontUrl }}">
+    @endif
     <style>
         @page { margin: 0; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -10,7 +13,7 @@
             height: 100%;
             margin: 0;
             padding: 0;
-            font-family: 'DejaVu Sans', sans-serif;
+            font-family: '{{ $activeFont ?? 'DejaVu Sans' }}', 'DejaVu Sans', sans-serif;
             overflow: hidden;
         }
         .canvas {

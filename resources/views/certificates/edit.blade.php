@@ -23,7 +23,7 @@
                 <button type="button" data-pick="date" class="pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{{ __('التاريخ') }}</button>
             </div>
 
-            <div id="cert-stage" class="relative w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-slate-100 select-none touch-none dark:border-slate-700">
+            <div id="cert-stage" class="relative w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-slate-100 select-none touch-none dark:border-slate-700" style="font-family: '{{ $template->custom_google_font ?: ($template->font_family ?: 'DejaVu Sans') }}', 'DejaVu Sans', sans-serif;">
                 <img src="{{ route('certificates.background', $template) }}" alt="Certificate Preview" class="block w-full h-auto pointer-events-none">
 
                 <div id="preview-name" data-drag-field="name"
@@ -47,7 +47,7 @@
                 <div id="preview-date" data-drag-field="date"
                      class="draggable-field absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing whitespace-nowrap rounded px-1.5 py-0.5 font-bold ring-1 ring-slate-400/50 bg-white/30 backdrop-blur-[1px] {{ $template->show_date ? '' : 'hidden' }}"
                      style="left: {{ $template->date_x }}%; top: {{ $template->date_y }}%; font-size: {{ $template->date_font_size }}px; color: {{ $template->date_color }};">
-                    {{ now()->format('d / m / Y') }}
+                    {{ now()->format($template->date_format ?: 'd / m / Y') }}
                 </div>
             </div>
         </div>
@@ -78,6 +78,38 @@
                         <option value="landscape" @selected($template->orientation === 'landscape')>{{ __('أفقي') }}</option>
                         <option value="portrait" @selected($template->orientation === 'portrait')>{{ __('رأسي') }}</option>
                     </select>
+                </div>
+            </div>
+
+            {{-- Font selection & Google Font --}}
+            <div class="surface-card-muted rounded-xl p-3.5 space-y-2.5">
+                <p class="text-xs font-black text-purple-600 dark:text-purple-400">{{ __('نوع الخط (أو Google Font)') }}</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[11px] app-muted">{{ __('اختر خط جاهز') }}</label>
+                        @php
+                            $fonts = [
+                                'DejaVu Sans' => 'DejaVu Sans (الافتراضي المضمون)',
+                                'Cairo' => 'Cairo (عربي عصري)',
+                                'Amiri' => 'Amiri (عربي تقليدي)',
+                                'Tajawal' => 'Tajawal (عربي ناعم)',
+                                'Changa' => 'Changa (عربي عريض)',
+                                'Playfair Display' => 'Playfair Display (إنجليزي كلاسيك)',
+                                'DejaVu Serif' => 'DejaVu Serif (إنجليزي رسمي)',
+                                'Courier' => 'Courier (رقمي)',
+                            ];
+                            $curFont = old('font_family', $template->font_family ?? 'DejaVu Sans');
+                        @endphp
+                        <select id="font_family" name="font_family">
+                            @foreach($fonts as $val => $label)
+                                <option value="{{ $val }}" @selected($curFont === $val)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-[11px] app-muted">{{ __('أو اسم خط من Google Fonts') }}</label>
+                        <input id="custom_google_font" type="text" name="custom_google_font" dir="ltr" value="{{ old('custom_google_font', $template->custom_google_font) }}" placeholder="e.g. Reem Kufi, Montserrat">
+                    </div>
                 </div>
             </div>
 
@@ -135,6 +167,24 @@
                     <div><label class="text-[11px] app-muted">Y %</label><input id="date_y" type="number" step="0.1" min="0" max="100" name="date_y" value="{{ $template->date_y }}"></div>
                     <div><label class="text-[11px] app-muted">{{ __('حجم الخط') }}</label><input id="date_font_size" type="number" min="8" max="60" name="date_font_size" value="{{ $template->date_font_size }}"></div>
                     <div><label class="text-[11px] app-muted">{{ __('اللون') }}</label><input id="date_color" type="color" name="date_color" value="{{ $template->date_color }}" class="h-10 w-full rounded-xl border border-slate-200 p-1"></div>
+                </div>
+                <div>
+                    <label class="text-[11px] app-muted">{{ __('صيغة التاريخ') }}</label>
+                    @php
+                        $curDateFmt = old('date_format', $template->date_format ?? 'd / m / Y');
+                        $dateFormats = [
+                            'd / m / Y' => now()->format('d / m / Y') . ' (يوم / شهر / سنة)',
+                            'Y / m / d' => now()->format('Y / m / d') . ' (سنة / شهر / يوم)',
+                            'd-m-Y' => now()->format('d-m-Y'),
+                            'd M Y' => now()->format('d M Y') . ' (English)',
+                            'M d, Y' => now()->format('M d, Y') . ' (English)',
+                        ];
+                    @endphp
+                    <select id="date_format" name="date_format">
+                        @foreach($dateFormats as $fmt => $lbl)
+                            <option value="{{ $fmt }}" @selected($curDateFmt === $fmt)>{{ $lbl }}</option>
+                        @endforeach
+                    </select>
                 </div>
             </div>
 
@@ -283,6 +333,46 @@
             if (el) el.textContent = teacherLabelInput.value.trim() || @json(auth()->user()->name);
         });
     }
+
+    // Live Google Font preview loader
+    function applyPreviewFont() {
+        const custom = document.getElementById('custom_google_font')?.value?.trim();
+        const selected = document.getElementById('font_family')?.value || 'DejaVu Sans';
+        const fontName = custom || selected;
+        const builtIn = ['DejaVu Sans', 'DejaVu Serif', 'Courier'];
+
+        if (!builtIn.includes(fontName)) {
+            const linkId = 'cert-google-font-link';
+            let linkEl = document.getElementById(linkId);
+            if (!linkEl) {
+                linkEl = document.createElement('link');
+                linkEl.id = linkId;
+                linkEl.rel = 'stylesheet';
+                document.head.appendChild(linkEl);
+            }
+            linkEl.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(fontName).replace(/%20/g, '+') + ':wght@400;700&display=swap';
+        }
+        stage.style.fontFamily = `'${fontName}', 'DejaVu Sans', sans-serif`;
+    }
+
+    document.getElementById('font_family')?.addEventListener('change', () => { applyPreviewFont(); markDirty(); });
+    document.getElementById('custom_google_font')?.addEventListener('input', () => { applyPreviewFont(); markDirty(); });
+    applyPreviewFont();
+
+    const datePreviewMap = {
+        'd / m / Y': @json(now()->format('d / m / Y')),
+        'Y / m / d': @json(now()->format('Y / m / d')),
+        'd-m-Y': @json(now()->format('d-m-Y')),
+        'd M Y': @json(now()->format('d M Y')),
+        'M d, Y': @json(now()->format('M d, Y')),
+    };
+    document.getElementById('date_format')?.addEventListener('change', (e) => {
+        const el = document.getElementById('preview-date');
+        if (el && datePreviewMap[e.target.value]) {
+            el.textContent = datePreviewMap[e.target.value];
+        }
+        markDirty();
+    });
 
     ['name', 'teacher', 'score', 'date'].forEach((prefix) => {
         ['x', 'y', 'font_size', 'color'].forEach((prop) => {
