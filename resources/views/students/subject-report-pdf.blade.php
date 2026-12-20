@@ -63,7 +63,7 @@
 <html lang="{{ $lang }}">
 <head>
     <meta charset="UTF-8">
-    <title>{{ $t('Official Subject Report', 'تقرير المادة الرسمي') }}</title>
+    <title>{{ $isAr ? 'تقرير المادة الرسمي — ' . $student->full_name : 'Official Subject Report — ' . $student->full_name }}</title>
     <style>
         @page { margin: 18px 20px; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
