@@ -238,6 +238,24 @@ class QuizController extends Controller
                 }
             }
 
+            if ($duration > 0) {
+                foreach ((array) $request->input('groups', []) as $gIdx => $groupSlot) {
+                    $gStart = $groupSlot['start_time'] ?? null;
+                    $gEnd = $groupSlot['end_time'] ?? null;
+                    if (!$gStart || !$gEnd) {
+                        continue;
+                    }
+                    try {
+                        $gWindowMinutes = Carbon::parse($gStart)->diffInMinutes(Carbon::parse($gEnd), false);
+                        if ($gWindowMinutes > 0 && $duration > $gWindowMinutes) {
+                            $validator->errors()->add("groups.{$gIdx}.end_time", __('مدة الاختبار أطول من الفترة الزمنية المحددة لهذه المجموعة.'));
+                        }
+                    } catch (\Throwable) {
+                        // Format errors already handled above
+                    }
+                }
+            }
+
             $questions = $request->input('questions', []);
             foreach ($questions as $idx => $q) {
                 $qNumber = $idx + 1;
@@ -380,6 +398,7 @@ class QuizController extends Controller
         $this->authorize('update', $quiz);
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
+        $subject->loadMissing(['units:id,subject_id,name', 'groups:id,subject_id,name']);
         $quiz->load(['questions.options', 'groups']);
         return view('quizzes.edit', compact('subject', 'quiz'));
     }
@@ -812,8 +831,9 @@ class QuizController extends Controller
             $bankAnswers = collect($questionData['options'] ?? [])
                 ->map(function ($optionText, $optionOrder) use ($questionData) {
                     $isCorrect = false;
-                    if (isset($questionData['correct_options'])) {
-                        $isCorrect = in_array((string)$optionOrder, $questionData['correct_options']);
+                    if (!empty($questionData['correct_options']) && is_array($questionData['correct_options'])) {
+                        $normalizedCorrect = array_map('strval', $questionData['correct_options']);
+                        $isCorrect = in_array((string) $optionOrder, $normalizedCorrect, true);
                     } else {
                         $isCorrect = (int) $optionOrder === (int) ($questionData['correct_option'] ?? -1);
                     }

@@ -690,7 +690,7 @@
                 button.closest('.option-item').remove();
                 refreshQuestionIndexes();
             } else {
-                alert('{{ __("يجب وجود خيارين على الأقل لكل سؤال متعدد الاختيارات.") }}');
+                highlightFieldError(container, @json(__('يجب وجود خيارين على الأقل لكل سؤال متعدد الاختيارات.')));
             }
         }
 
