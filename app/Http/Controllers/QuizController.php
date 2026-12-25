@@ -321,7 +321,9 @@ class QuizController extends Controller
             ->withCount([
                 'questions',
                 'attempts',
-                'attempts as completed_attempts_count' => fn ($q) => $q->where('is_completed', true),
+                'attempts as completed_attempts_count' => fn ($q) => $q
+                    ->where('is_completed', true)
+                    ->where('status', '!=', 'absent'),
             ]);
 
         if ($search !== '') {
@@ -333,12 +335,33 @@ class QuizController extends Controller
         }
 
         if ($status === 'upcoming') {
-            $quizzesQuery->where('start_time', '>', $now);
+            $quizzesQuery->where(function ($q) use ($now) {
+                $q->where(function ($sub) use ($now) {
+                    $sub->doesntHave('groups')->where('start_time', '>', $now);
+                })->orWhere(function ($sub) use ($now) {
+                    $sub->whereHas('groups')
+                        ->whereDoesntHave('groups', fn ($gq) => $gq->where('group_quiz.start_time', '<=', $now));
+                });
+            });
         } elseif ($status === 'live') {
-            $quizzesQuery->where('start_time', '<=', $now)
-                ->where('end_time', '>=', $now);
+            $quizzesQuery->where(function ($q) use ($now) {
+                $q->where(function ($sub) use ($now) {
+                    $sub->doesntHave('groups')
+                        ->where('start_time', '<=', $now)
+                        ->where('end_time', '>=', $now);
+                })->orWhereHas('groups', fn ($gq) => $gq
+                    ->where('group_quiz.start_time', '<=', $now)
+                    ->where('group_quiz.end_time', '>=', $now));
+            });
         } elseif ($status === 'ended') {
-            $quizzesQuery->where('end_time', '<', $now);
+            $quizzesQuery->where(function ($q) use ($now) {
+                $q->where(function ($sub) use ($now) {
+                    $sub->doesntHave('groups')->where('end_time', '<', $now);
+                })->orWhere(function ($sub) use ($now) {
+                    $sub->whereHas('groups')
+                        ->whereDoesntHave('groups', fn ($gq) => $gq->where('group_quiz.end_time', '>=', $now));
+                });
+            });
         }
 
         $quizzes = $quizzesQuery->latest()->paginate(10)->withQueryString();

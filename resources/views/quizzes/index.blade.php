@@ -6,7 +6,7 @@
         $now = now();
     @endphp
 
-    <div class="space-y-6 pb-12">
+    <div class="space-y-5 pb-12">
         <!-- Header -->
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
@@ -32,24 +32,26 @@
             </div>
         </div>
 
-        <!-- Search & Status Filter -->
+        <!-- Search & Status Filter (explicit grid so select never crushes search input) -->
         <form method="GET" action="{{ route('quizzes.index', $subject) }}"
-              class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row gap-3">
-            <div class="relative flex-1">
-                <input type="text" name="q" value="{{ $search ?? '' }}"
+              class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_180px_auto] gap-3 items-center">
+            <div class="min-w-0">
+                <input type="text" name="q" value="{{ $search ?? '' }}" autocomplete="off"
                        placeholder="{{ $isAr ? 'ابحث باسم الاختبار أو الوصف...' : __('Search quizzes...') }}"
-                       class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                       class="w-full min-w-0 px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
             </div>
-            <select name="status"
-                    class="px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
-                <option value="all" @selected(($status ?? 'all') === 'all')>{{ $isAr ? 'كل الحالات' : __('All Statuses') }}</option>
-                <option value="live" @selected(($status ?? 'all') === 'live')>{{ $isAr ? 'نشط الآن' : __('Live') }}</option>
-                <option value="upcoming" @selected(($status ?? 'all') === 'upcoming')>{{ $isAr ? 'قادم' : __('Upcoming') }}</option>
-                <option value="ended" @selected(($status ?? 'all') === 'ended')>{{ $isAr ? 'منتهي' : __('Ended') }}</option>
-            </select>
+            <div class="min-w-0">
+                <select name="status"
+                        class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                    <option value="all" @selected(($status ?? 'all') === 'all')>{{ $isAr ? 'كل الحالات' : __('All Statuses') }}</option>
+                    <option value="live" @selected(($status ?? 'all') === 'live')>{{ $isAr ? 'نشط الآن' : __('Live') }}</option>
+                    <option value="upcoming" @selected(($status ?? 'all') === 'upcoming')>{{ $isAr ? 'قادم' : __('Upcoming') }}</option>
+                    <option value="ended" @selected(($status ?? 'all') === 'ended')>{{ $isAr ? 'منتهي' : __('Ended') }}</option>
+                </select>
+            </div>
             <div class="flex gap-2">
                 <button type="submit"
-                        class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
+                        class="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
                     {{ $isAr ? 'بحث' : __('Search') }}
                 </button>
                 @if (!empty($search) || (($status ?? 'all') !== 'all'))
@@ -61,88 +63,113 @@
             </div>
         </form>
 
-        <!-- Quizzes Table -->
+        <!-- Quizzes Table (compact columns so everything fits cleanly without clipping) -->
         @if ($quizzes->count() > 0)
             <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-x-auto">
-                <table class="w-full min-w-[920px]">
+                <table class="w-full text-start border-collapse">
                     <thead class="bg-gray-50 border-b border-gray-200">
                         <tr class="whitespace-nowrap">
-                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Title') }}</th>
-                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ $isAr ? 'الحالة' : __('Status') }}</th>
-                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Public Link') }}</th>
-                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Groups') }}</th>
-                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Start Time') }}</th>
-                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('End Time') }}</th>
-                            <th class="px-5 py-3.5 text-center text-xs font-bold text-gray-600">{{ __('Questions') }}</th>
-                            <th class="px-5 py-3.5 text-center text-xs font-bold text-gray-600">{{ __('Total Score') }}</th>
-                            <th class="px-5 py-3.5 text-center text-xs font-bold text-gray-600">{{ __('Attempts') }}</th>
-                            <th class="px-5 py-3.5 text-end text-xs font-bold text-gray-600">{{ __('Actions') }}</th>
+                            <th class="px-4 py-3 text-start text-xs font-bold text-gray-600">{{ __('Title') }}</th>
+                            <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ $isAr ? 'الحالة' : __('Status') }}</th>
+                            <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ __('Public Link') }}</th>
+                            <th class="px-3 py-3 text-start text-xs font-bold text-gray-600">{{ __('Groups') }}</th>
+                            <th class="px-3 py-3 text-start text-xs font-bold text-gray-600">{{ $isAr ? 'الفترة الزمنية' : __('Schedule') }}</th>
+                            <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ $isAr ? 'الأسئلة / الدرجة' : __('Q / Score') }}</th>
+                            <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ __('Attempts') }}</th>
+                            <th class="px-4 py-3 text-end text-xs font-bold text-gray-600">{{ __('Actions') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @foreach ($quizzes as $quiz)
                             @php
-                                if ($quiz->start_time && $quiz->start_time->gt($now)) {
-                                    $badgeText = $isAr ? 'قادم' : __('Upcoming');
-                                    $badgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
-                                } elseif ($quiz->end_time && $quiz->end_time->lt($now)) {
-                                    $badgeText = $isAr ? 'منتهي' : __('Ended');
-                                    $badgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
+                                if ($quiz->groups->isNotEmpty()) {
+                                    $hasLiveGroup = $quiz->groups->contains(function ($g) use ($now) {
+                                        $gs = \Carbon\Carbon::parse($g->pivot->start_time);
+                                        $ge = \Carbon\Carbon::parse($g->pivot->end_time);
+                                        return $gs->lte($now) && $ge->gte($now);
+                                    });
+                                    $hasUpcomingGroup = $quiz->groups->contains(fn ($g) => \Carbon\Carbon::parse($g->pivot->start_time)->gt($now));
+                                    $effectiveStart = $quiz->groups->min(fn ($g) => \Carbon\Carbon::parse($g->pivot->start_time));
+                                    $effectiveEnd = $quiz->groups->max(fn ($g) => \Carbon\Carbon::parse($g->pivot->end_time));
+
+                                    if ($hasLiveGroup) {
+                                        $badgeText = $isAr ? 'نشط الآن' : __('Live');
+                                        $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                                    } elseif ($hasUpcomingGroup) {
+                                        $badgeText = $isAr ? 'قادم' : __('Upcoming');
+                                        $badgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
+                                    } else {
+                                        $badgeText = $isAr ? 'منتهي' : __('Ended');
+                                        $badgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
+                                    }
                                 } else {
-                                    $badgeText = $isAr ? 'نشط الآن' : __('Live');
-                                    $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                                    $effectiveStart = $quiz->start_time;
+                                    $effectiveEnd = $quiz->end_time;
+                                    if ($quiz->start_time && $quiz->start_time->gt($now)) {
+                                        $badgeText = $isAr ? 'قادم' : __('Upcoming');
+                                        $badgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
+                                    } elseif ($quiz->end_time && $quiz->end_time->lt($now)) {
+                                        $badgeText = $isAr ? 'منتهي' : __('Ended');
+                                        $badgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
+                                    } else {
+                                        $badgeText = $isAr ? 'نشط الآن' : __('Live');
+                                        $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                                    }
                                 }
                             @endphp
                             <tr class="hover:bg-gray-50/70 transition">
-                                <td class="px-5 py-4 max-w-[240px]">
-                                    <p class="font-bold text-gray-900 truncate" title="{{ $quiz->title }}">{{ $quiz->title }}</p>
-                                    <p class="text-xs text-gray-500 truncate mt-0.5">
-                                        {{ filled($quiz->description) ? Str::limit($quiz->description, 50) : __('No description') }}
+                                <td class="px-4 py-3.5 max-w-[200px]">
+                                    <p class="font-bold text-sm text-gray-900 truncate" title="{{ $quiz->title }}">{{ $quiz->title }}</p>
+                                    <p class="text-[11px] text-gray-500 truncate mt-0.5">
+                                        {{ filled($quiz->description) ? Str::limit($quiz->description, 45) : __('No description') }}
                                     </p>
                                 </td>
-                                <td class="px-5 py-4 whitespace-nowrap">
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full border text-[11px] font-bold {{ $badgeClass }}">
+                                <td class="px-3 py-3.5 text-center whitespace-nowrap">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold {{ $badgeClass }}">
                                         {{ $badgeText }}
                                     </span>
                                 </td>
-                                <td class="px-5 py-4 text-sm text-gray-600 whitespace-nowrap">
-                                    <div class="flex items-center gap-2">
+                                <td class="px-3 py-3.5 text-xs whitespace-nowrap">
+                                    <div class="flex items-center justify-center gap-1.5">
                                         <a href="{{ $quiz->public_url }}" target="_blank" rel="noopener noreferrer"
-                                           class="text-sky-600 hover:text-sky-700 font-medium">
+                                           class="text-sky-600 hover:text-sky-700 font-semibold">
                                             {{ __('Open') }}
                                         </a>
                                         <button type="button"
                                                 data-link="{{ $quiz->public_url }}"
                                                 onclick="copyQuizLink(this.dataset.link)"
-                                                class="text-xs font-bold px-2.5 py-1 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition">
+                                                class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-sky-100 text-sky-700 hover:bg-sky-200 transition">
                                             {{ __('Copy') }}
                                         </button>
                                     </div>
                                 </td>
-                                <td class="px-5 py-4 text-sm text-gray-600">
+                                <td class="px-3 py-3.5 text-xs text-gray-600 max-w-[140px]">
                                     @if ($quiz->groups->isNotEmpty())
                                         <span class="line-clamp-2">{{ $quiz->groups->pluck('name')->join(', ') }}</span>
                                     @else
-                                        {{ __('All groups') }}
+                                        <span>{{ __('All groups') }}</span>
                                     @endif
                                 </td>
-                                <td class="px-5 py-4 text-sm text-gray-600 whitespace-nowrap" dir="ltr">
-                                    {{ $quiz->start_time?->format('d/m/Y H:i') ?? '—' }}
+                                <td class="px-3 py-3.5 text-[11px] text-gray-600 whitespace-nowrap">
+                                    <div class="flex items-center gap-1">
+                                        <span class="text-gray-400">{{ $isAr ? 'من:' : 'From:' }}</span>
+                                        <span dir="ltr" class="font-medium text-gray-700">{{ $effectiveStart?->format('d/m/Y H:i') ?? '—' }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-1 mt-0.5">
+                                        <span class="text-gray-400">{{ $isAr ? 'إلى:' : 'To:' }}</span>
+                                        <span dir="ltr" class="font-medium text-gray-700">{{ $effectiveEnd?->format('d/m/Y H:i') ?? '—' }}</span>
+                                    </div>
                                 </td>
-                                <td class="px-5 py-4 text-sm text-gray-600 whitespace-nowrap" dir="ltr">
-                                    {{ $quiz->end_time?->format('d/m/Y H:i') ?? '—' }}
+                                <td class="px-3 py-3.5 text-xs text-center whitespace-nowrap">
+                                    <span class="font-bold text-gray-800">{{ $quiz->questions_count }}</span>
+                                    <span class="text-gray-400 mx-0.5">/</span>
+                                    <span class="font-bold text-blue-600">{{ number_format((float) $quiz->total_score, 1) }}</span>
                                 </td>
-                                <td class="px-5 py-4 text-sm font-bold text-gray-700 text-center whitespace-nowrap">
-                                    {{ $quiz->questions_count }}
-                                </td>
-                                <td class="px-5 py-4 text-sm font-bold text-gray-700 text-center whitespace-nowrap">
-                                    {{ number_format((float) $quiz->total_score, 1) }}
-                                </td>
-                                <td class="px-5 py-4 text-sm font-bold text-indigo-700 text-center whitespace-nowrap">
+                                <td class="px-3 py-3.5 text-sm font-bold text-indigo-700 text-center whitespace-nowrap">
                                     {{ $quiz->completed_attempts_count }}
                                 </td>
-                                <td class="px-5 py-4 text-end whitespace-nowrap">
-                                    <div class="flex justify-end items-center gap-2">
+                                <td class="px-4 py-3.5 text-end whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
                                         <a href="{{ route('quizzes.show', [$subject, $quiz]) }}"
                                            class="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition" title="{{ __('View') }}">
                                             <i data-lucide="eye" class="w-4 h-4"></i>
@@ -205,15 +232,39 @@
     </div>
 
     <script>
+        function showQuizCopyToast() {
+            const toast = document.getElementById('quizCopyToast');
+            if (!toast) return;
+            toast.classList.remove('hidden');
+            clearTimeout(window.__quizCopyToastTimer);
+            window.__quizCopyToastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
+        }
+
+        function fallbackCopyText(link) {
+            const temp = document.createElement('textarea');
+            temp.value = link;
+            temp.setAttribute('readonly', '');
+            temp.style.position = 'fixed';
+            temp.style.opacity = '0';
+            document.body.appendChild(temp);
+            temp.select();
+            try {
+                document.execCommand('copy');
+                showQuizCopyToast();
+            } finally {
+                document.body.removeChild(temp);
+            }
+        }
+
         function copyQuizLink(link) {
             if (!link) return;
-            navigator.clipboard.writeText(link).then(() => {
-                const toast = document.getElementById('quizCopyToast');
-                if (!toast) return;
-                toast.classList.remove('hidden');
-                clearTimeout(window.__quizCopyToastTimer);
-                window.__quizCopyToastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
-            });
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(link)
+                    .then(showQuizCopyToast)
+                    .catch(() => fallbackCopyText(link));
+            } else {
+                fallbackCopyText(link);
+            }
         }
     </script>
 @endsection
