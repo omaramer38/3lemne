@@ -169,14 +169,17 @@
         $recommendationLinesAr[] = 'لم يُسجل للطالب تقييمات مكتملة بعد في مادة ' . $subject->name . '.';
         $recommendationLinesEn[] = 'No completed assessments are recorded yet for ' . $enSubjectName . '.';
     } elseif ($subjectOverallPct >= 85) {
-        $recommendationLinesAr[] = 'يُظهر الطالب أداءً ممتازًا ومستوى متقدمًا في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'The student demonstrates excellent mastery and consistent high performance in ' . $enSubjectName . '.';
-    } elseif ($subjectOverallPct >= 70) {
-        $recommendationLinesAr[] = 'يُظهر الطالب مستوى جيدًا ومستقرًا في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'The student shows good and steady performance in ' . $enSubjectName . '.';
+        $recommendationLinesAr[] = 'يُظهر الطالب أداءً ممتازًا ومستوى متقدمًا في مادة ' . $subject->name . ' (' . $subjectOverallPct . '%).';
+        $recommendationLinesEn[] = 'The student demonstrates excellent mastery and high performance in ' . $enSubjectName . ' (' . $subjectOverallPct . '%).';
+    } elseif ($subjectOverallPct >= 75) {
+        $recommendationLinesAr[] = 'يُظهر الطالب مستوى جيدًا جدًا ومستقرًا في مادة ' . $subject->name . ' (' . $subjectOverallPct . '%) مع فرصة قريبة للوصول للامتياز.';
+        $recommendationLinesEn[] = 'The student shows very good and steady performance in ' . $enSubjectName . ' (' . $subjectOverallPct . '%) with strong potential to reach excellence.';
+    } elseif ($subjectOverallPct >= 60) {
+        $recommendationLinesAr[] = 'الطالب منتظم في حضور الاختبارات، ومستواه الأكاديمي مرضٍ حاليًا (' . $subjectOverallPct . '%) مع مجال واضح للتطور عبر المراجعة المنتظمة.';
+        $recommendationLinesEn[] = 'The student shows good commitment to taking exams, and holds a satisfactory academic level (' . $subjectOverallPct . '%) with clear room to grow through regular review.';
     } else {
-        $recommendationLinesAr[] = 'يحتاج الطالب إلى مزيد من التركيز والمراجعة المنتظمة في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'The student needs focused review and regular practice in ' . $enSubjectName . '.';
+        $recommendationLinesAr[] = 'يحتاج الطالب إلى مزيد من التركيز والمراجعة المنتظمة لتحسين درجاته في مادة ' . $subject->name . ' (' . $subjectOverallPct . '%).';
+        $recommendationLinesEn[] = 'The student needs focused review and regular practice to improve grades in ' . $enSubjectName . ' (' . $subjectOverallPct . '%).';
     }
 
     if ($missingAssignmentsCount > 0 || ($totalAssignments > 0 && $assignmentPct < 100)) {
