@@ -12,14 +12,17 @@
 
     <div class="max-w-4xl mx-auto space-y-6 pb-12">
         <!-- Header -->
-        <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm">
-            <a href="{{ route('assignments.index', $subject) }}"
-               class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 mb-2">
-                <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
-                <span>{{ __('العودة لقائمة الواجبات') }}</span>
-            </a>
-            <h1 class="text-2xl sm:text-3xl font-black text-slate-900">{{ __('إنشاء واجب جديد') }}</h1>
-            <p class="text-sm text-slate-500 mt-1">{{ __('حدد المواعيد، الإجابة النموذجية، وشروط الملفات لتفعيل التصحيح الذكي.') }}</p>
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+                <a href="{{ route('assignments.index', $subject) }}"
+                   class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 mb-2">
+                    <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
+                    <span>{{ __('العودة لقائمة الواجبات') }}</span>
+                </a>
+                <h1 class="text-2xl sm:text-3xl font-black text-slate-900">{{ __('إنشاء واجب جديد') }}</h1>
+                <p class="text-sm text-slate-500 mt-1">{{ __('حدد المواعيد، الإجابة النموذجية، وشروط الملفات لتفعيل التصحيح الذكي.') }}</p>
+            </div>
+            @include('assignments._guide_modal')
         </div>
 
         @if ($errors->any())

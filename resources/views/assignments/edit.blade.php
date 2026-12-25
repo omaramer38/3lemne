@@ -3,7 +3,7 @@
 @section('content')
     <div class="max-w-4xl mx-auto space-y-8 pb-32">
         <!-- Header -->
-        <div class="flex items-center justify-between">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
                 <a href="{{ route('assignments.show', [$subject, $assignment]) }}" class="text-sm font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 mb-2">
                     <i data-lucide="arrow-right" class="w-4 h-4"></i>
@@ -12,6 +12,7 @@
                 <h1 class="text-3xl font-extrabold text-gray-900">{{ __('تعديل الواجب') }}</h1>
                 <p class="text-gray-500 mt-1">{{ $assignment->title }}</p>
             </div>
+            @include('assignments._guide_modal')
         </div>
 
         @if ($errors->any())

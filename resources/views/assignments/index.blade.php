@@ -13,7 +13,8 @@
                 <h1 class="text-3xl font-extrabold text-gray-900">{{ __('واجبات المادة') }}</h1>
                 <p class="text-gray-500 mt-1">{{ __('إدارة تكليفات الطلاب وتحديد مواعيد التسليم والتصحيح الذكي التلقائي.') }}</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+                @include('assignments._guide_modal')
                 <a href="{{ route('subjects.show', $subject) }}" class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-medium transition flex items-center gap-2">
                     <i data-lucide="arrow-right" class="w-4 h-4"></i>
                     <span>{{ __('العودة للمادة') }}</span>

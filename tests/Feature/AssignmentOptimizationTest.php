@@ -354,11 +354,13 @@ it('protects manually graded submissions on regradeAi unless force=1 is confirme
         ->assertSessionHas('success');
     Queue::assertPushed(GradeAssignmentSubmissionJob::class, fn ($job) => $job->force === true);
 
-    // Show page displays the teacher grading guide
+    // Show page displays the teacher grading guide and interactive popup button
     $this->actingAs($teacher)
         ->get(route('assignments.show', [$subject, $assignment]))
         ->assertOk()
-        ->assertSee('دليل سريع: كيف تتعامل مع تصحيح الواجب؟');
+        ->assertSee('دليل سريع: كيف تتعامل مع تصحيح الواجب؟')
+        ->assertSee('شرح استخدام الواجبات والتصحيح')
+        ->assertSee('assignmentGuideModal', false);
 });
 
 it('attaches throttle middleware to assignment download, preview, and attachment routes', function () {
