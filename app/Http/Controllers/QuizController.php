@@ -644,14 +644,40 @@ class QuizController extends Controller
             $attemptsQuery->where('score', '>=', (float) $scoreAbove);
         }
 
+        // Compute global statistics across ALL matching completed non-absent attempts (1 SQL query)
+        $statsRow = (clone $attemptsQuery)
+            ->where('status', '!=', 'absent')
+            ->selectRaw('COUNT(*) as total_count, AVG(score) as avg_score, MAX(score) as max_score, MIN(score) as min_score')
+            ->first();
+
+        $quizStats = (object) [
+            'total_attempts' => (int) ($statsRow->total_count ?? 0),
+            'avg_score' => (float) ($statsRow->avg_score ?? 0),
+            'highest_score' => (float) ($statsRow->max_score ?? 0),
+            'lowest_score' => (float) ($statsRow->min_score ?? 0),
+        ];
+
         $attempts = $attemptsQuery
             ->orderBy('score', 'desc')
             ->paginate(20)
             ->withQueryString();
 
+        // Precompute correct answers count for ONLY the 20 paginated rows (zero N+1!)
+        $quiz->loadMissing('questions.options');
+        $attempts->getCollection()->load([
+            'responses',
+            'responses.option:id,quiz_question_id,is_correct',
+        ]);
+        $correctCountsByAttempt = [];
+        foreach ($attempts->getCollection() as $attemptItem) {
+            $attemptItem->setRelation('quiz', $quiz);
+            $correctCountsByAttempt[$attemptItem->id] = $attemptItem->getCorrectAnswersCount();
+        }
+
         $availableGroups = $quiz->groups->isNotEmpty()
             ? $quiz->groups->sortBy('name')->values()
             : $subject->groups()->orderBy('name')->get();
+        $availableGroupsById = $availableGroups->keyBy('id');
 
         $certificateTemplates = \App\Models\CertificateTemplate::where('user_id', Auth::id())
             ->where(fn ($q) => $q->where('subject_id', $subject->id)->orWhereNull('subject_id'))
@@ -690,7 +716,10 @@ class QuizController extends Controller
             'subject',
             'quiz',
             'attempts',
+            'quizStats',
+            'correctCountsByAttempt',
             'availableGroups',
+            'availableGroupsById',
             'certificateTemplates',
             'quizScoreSnapshot',
             'issuedCertsByTemplate',

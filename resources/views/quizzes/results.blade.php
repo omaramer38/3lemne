@@ -1,27 +1,35 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="space-y-6 max-w-5xl mx-auto">
+    @php
+        $isAr = app()->getLocale() === 'ar';
+        $maxScoreBound = max(100, (float) $quiz->total_score);
+        $groupsMap = $availableGroupsById ?? $availableGroups->keyBy('id');
+    @endphp
+
+    <div class="space-y-6 max-w-6xl mx-auto pb-12">
         <!-- Header -->
-        <div class="flex items-center justify-between">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
+                <a href="{{ route('quizzes.show', [$subject, $quiz]) }}"
+                   class="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 mb-2">
+                    <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
+                    <span>{{ $isAr ? 'العودة للاختبار' : __('Back to Quiz') }}</span>
+                </a>
                 <h1 class="text-3xl font-bold text-gray-800">{{ $quiz->title }} - {{ __('Results') }}</h1>
-                <p class="text-gray-500 mt-2">{{ __('Student scores and statistics') }}</p>
+                <p class="text-gray-500 mt-1">{{ __('Student scores and statistics') }}</p>
             </div>
-            <div class="flex items-center gap-4">
+            <div class="flex items-center gap-3">
                 <nav class="flex gap-1 bg-gray-100 p-1 rounded-xl">
-                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}" 
+                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
                        class="px-4 py-2 rounded-lg text-sm font-medium transition {{ Route::is('quizzes.results') ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700' }}">
                         {{ __('Student Results') }}
                     </a>
-                    <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}" 
+                    <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
                        class="px-4 py-2 rounded-lg text-sm font-medium transition {{ Route::is('quizzes.analysis') ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700' }}">
                         {{ __('Question Analysis') }}
                     </a>
                 </nav>
-                <a href="{{ route('quizzes.show', [$subject, $quiz]) }}" class="text-blue-600 hover:text-blue-700">
-                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
-                </a>
             </div>
         </div>
 
@@ -47,58 +55,53 @@
                     </div>
                 </div>
                 <a href="{{ route('certificates.index') }}"
-                    class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
+                   class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700">
                     <i data-lucide="external-link" class="w-4 h-4"></i>
                     <span>{{ __('عرض صفحة الشهادات') }}</span>
                 </a>
             </div>
         @endif
 
-        <!-- Statistics Cards -->
-        @php
-            $completedAttempts = $attempts->filter(fn($a) => $a->is_completed);
-            $avgScore = $completedAttempts->avg('score') ?? 0;
-            $highestScore = $completedAttempts->max('score') ?? 0;
-            $lowestScore = $completedAttempts->min('score') ?? 0;
-        @endphp
-
+        <!-- Statistics Cards (Computed across ALL matching non-absent attempts via SQL) -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div class="bg-white rounded-lg p-4 border border-gray-200">
-                <p class="text-sm text-gray-600">{{ __('Total Attempts') }}</p>
-                <p class="text-2xl font-bold text-blue-600 mt-1">{{ $attempts->count() }}</p>
+            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
+                <p class="text-xs font-bold text-gray-500">{{ __('Total Attempts') }}</p>
+                <p class="text-2xl font-black text-blue-600 mt-1">{{ $quizStats->total_attempts }}</p>
             </div>
-            <div class="bg-white rounded-lg p-4 border border-gray-200">
-                <p class="text-sm text-gray-600">{{ __('Average Score') }}</p>
-                <p class="text-2xl font-bold text-green-600 mt-1">{{ number_format($avgScore, 1) }} / {{ number_format($quiz->total_score, 1) }}</p>
+            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
+                <p class="text-xs font-bold text-gray-500">{{ __('Average Score') }}</p>
+                <p class="text-2xl font-black text-green-600 mt-1 inline-block" dir="ltr">
+                    {{ number_format($quizStats->avg_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                </p>
             </div>
-            <div class="bg-white rounded-lg p-4 border border-gray-200">
-                <p class="text-sm text-gray-600">{{ __('Highest Score') }}</p>
-                <p class="text-2xl font-bold text-emerald-600 mt-1">{{ number_format($highestScore, 1) }} / {{ number_format($quiz->total_score, 1) }}</p>
+            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
+                <p class="text-xs font-bold text-gray-500">{{ __('Highest Score') }}</p>
+                <p class="text-2xl font-black text-emerald-600 mt-1 inline-block" dir="ltr">
+                    {{ number_format($quizStats->highest_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                </p>
             </div>
-            <div class="bg-white rounded-lg p-4 border border-gray-200">
-                <p class="text-sm text-gray-600">{{ __('Lowest Score') }}</p>
-                <p class="text-2xl font-bold text-orange-600 mt-1">{{ number_format($lowestScore, 1) }} / {{ number_format($quiz->total_score, 1) }}</p>
+            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
+                <p class="text-xs font-bold text-gray-500">{{ __('Lowest Score') }}</p>
+                <p class="text-2xl font-black text-orange-600 mt-1 inline-block" dir="ltr">
+                    {{ number_format($quizStats->lowest_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                </p>
             </div>
         </div>
 
+        <!-- Filters (Standard compiled 12-col grid + RTL-safe icon) -->
         <form method="GET" action="{{ route('quizzes.results', [$subject, $quiz]) }}"
-            class="premium-card bg-white p-8 shadow-sm border border-slate-100">
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-6">
-                <div class="xl:col-span-2">
-                    <label for="search" class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">{{ __('Student Search') }}</label>
-                    <div class="relative group">
-                        <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <i data-lucide="search" class="w-5 h-5 text-slate-400 group-focus-within:text-indigo-500 transition-premium"></i>
-                        </div>
-                        <input type="text" id="search" name="search" value="{{ request('search') }}"
-                            placeholder="{{ __('Name, Phone...') }}"
-                            class="w-full bg-slate-50 border-none rounded-2xl pl-12 pr-6 py-4 text-base font-medium focus:ring-4 focus:ring-indigo-500/10 transition-premium">
-                    </div>
+              class="bg-white rounded-2xl p-5 shadow-sm border border-gray-200 space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div class="md:col-span-6 min-w-0">
+                    <label for="search" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Student Search') }}</label>
+                    <input type="text" id="search" name="search" value="{{ request('search') }}" autocomplete="off"
+                           placeholder="{{ __('Name, Phone...') }}"
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                 </div>
-                <div>
-                    <label for="group_id" class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">{{ __('Group') }}</label>
+                <div class="md:col-span-3 min-w-0">
+                    <label for="group_id" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Group') }}</label>
                     <select id="group_id" name="group_id"
-                        class="w-full bg-slate-50 border-none rounded-2xl px-4 py-4 text-base font-medium focus:ring-4 focus:ring-indigo-500/10 transition-premium">
+                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                         <option value="">{{ __('All Groups') }}</option>
                         @foreach ($availableGroups as $group)
                             <option value="{{ $group->id }}" {{ (string) request('group_id') === (string) $group->id ? 'selected' : '' }}>
@@ -107,10 +110,10 @@
                         @endforeach
                     </select>
                 </div>
-                <div>
-                    <label for="status" class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">{{ __('Quiz Status') }}</label>
+                <div class="md:col-span-3 min-w-0">
+                    <label for="status" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Quiz Status') }}</label>
                     <select id="status" name="status"
-                        class="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 text-base font-medium focus:ring-4 focus:ring-indigo-500/10 transition-premium">
+                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                         <option value="all" {{ request('status', 'all') === 'all' ? 'selected' : '' }}>{{ __('All') }}</option>
                         <option value="entered" {{ request('status') === 'entered' ? 'selected' : '' }}>{{ __('Entered Quiz') }}</option>
                         <option value="missed" {{ request('status') === 'missed' ? 'selected' : '' }}>{{ __('Did Not Enter') }}</option>
@@ -118,32 +121,32 @@
                         <option value="timed_out" {{ request('status') === 'timed_out' ? 'selected' : '' }}>{{ __('Timed Out') }}</option>
                     </select>
                 </div>
-                <div>
-                    <label for="score_above" class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">{{ __('Min Score') }}</label>
-                    <input type="number" id="score_above" name="score_above" min="0" max="100" value="{{ request('score_above') }}"
-                        placeholder="e.g. 50"
-                        class="w-full bg-slate-50 border-none rounded-2xl px-4 py-4 text-base font-medium focus:ring-4 focus:ring-indigo-500/10 transition-premium">
+                <div class="md:col-span-3 min-w-0">
+                    <label for="score_above" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Min Score') }}</label>
+                    <input type="number" id="score_above" name="score_above" min="0" max="{{ $maxScoreBound }}" step="0.5"
+                           value="{{ request('score_above') }}" placeholder="0" dir="ltr"
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-start">
                 </div>
-                <div>
-                    <label for="score_below" class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 block">{{ __('Max Score') }}</label>
-                    <input type="number" id="score_below" name="score_below" min="0" max="100" value="{{ request('score_below') }}"
-                        placeholder="e.g. 90"
-                        class="w-full bg-slate-50 border-none rounded-2xl px-4 py-4 text-base font-medium focus:ring-4 focus:ring-indigo-500/10 transition-premium">
+                <div class="md:col-span-3 min-w-0">
+                    <label for="score_below" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Max Score') }}</label>
+                    <input type="number" id="score_below" name="score_below" min="0" max="{{ $maxScoreBound }}" step="0.5"
+                           value="{{ request('score_below') }}" placeholder="{{ number_format((float) $quiz->total_score, 0) }}" dir="ltr"
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-start">
                 </div>
-            </div>
-            <div class="mt-8 pt-8 border-t border-slate-50 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <p class="text-xs font-bold text-slate-400 tracking-wide">{{ __('Filtering') }} {{ $attempts->total() }} {{ __('recorded results') }}</p>
-                <div class="flex items-center gap-4 w-full sm:w-auto">
+                <div class="md:col-span-6 flex items-end justify-end gap-2">
                     <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
-                        class="flex-1 sm:flex-none text-center px-6 py-4 text-xs font-black uppercase tracking-[0.2em] text-slate-500 hover:text-indigo-600 transition-premium">
+                       class="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition">
                         {{ __('Reset') }}
                     </a>
                     <button type="submit"
-                        class="flex-1 sm:flex-none px-10 py-4 bg-slate-900 text-white rounded-2xl text-xs font-black uppercase tracking-[0.2em] hover:bg-indigo-600 transition-premium shadow-xl shadow-slate-200 dark:shadow-none">
+                            class="px-6 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-indigo-600 transition shadow-sm">
                         {{ __('Apply Filters') }}
                     </button>
                 </div>
             </div>
+            <p class="text-xs font-semibold text-slate-400 pt-2 border-t border-slate-100">
+                {{ __('Filtering') }} {{ $attempts->total() }} {{ __('recorded results') }}
+            </p>
         </form>
 
         {{-- Bulk Issue Certificates for Top Scorers --}}
@@ -163,7 +166,7 @@
                     </div>
                 </div>
                 <a href="{{ route('certificates.index') }}"
-                    class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                   class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                     <i data-lucide="layers" class="w-3.5 h-3.5"></i>
                     <span>{{ __('صفحة الشهادات') }}</span>
                 </a>
@@ -177,7 +180,7 @@
                             <div>
                                 <label for="cert_template_id" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('قالب الشهادة') }}</label>
                                 <select id="cert_template_id" name="certificate_template_id" required
-                                    class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                     @foreach($certificateTemplates as $tpl)
                                         <option value="{{ $tpl->id }}">{{ $tpl->title }}</option>
                                     @endforeach
@@ -186,20 +189,20 @@
                             <div>
                                 <label for="cert_min_mode" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('المعيار') }}</label>
                                 <select id="cert_min_mode" name="min_mode"
-                                    class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                     <option value="percent">{{ __('نسبة مئوية (%)') }}</option>
-                                    <option value="score">{{ __('درجة خام من') }} {{ number_format($quiz->total_score, 1) }}</option>
+                                    <option value="score">{{ __('درجة خام من') }} {{ number_format((float) $quiz->total_score, 1) }}</option>
                                 </select>
                             </div>
                             <div>
                                 <label for="cert_min_value" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('الحد الأدنى') }}</label>
-                                <input id="cert_min_value" type="number" name="min_value" step="0.5" min="0" value="90" required
-                                    class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                <input id="cert_min_value" type="number" name="min_value" step="0.5" min="0" max="100" value="90" required dir="ltr"
+                                       class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 text-start">
                             </div>
                             <div>
                                 <label for="cert_score_format" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('عرض الدرجة بالشهادة') }}</label>
                                 <select id="cert_score_format" name="score_format"
-                                    class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                     <option value="both">{{ __('الدرجة + النسبة') }}</option>
                                     <option value="fraction">{{ __('الدرجة فقط') }}</option>
                                     <option value="percent">{{ __('النسبة % فقط') }}</option>
@@ -229,7 +232,7 @@
                             </div>
 
                             <button id="issueCertificatesBtn" type="submit"
-                                class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                                    class="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
                                 <i data-lucide="award" class="w-4 h-4"></i>
                                 <span id="issueCertificatesBtnLabel">{{ __('إصدار الشهادات') }}</span>
                             </button>
@@ -244,106 +247,96 @@
             </div>
         </div>
 
-        <!-- Results Table -->
-        <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-            <table class="w-full">
+        <!-- Results Table (Zero N+1, Per-Teacher Isolation, Compact Columns) -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-x-auto">
+            <table class="w-full text-start border-collapse">
                 <thead class="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Student Name') }}</th>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Group') }}</th>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Status') }}</th>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Submission Type') }}</th>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Started At') }}</th>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Submitted At') }}</th>
-                        <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Duration') }}</th>
-                        <th class="px-6 py-3 text-end text-sm font-medium text-gray-700">{{ __('Score') }}</th>
-                        <th class="px-6 py-3 text-center text-sm font-medium text-gray-700">{{ __('Correct Answers') }}</th>
+                    <tr class="whitespace-nowrap">
+                        <th class="px-4 py-3 text-start text-xs font-bold text-gray-600">{{ __('Student Name') }}</th>
+                        <th class="px-3 py-3 text-start text-xs font-bold text-gray-600">{{ __('Group') }}</th>
+                        <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ __('Status') }}</th>
+                        <th class="px-3 py-3 text-start text-xs font-bold text-gray-600">{{ __('Started At') }}</th>
+                        <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ __('Duration') }}</th>
+                        <th class="px-3 py-3 text-center text-xs font-bold text-gray-600">{{ __('Score') }}</th>
+                        <th class="px-4 py-3 text-center text-xs font-bold text-gray-600">{{ __('Correct Answers') }}</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200">
+                <tbody class="divide-y divide-gray-100">
                     @forelse ($attempts as $attempt)
                         @php
-                            $totalQuestions = $quiz->questions_count ?? 0;
-                            $correctCount = $attempt->getCorrectAnswersCount();
-                            $hasCertificate = isset($issuedStudentIdsSet[$attempt->student_id]);
-                            $durationSeconds = $attempt->submitted_at ? $attempt->started_at->diffInSeconds($attempt->submitted_at) : null;
-                            $durationDisplay = $durationSeconds !== null ? round($durationSeconds / 60, 1) : '-';
-                            $groupName = optional($attempt->student->subjects->firstWhere('id', $subject->id))->pivot?->group_id
-                                ? optional($availableGroups->firstWhere('id', optional($attempt->student->subjects->firstWhere('id', $subject->id))->pivot?->group_id))->name
+                            $subjectPivot = optional($attempt->student?->subjects?->firstWhere('id', $subject->id))->pivot;
+                            $displayName = $subjectPivot?->student_name
+                                ?: ($attempt->student?->full_name ?? ($isAr ? 'طالب محذوف' : __('Deleted Student')));
+                            $groupName = $subjectPivot?->group_id
+                                ? (optional($groupsMap->get($subjectPivot->group_id))->name ?? __('No Group'))
                                 : __('No Group');
-                            $submissionType = match ($attempt->status) {
-                                'submitted' => __('Submitted before time ended'),
-                                'timed_out' => __('Auto-submitted when time ended'),
-                                'absent' => __('Did Not Enter'),
-                                default => str_replace('_', ' ', ucfirst($attempt->status)),
-                            };
+                            $totalQuestions = $quiz->questions_count ?? 0;
+                            $correctCount = $correctCountsByAttempt[$attempt->id] ?? 0;
+                            $hasCertificate = isset($issuedStudentIdsSet[$attempt->student_id]);
+                            $durationSeconds = ($attempt->submitted_at && $attempt->started_at)
+                                ? $attempt->started_at->diffInSeconds($attempt->submitted_at)
+                                : null;
+                            $durationDisplay = $durationSeconds !== null ? round($durationSeconds / 60, 1) : null;
+                            $percentage = $quiz->total_score > 0 ? min(((float) $attempt->score / (float) $quiz->total_score) * 100, 100) : 0;
                         @endphp
-                        <tr class="hover:bg-gray-50 transition">
-                            <td class="px-6 py-4">
-                                <div>
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <p class="font-medium text-gray-900">{{ $attempt->student->full_name }}</p>
-                                        @if ($hasCertificate)
-                                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                                <i data-lucide="award" class="w-3 h-3"></i>
-                                                {{ __('شهادة صادرة') }}
-                                            </span>
-                                        @endif
-                                    </div>
-                                    <p class="text-sm text-gray-500">{{ $attempt->student->phone ?? optional($attempt->user)->email ?? '-' }}</p>
+                        <tr class="hover:bg-gray-50/70 transition">
+                            <td class="px-4 py-3">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <p class="font-bold text-sm text-gray-900">{{ $displayName }}</p>
+                                    @if ($hasCertificate)
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                                            <i data-lucide="award" class="w-3 h-3"></i>
+                                            {{ __('شهادة صادرة') }}
+                                        </span>
+                                    @endif
                                 </div>
+                                <p class="text-xs text-gray-500" dir="ltr">{{ $attempt->student?->phone ?? '—' }}</p>
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
+                            <td class="px-3 py-3 text-xs text-gray-600 whitespace-nowrap">
                                 {{ $groupName }}
                             </td>
-                            <td class="px-6 py-4 text-sm">
-                                <span class="rounded-full px-3 py-1 font-medium {{ $attempt->status === 'absent' ? 'bg-red-100 text-red-700' : ($attempt->status === 'timed_out' ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700') }}">
+                            <td class="px-3 py-3 text-xs text-center whitespace-nowrap">
+                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-bold {{ $attempt->status === 'absent' ? 'bg-red-100 text-red-700' : ($attempt->status === 'timed_out' ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700') }}">
                                     {{ __($attempt->status === 'absent' ? 'Did Not Enter' : ($attempt->status === 'timed_out' ? 'Timed Out' : 'Submitted')) }}
                                 </span>
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
-                                {{ $submissionType }}
+                            <td class="px-3 py-3 text-xs text-gray-600 whitespace-nowrap" dir="ltr">
+                                {{ $attempt->started_at?->format('d/m/Y H:i') ?? '—' }}
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
-                                {{ $attempt->started_at->format('d/m/Y H:i') }}
+                            <td class="px-3 py-3 text-xs text-gray-600 text-center whitespace-nowrap">
+                                @if ($durationDisplay !== null)
+                                    {{ $durationDisplay }} {{ $isAr ? 'دقيقة' : 'min' }}
+                                @else
+                                    —
+                                @endif
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
-                                {{ $attempt->submitted_at?->format('d/m/Y H:i') ?? '-' }}
-                            </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">
-                                @php
-                                    $durationSeconds = $attempt->submitted_at ? $attempt->started_at->diffInSeconds($attempt->submitted_at) : null;
-                                    $durationDisplay = $durationSeconds !== null ? round($durationSeconds / 60, 1) : '-';
-                                @endphp
-                                {{ $durationDisplay }} min
-                            </td>
-                            <td class="px-6 py-4 text-end">
-                                <div class="flex items-center justify-end gap-2">
-                                    <div class="text-end">
-                                        <p class="text-lg font-bold text-gray-900">
-                                            {{ number_format($attempt->score, 1) }} / {{ number_format($quiz->total_score, 1) }}
-                                        </p>
-                                        @php
-                                            $percentage = $quiz->total_score > 0 ? min(($attempt->score / $quiz->total_score) * 100, 100) : 0;
-                                        @endphp
+                            <td class="px-3 py-3 text-center whitespace-nowrap">
+                                @if ($attempt->status === 'absent')
+                                    <span class="text-gray-400 text-xs">—</span>
+                                @else
+                                    <p class="text-sm font-black text-gray-900 inline-block" dir="ltr">
+                                        {{ number_format((float) $attempt->score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                                    </p>
+                                    <div>
                                         @if ($percentage >= 80)
-                                            <span class="text-xs text-green-700">{{ __('Excellent') }}</span>
+                                            <span class="text-xs font-semibold text-green-700">{{ __('Excellent') }}</span>
                                         @elseif ($percentage >= 60)
-                                            <span class="text-xs text-blue-700">{{ __('Good') }}</span>
+                                            <span class="text-xs font-semibold text-blue-700">{{ __('Good') }}</span>
                                         @elseif ($percentage >= 40)
-                                            <span class="text-xs text-yellow-700">{{ __('Fair') }}</span>
+                                            <span class="text-xs font-semibold text-yellow-700">{{ __('Fair') }}</span>
                                         @else
-                                            <span class="text-xs text-red-700">{{ __('Poor') }}</span>
+                                            <span class="text-xs font-semibold text-red-700">{{ __('Poor') }}</span>
                                         @endif
                                     </div>
-                                </div>
+                                @endif
                             </td>
-                            <td class="px-6 py-4 text-center">
-                                <div class="flex items-center justify-center gap-2">
-                                    <p class="text-sm font-medium text-gray-900">{{ $correctCount }}/{{ $totalQuestions }}</p>
+                            <td class="px-4 py-3 text-center whitespace-nowrap">
+                                <div class="inline-flex items-center justify-center gap-2">
+                                    <span class="text-sm font-bold text-gray-900" dir="ltr">{{ $correctCount }}/{{ $totalQuestions }}</span>
                                     @if($attempt->is_completed)
-                                        <a href="{{ route('quizzes.attempts.show', [$subject, $quiz, $attempt]) }}" 
-                                           class="p-1 hover:bg-gray-100 rounded text-blue-600 transition" title="View Details">
+                                        <a href="{{ route('quizzes.attempts.show', [$subject, $quiz, $attempt]) }}"
+                                           class="p-1.5 hover:bg-blue-50 rounded-lg text-blue-600 transition"
+                                           title="{{ $isAr ? 'عرض التفاصيل' : 'View Details' }}">
                                             <i data-lucide="eye" class="w-4 h-4"></i>
                                         </a>
                                     @endif
@@ -352,7 +345,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-8 text-center text-gray-500">
+                            <td colspan="7" class="px-6 py-8 text-center text-gray-500">
                                 {{ __('No attempts matched the selected filters') }}
                             </td>
                         </tr>
@@ -369,10 +362,7 @@
         @endif
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/lucide@latest"></script>
     <script>
-        lucide.createIcons();
-
         (function () {
             const templateSelect = document.getElementById('cert_template_id');
             const modeSelect = document.getElementById('cert_min_mode');
@@ -389,8 +379,22 @@
             const totalScore = @json((float) ($quiz->total_score ?? 0));
             const snapshot = @json($quizScoreSnapshot ?? []);
             const issuedByTemplate = @json($issuedCertsByTemplate ?? (object) []);
+            const labels = {
+                noneEligible: @json(__('لا يوجد طلاب وصلوا للحد الأدنى حالياً')),
+                issueBtn: @json(__('إصدار الشهادات')),
+                allIssued: @json(__('كل الطلاب المؤهلين معاهم الشهادة بالفعل')),
+                allIssuedBtn: @json(__('تم الإصدار للجميع')),
+                conditionPrefix: @json(__('الشرط:')),
+                issueWord: @json(__('إصدار')),
+                certNow: @json(__('شهادة الآن')),
+            };
+
+            function syncMinValueMax() {
+                valueInput.max = modeSelect.value === 'percent' ? '100' : String(totalScore || 100);
+            }
 
             function updateEligibility() {
+                syncMinValueMax();
                 const tplId = String(templateSelect.value || '');
                 const mode = modeSelect.value;
                 const minVal = parseFloat(valueInput.value || '0') || 0;
@@ -419,20 +423,20 @@
                 newEl.textContent = toIssue;
 
                 if (eligible === 0) {
-                    hintEl.textContent = '({{ __('لا يوجد طلاب وصلوا للحد الأدنى حالياً') }})';
+                    hintEl.textContent = `(${labels.noneEligible})`;
                     btn.disabled = true;
-                    btnLabel.textContent = '{{ __('إصدار الشهادات') }}';
+                    btnLabel.textContent = labels.issueBtn;
                 } else if (toIssue === 0) {
-                    hintEl.textContent = '({{ __('كل الطلاب المؤهلين معاهم الشهادة بالفعل') }})';
+                    hintEl.textContent = `(${labels.allIssued})`;
                     btn.disabled = true;
-                    btnLabel.textContent = '{{ __('تم الإصدار للجميع') }}';
+                    btnLabel.textContent = labels.allIssuedBtn;
                 } else {
                     const scoreLabel = mode === 'percent'
                         ? `${minVal}% (${minRawScore.toFixed(1)}/${totalScore.toFixed(1)})`
                         : `${minVal}/${totalScore.toFixed(1)}`;
-                    hintEl.textContent = `({{ __('الشرط:') }} ≥ ${scoreLabel})`;
+                    hintEl.textContent = `(${labels.conditionPrefix} ≥ ${scoreLabel})`;
                     btn.disabled = false;
-                    btnLabel.textContent = `{{ __('إصدار') }} ${toIssue} {{ __('شهادة الآن') }}`;
+                    btnLabel.textContent = `${labels.issueWord} ${toIssue} ${labels.certNow}`;
                 }
             }
 

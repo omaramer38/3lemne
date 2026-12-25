@@ -290,3 +290,42 @@ it('shows quiz details with paginated attempts, per-teacher student name, essay 
     $response->assertSee('arrow-right', false);
     $response->assertDontSee('lucide@latest', false);
 });
+
+it('computes global quiz results stats excluding absent students and isolates student names', function () {
+    app()->setLocale('ar');
+    $teacher = makeQuizTeacher('results-q@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Biology']);
+    $quiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Bio Results Test',
+        'start_time' => now()->subHours(2),
+        'end_time' => now()->subHour(),
+        'duration_minutes' => 30,
+        'total_score' => 15,
+    ]);
+
+    $s1 = \App\Models\Student::create(['user_id' => $teacher->id, 'full_name' => 'Global Student 1', 'phone' => '01000000001']);
+    $s2 = \App\Models\Student::create(['user_id' => $teacher->id, 'full_name' => 'Global Student 2', 'phone' => '01000000002']);
+    $s3 = \App\Models\Student::create(['user_id' => $teacher->id, 'full_name' => 'Absent Student', 'phone' => '01000000003']);
+
+    $subject->students()->attach($s1->id, ['student_name' => 'Custom Teacher Name 1']);
+    $subject->students()->attach($s2->id, ['student_name' => 'Custom Teacher Name 2']);
+    $subject->students()->attach($s3->id, ['student_name' => 'Custom Absent Name']);
+
+    \App\Models\QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s1->id, 'started_at' => now()->subHours(2), 'submitted_at' => now()->subMinutes(100), 'is_completed' => true, 'status' => 'submitted', 'score' => 12]);
+    \App\Models\QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s2->id, 'started_at' => now()->subHours(2), 'submitted_at' => now()->subMinutes(105), 'is_completed' => true, 'status' => 'submitted', 'score' => 6]);
+    \App\Models\QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s3->id, 'started_at' => now()->subHours(2), 'is_completed' => true, 'status' => 'absent', 'score' => 0]);
+
+    $response = $this->actingAs($teacher)->get(route('quizzes.results', [$subject, $quiz]));
+
+    $response->assertOk();
+    $response->assertSee('Custom Teacher Name 1');
+    $response->assertDontSee('Global Student 1');
+    // Global stats across non-absent attempts (12 and 6 => avg 9.0, max 12.0, min 6.0)
+    $response->assertSee('9.0 / 15.0');
+    $response->assertSee('12.0 / 15.0');
+    $response->assertSee('6.0 / 15.0');
+    $response->assertSee('arrow-right', false);
+    $response->assertDontSee('lucide@latest', false);
+});
