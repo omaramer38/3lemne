@@ -108,20 +108,20 @@
             </div>
         </div>
 
-        <!-- Filters (Standard compiled 12-col grid + RTL-safe icon) -->
+        <!-- Compact Single-Row Filter Bar (Standard compiled 12-col grid) -->
         <form method="GET" action="{{ route('quizzes.results', [$subject, $quiz]) }}"
-              class="bg-white rounded-2xl p-5 shadow-sm border border-gray-200 space-y-4">
-            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
-                <div class="md:col-span-6 min-w-0">
-                    <label for="search" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Student Search') }}</label>
+              class="bg-white rounded-2xl px-4 py-3 shadow-sm border border-slate-200">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div class="md:col-span-3 min-w-0">
+                    <label for="search" class="text-xs font-bold text-slate-500 mb-1 block">{{ __('Student Search') }}</label>
                     <input type="text" id="search" name="search" value="{{ request('search') }}" autocomplete="off"
                            placeholder="{{ __('Name, Phone...') }}"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                 </div>
-                <div class="md:col-span-3 min-w-0">
-                    <label for="group_id" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Group') }}</label>
+                <div class="md:col-span-2 min-w-0">
+                    <label for="group_id" class="text-xs font-bold text-slate-500 mb-1 block">{{ __('Group') }}</label>
                     <select id="group_id" name="group_id"
-                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                         <option value="">{{ __('All Groups') }}</option>
                         @foreach ($availableGroups as $group)
                             <option value="{{ $group->id }}" {{ (string) request('group_id') === (string) $group->id ? 'selected' : '' }}>
@@ -130,10 +130,10 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="md:col-span-3 min-w-0">
-                    <label for="status" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Quiz Status') }}</label>
+                <div class="md:col-span-2 min-w-0">
+                    <label for="status" class="text-xs font-bold text-slate-500 mb-1 block">{{ __('Quiz Status') }}</label>
                     <select id="status" name="status"
-                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                         <option value="all" {{ request('status', 'all') === 'all' ? 'selected' : '' }}>{{ __('All') }}</option>
                         <option value="entered" {{ request('status') === 'entered' ? 'selected' : '' }}>{{ __('Entered Quiz') }}</option>
                         <option value="missed" {{ request('status') === 'missed' ? 'selected' : '' }}>{{ __('Did Not Enter') }}</option>
@@ -141,32 +141,29 @@
                         <option value="timed_out" {{ request('status') === 'timed_out' ? 'selected' : '' }}>{{ __('Timed Out') }}</option>
                     </select>
                 </div>
-                <div class="md:col-span-3 min-w-0">
-                    <label for="score_above" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Min Score') }}</label>
+                <div class="md:col-span-1 min-w-0">
+                    <label for="score_above" class="text-xs font-bold text-slate-500 mb-1 block truncate">{{ $isAr ? 'من' : 'Min' }}</label>
                     <input type="number" id="score_above" name="score_above" min="0" max="{{ $maxScoreBound }}" step="0.5"
                            value="{{ request('score_above') }}" placeholder="0" dir="ltr"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-start">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-center">
                 </div>
-                <div class="md:col-span-3 min-w-0">
-                    <label for="score_below" class="text-xs font-bold text-slate-500 mb-1.5 block">{{ __('Max Score') }}</label>
+                <div class="md:col-span-1 min-w-0">
+                    <label for="score_below" class="text-xs font-bold text-slate-500 mb-1 block truncate">{{ $isAr ? 'إلى' : 'Max' }}</label>
                     <input type="number" id="score_below" name="score_below" min="0" max="{{ $maxScoreBound }}" step="0.5"
                            value="{{ request('score_below') }}" placeholder="{{ number_format((float) $quiz->total_score, 0) }}" dir="ltr"
-                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-start">
+                           class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-center">
                 </div>
-                <div class="md:col-span-6 flex items-end justify-end gap-2">
-                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
-                       class="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition">
-                        {{ __('Reset') }}
-                    </a>
+                <div class="md:col-span-3 flex items-center gap-2">
                     <button type="submit"
-                            class="px-6 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-indigo-600 transition shadow-sm">
-                        {{ __('Apply Filters') }}
+                            class="flex-1 px-3 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-indigo-600 transition whitespace-nowrap">
+                        {{ $isAr ? 'تصفية' : __('Filter') }}
                     </button>
+                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
+                       class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition whitespace-nowrap">
+                        {{ $isAr ? 'إعادة' : __('Reset') }}
+                    </a>
                 </div>
             </div>
-            <p class="text-xs font-semibold text-slate-400 pt-2 border-t border-slate-100">
-                {{ __('Filtering') }} {{ $attempts->total() }} {{ __('recorded results') }}
-            </p>
         </form>
 
         {{-- Bulk Issue Certificates for Top Scorers --}}
