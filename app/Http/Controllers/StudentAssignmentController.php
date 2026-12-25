@@ -136,11 +136,22 @@ class StudentAssignmentController extends Controller
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403);
         }
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
-        if (!$assignment->attachment_path || !Storage::disk('public')->exists($assignment->attachment_path)) {
+        if (!$assignment->attachment_path) {
             abort(404, __('الملف المرفق غير متوفر.'));
         }
 
-        return Storage::disk('public')->download($assignment->attachment_path);
+        $disk = Storage::disk('local')->exists($assignment->attachment_path)
+            ? 'local'
+            : (Storage::disk('public')->exists($assignment->attachment_path) ? 'public' : null);
+
+        if (!$disk) {
+            abort(404, __('الملف المرفق غير متوفر.'));
+        }
+
+        return Storage::disk($disk)->download($assignment->attachment_path, null, [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

@@ -244,8 +244,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/override', [AssignmentController::class, 'overrideGrade'])->name('assignments.submissions.override')->middleware('throttle:30,1');
             Route::post('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/regrade', [AssignmentController::class, 'regradeAi'])->name('assignments.submissions.regrade')->middleware('throttle:10,1');
             Route::delete('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/file', [AssignmentController::class, 'deleteFile'])->name('assignments.submissions.deleteFile')->middleware('throttle:20,1');
-            Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/download', [AssignmentController::class, 'downloadFile'])->name('assignments.submissions.download');
-            Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/preview', [AssignmentController::class, 'previewFile'])->name('assignments.submissions.preview');
+            Route::get('/subjects/{subject}/assignments/{assignment}/attachment', [AssignmentController::class, 'downloadAttachment'])->name('assignments.attachment.download')->middleware('throttle:60,1');
+            Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/download', [AssignmentController::class, 'downloadFile'])->name('assignments.submissions.download')->middleware('throttle:60,1');
+            Route::get('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/preview', [AssignmentController::class, 'previewFile'])->name('assignments.submissions.preview')->middleware('throttle:60,1');
 
             // Teacher Certificates Builder & Issuing
             Route::get('/certificates', [\App\Http\Controllers\CertificateController::class, 'index'])->name('certificates.index');

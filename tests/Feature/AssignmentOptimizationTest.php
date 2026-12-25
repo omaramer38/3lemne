@@ -172,3 +172,150 @@ it('enforces cooldown on regradeAi to protect AI quota', function () {
 
     Queue::assertPushed(GradeAssignmentSubmissionJob::class, 1);
 });
+
+it('hardens previewFile headers and forces non-inline types to download', function () {
+    Storage::fake('public');
+    $teacher = makeAssignmentTeacher('preview@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Arabic']);
+    $student = Student::create(['user_id' => $teacher->id, 'full_name' => 'S1', 'phone' => '01099880033']);
+
+    $assignment = $subject->assignments()->create([
+        'user_id' => $teacher->id,
+        'title' => 'Preview HW',
+        'start_time' => now(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'max_file_size_mb' => 10,
+        'allowed_file_types' => 'pdf',
+    ]);
+
+    // Safe PDF with malicious filename characters
+    $pdfPath = "assignments/{$subject->id}/submissions/safe.pdf";
+    Storage::disk('public')->put($pdfPath, '%PDF-1.4 test');
+    $pdfSub = AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $student->id,
+        'file_path' => $pdfPath,
+        'file_type' => 'pdf',
+        'original_filename' => "evil\"\r\nX-Injected: yes.pdf",
+        'status' => 'submitted',
+    ]);
+
+    $pdfResponse = $this->actingAs($teacher)
+        ->get(route('assignments.submissions.preview', [$subject, $assignment, $pdfSub]));
+
+    $pdfResponse->assertOk();
+    $pdfResponse->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect($pdfResponse->headers->get('Content-Disposition'))->not->toContain("\r");
+    expect($pdfResponse->headers->get('Content-Disposition'))->not->toContain("\n");
+    expect($pdfResponse->headers->get('Content-Disposition'))->toContain('inline;');
+
+    // Legacy HTML file must NEVER be served inline
+    $student2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'S2', 'phone' => '01099880034']);
+    $htmlPath = "assignments/{$subject->id}/submissions/legacy.html";
+    Storage::disk('public')->put($htmlPath, '<script>alert(1)</script>');
+    $htmlSub = AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $student2->id,
+        'file_path' => $htmlPath,
+        'file_type' => 'html',
+        'original_filename' => 'legacy.html',
+        'status' => 'submitted',
+    ]);
+
+    $htmlResponse = $this->actingAs($teacher)
+        ->get(route('assignments.submissions.preview', [$subject, $assignment, $htmlSub]));
+
+    $htmlResponse->assertOk();
+    $htmlResponse->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect($htmlResponse->headers->get('Content-Disposition'))->toContain('attachment');
+});
+
+it('stores new teacher attachments privately and downloads via authorized route', function () {
+    Storage::fake('local');
+    Storage::fake('public');
+
+    $teacher = makeAssignmentTeacher('owner@example.com');
+    $otherTeacher = makeAssignmentTeacher('other@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'English']);
+
+    $file = UploadedFile::fake()->create('worksheet.pdf', 100, 'application/pdf');
+
+    $this->actingAs($teacher)->post(route('assignments.store', $subject), [
+        'title' => 'Private Attachment HW',
+        'start_time' => now()->format('Y-m-d\TH:i'),
+        'due_time' => now()->addDays(2)->format('Y-m-d\TH:i'),
+        'total_points' => 10,
+        'max_file_size_mb' => 10,
+        'attachment' => $file,
+    ])->assertRedirect();
+
+    $assignment = Assignment::where('subject_id', $subject->id)->firstOrFail();
+    Storage::disk('local')->assertExists($assignment->attachment_path);
+    Storage::disk('public')->assertMissing($assignment->attachment_path);
+
+    $this->actingAs($teacher)
+        ->get(route('assignments.attachment.download', [$subject, $assignment]))
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $this->actingAs($otherTeacher)
+        ->get(route('assignments.attachment.download', [$subject, $assignment]))
+        ->assertForbidden();
+});
+
+it('paginates show eligible students, uses per-teacher name, and excludes missed from index avg_score', function () {
+    $teacher = makeAssignmentTeacher('page@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'History']);
+
+    $assignment = $subject->assignments()->create([
+        'user_id' => $teacher->id,
+        'title' => 'Paged HW',
+        'start_time' => now(),
+        'due_time' => now()->addDay(),
+        'total_points' => 20,
+        'max_file_size_mb' => 10,
+        'allowed_file_types' => 'pdf',
+    ]);
+
+    $s1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'Global Name 1', 'phone' => '01010000001']);
+    $s2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'Global Name 2', 'phone' => '01010000002']);
+    $subject->students()->attach($s1->id, ['student_name' => 'Custom Teacher Name']);
+    $subject->students()->attach($s2->id, ['student_name' => 'Student Two']);
+
+    AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $s1->id,
+        'status' => 'graded',
+        'score' => 18,
+    ]);
+    AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $s2->id,
+        'status' => 'missed',
+        'score' => 0,
+    ]);
+
+    // Index avg_score should ignore missed submission (avg = 18, not 9)
+    $indexResponse = $this->actingAs($teacher)->get(route('assignments.index', $subject));
+    $indexResponse->assertOk();
+    $loadedAssignment = $indexResponse->viewData('assignments')->first();
+    expect((float) $loadedAssignment->avg_score)->toBe(18.0);
+
+    // Show should display teacher-isolated name and paginate
+    $showResponse = $this->actingAs($teacher)->get(route('assignments.show', [$subject, $assignment]));
+    $showResponse->assertOk();
+    $showResponse->assertSee('Custom Teacher Name');
+    $showResponse->assertDontSee('Global Name 1');
+    expect($showResponse->viewData('eligibleStudents'))->toBeInstanceOf(\Illuminate\Contracts\Pagination\LengthAwarePaginator::class);
+});
+
+it('attaches throttle middleware to assignment download, preview, and attachment routes', function () {
+    $routes = app('router')->getRoutes();
+    foreach (['assignments.attachment.download', 'assignments.submissions.download', 'assignments.submissions.preview'] as $name) {
+        $route = $routes->getByName($name);
+        expect($route)->not->toBeNull();
+        $middleware = implode(',', $route->gatherMiddleware());
+        expect($middleware)->toContain('throttle:');
+    }
+});

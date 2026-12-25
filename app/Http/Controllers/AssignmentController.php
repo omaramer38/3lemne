@@ -41,6 +41,34 @@ class AssignmentController extends Controller
             ? implode(',', $safe)
             : 'pdf,doc,docx,jpg,jpeg,png';
     }
+
+    /**
+     * Sanitize filename for Content-Disposition headers (prevents header injection).
+     */
+    private function sanitizeDownloadFilename(?string $filename, string $fallback): string
+    {
+        $name = basename((string) ($filename ?? ''));
+        $name = preg_replace('/[\r\n\t\x00-\x1F\x7F"\\\\]+/', '_', $name) ?? '';
+        $name = trim($name, " ._");
+
+        return $name !== '' ? mb_substr($name, 0, 180) : $fallback;
+    }
+
+    /**
+     * Resolve the storage disk holding an assignment attachment (private local preferred, public legacy fallback).
+     */
+    private function resolveAttachmentDisk(string $path): ?string
+    {
+        if (Storage::disk('local')->exists($path)) {
+            return 'local';
+        }
+        if (Storage::disk('public')->exists($path)) {
+            return 'public';
+        }
+
+        return null;
+    }
+
     /**
      * Display a listing of assignments for the subject.
      */
@@ -52,7 +80,9 @@ class AssignmentController extends Controller
             ->withCount(['submissions as total_submissions', 'submissions as graded_submissions' => function ($q) {
                 $q->whereIn('status', ['graded', 'missed']);
             }])
-            ->withAvg('submissions as avg_score', 'score')
+            ->withAvg(['submissions as avg_score' => function ($q) {
+                $q->where('status', 'graded');
+            }], 'score')
             ->latest('due_time')
             ->paginate(15);
 
@@ -99,7 +129,7 @@ class AssignmentController extends Controller
         $allowedTypes = $this->sanitizeAllowedFileTypes($request->input('allowed_file_types'));
         $attachmentPath = null;
         if ($request->hasFile('attachment')) {
-            $attachmentPath = $request->file('attachment')->store("assignments/{$subject->id}/attachments", 'public');
+            $attachmentPath = $request->file('attachment')->store("assignments/{$subject->id}/attachments", 'local');
         }
 
         try {
@@ -127,8 +157,8 @@ class AssignmentController extends Controller
                 return $assignment;
             });
         } catch (\Throwable $e) {
-            if ($attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
-                Storage::disk('public')->delete($attachmentPath);
+            if ($attachmentPath && Storage::disk('local')->exists($attachmentPath)) {
+                Storage::disk('local')->delete($attachmentPath);
             }
             throw $e;
         }
@@ -138,7 +168,7 @@ class AssignmentController extends Controller
     }
 
     /**
-     * Display the specified assignment and its student submissions.
+     * Display the specified assignment and its student submissions (paginated to avoid unbounded RAM).
      */
     public function show(Subject $subject, Assignment $assignment)
     {
@@ -147,20 +177,31 @@ class AssignmentController extends Controller
 
         $assignment->load(['groups:id,name', 'teacher:id,name']);
 
-        // Single query for eligible students with per-teacher pivot name override (eliminates N+1)
+        // Paginated eligible students with per-teacher pivot name override (eliminates N+1 and RAM bloat)
         $targetGroupIds = $assignment->groups->pluck('id')->all();
         $eligibleStudents = $subject->students()
             ->when(!empty($targetGroupIds), fn ($q) => $q->wherePivotIn('group_id', $targetGroupIds))
             ->orderBy('full_name')
-            ->get();
+            ->paginate(30)
+            ->withQueryString();
 
-        $submissions = $assignment->submissions()
-            ->with('student:id,full_name,phone')
-            ->latest('submitted_at')
-            ->get()
-            ->keyBy('student_id');
+        $pageStudentIds = $eligibleStudents->getCollection()->pluck('id')->all();
+        $submissions = !empty($pageStudentIds)
+            ? $assignment->submissions()
+                ->whereIn('student_id', $pageStudentIds)
+                ->with('student:id,full_name,phone')
+                ->latest('submitted_at')
+                ->get()
+                ->keyBy('student_id')
+            : collect();
 
-        return view('assignments.show', compact('subject', 'assignment', 'eligibleStudents', 'submissions'));
+        $cleanableFilesCount = $assignment->submissions()
+            ->where('is_file_deleted', false)
+            ->whereNotNull('file_path')
+            ->whereIn('status', ['graded', 'missed'])
+            ->count();
+
+        return view('assignments.show', compact('subject', 'assignment', 'eligibleStudents', 'submissions', 'cleanableFilesCount'));
     }
 
     /**
@@ -209,7 +250,7 @@ class AssignmentController extends Controller
         $oldAttachmentPath = null;
         if ($request->hasFile('attachment')) {
             $oldAttachmentPath = $attachmentPath;
-            $attachmentPath = $request->file('attachment')->store("assignments/{$subject->id}/attachments", 'public');
+            $attachmentPath = $request->file('attachment')->store("assignments/{$subject->id}/attachments", 'local');
         }
 
         try {
@@ -232,14 +273,17 @@ class AssignmentController extends Controller
                 $assignment->groups()->sync($validated['groups'] ?? []);
             });
         } catch (\Throwable $e) {
-            if ($request->hasFile('attachment') && $attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
-                Storage::disk('public')->delete($attachmentPath);
+            if ($request->hasFile('attachment') && $attachmentPath && Storage::disk('local')->exists($attachmentPath)) {
+                Storage::disk('local')->delete($attachmentPath);
             }
             throw $e;
         }
 
-        if ($oldAttachmentPath && Storage::disk('public')->exists($oldAttachmentPath)) {
-            Storage::disk('public')->delete($oldAttachmentPath);
+        if ($oldAttachmentPath) {
+            $oldDisk = $this->resolveAttachmentDisk($oldAttachmentPath);
+            if ($oldDisk) {
+                Storage::disk($oldDisk)->delete($oldAttachmentPath);
+            }
         }
 
         return redirect()->route('assignments.show', [$subject, $assignment])
@@ -254,20 +298,24 @@ class AssignmentController extends Controller
         $this->authorize('update', $subject);
         abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
-        $pathsToDelete = $assignment->submissions()
+        $submissionPaths = $assignment->submissions()
             ->whereNotNull('file_path')
             ->pluck('file_path')
             ->all();
-
-        if ($assignment->attachment_path) {
-            $pathsToDelete[] = $assignment->attachment_path;
-        }
+        $attachmentPath = $assignment->attachment_path;
 
         $assignment->delete();
 
-        $pathsToDelete = array_values(array_unique(array_filter($pathsToDelete)));
-        if (!empty($pathsToDelete)) {
-            Storage::disk('public')->delete($pathsToDelete);
+        $submissionPaths = array_values(array_unique(array_filter($submissionPaths)));
+        if (!empty($submissionPaths)) {
+            Storage::disk('public')->delete($submissionPaths);
+        }
+
+        if ($attachmentPath) {
+            $attachmentDisk = $this->resolveAttachmentDisk($attachmentPath);
+            if ($attachmentDisk) {
+                Storage::disk($attachmentDisk)->delete($attachmentPath);
+            }
         }
 
         return redirect()->route('subjects.show', $subject)
@@ -337,6 +385,33 @@ class AssignmentController extends Controller
     }
 
     /**
+     * Authorized download for teacher's assignment attachment (private local preferred, legacy public fallback).
+     */
+    public function downloadAttachment(Subject $subject, Assignment $assignment)
+    {
+        $this->authorize('view', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+
+        if (!$assignment->attachment_path) {
+            abort(404, __('الملف المرفق غير متوفر.'));
+        }
+
+        $disk = $this->resolveAttachmentDisk($assignment->attachment_path);
+        if (!$disk) {
+            abort(404, __('الملف المرفق غير متوفر.'));
+        }
+
+        $filename = $this->sanitizeDownloadFilename(
+            basename($assignment->attachment_path),
+            'assignment_' . $assignment->id
+        );
+
+        return Storage::disk($disk)->download($assignment->attachment_path, $filename, [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
      * Download student submission file.
      */
     public function downloadFile(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
@@ -349,14 +424,18 @@ class AssignmentController extends Controller
             abort(404, __('الملف غير موجود أو تم حذفه مسبقاً لتوفير المساحة.'));
         }
 
-        return Storage::disk('public')->download(
-            $submission->file_path,
-            $submission->original_filename ?? ('submission_' . $submission->id . '.' . $submission->file_type)
+        $filename = $this->sanitizeDownloadFilename(
+            $submission->original_filename,
+            'submission_' . $submission->id . ($submission->file_type ? '.' . $submission->file_type : '')
         );
+
+        return Storage::disk('public')->download($submission->file_path, $filename, [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
-     * Preview student submission file inline in the browser.
+     * Preview student submission file inline in the browser (strict safe MIME whitelist).
      */
     public function previewFile(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
@@ -369,9 +448,8 @@ class AssignmentController extends Controller
         }
 
         $filePath = Storage::disk('public')->path($submission->file_path);
-        
         $ext = strtolower($submission->file_type ?: pathinfo($filePath, PATHINFO_EXTENSION));
-        $mimeMap = [
+        $safeInlineMimeMap = [
             'pdf'  => 'application/pdf',
             'png'  => 'image/png',
             'jpg'  => 'image/jpeg',
@@ -380,11 +458,29 @@ class AssignmentController extends Controller
             'gif'  => 'image/gif',
             'txt'  => 'text/plain; charset=utf-8',
         ];
-        $mime = $mimeMap[$ext] ?? (Storage::disk('public')->mimeType($submission->file_path) ?: 'application/octet-stream');
 
-        return response()->file($filePath, [
-            'Content-Type'        => $mime,
-            'Content-Disposition' => 'inline; filename="' . ($submission->original_filename ?: 'submission_' . $submission->id) . '"',
-        ]);
+        $filename = $this->sanitizeDownloadFilename(
+            $submission->original_filename,
+            'submission_' . $submission->id . ($ext !== '' ? '.' . $ext : '')
+        );
+
+        // Never render unknown/active types (html, svg, js, etc.) inline.
+        if (!isset($safeInlineMimeMap[$ext])) {
+            return Storage::disk('public')->download($submission->file_path, $filename, [
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        $headers = [
+            'Content-Type'           => $safeInlineMimeMap[$ext],
+            'Content-Disposition'    => 'inline; filename="' . $filename . '"',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($ext === 'txt') {
+            $headers['Content-Security-Policy'] = 'sandbox';
+        }
+
+        return response()->file($filePath, $headers);
     }
 }

@@ -89,7 +89,7 @@
                 <div>
                     <span class="text-xs text-gray-400 block mb-1">{{ __('الملف المرفق من المدرس:') }}</span>
                     @if ($assignment->attachment_path)
-                        <a href="{{ asset('storage/' . $assignment->attachment_path) }}" target="_blank" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold transition">
+                        <a href="{{ route('assignments.attachment.download', [$subject, $assignment]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg text-xs font-bold transition">
                             <i data-lucide="download" class="w-3.5 h-3.5"></i>
                             <span>{{ __('تحميل ورقة الأسئلة') }}</span>
                         </a>
@@ -109,15 +109,10 @@
 
         <!-- Submissions Table -->
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-            @php
-                $cleanableFilesCount = $submissions->filter(
-                    fn ($s) => !$s->is_file_deleted && !empty($s->file_path) && in_array($s->status, ['graded', 'missed'], true)
-                )->count();
-            @endphp
             <div class="p-6 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div>
                     <h2 class="text-xl font-bold text-gray-900">{{ __('قائمة تسليمات الطلاب') }}</h2>
-                    <p class="text-sm text-gray-500 mt-0.5">{{ __('إجمالي الطلاب المؤهلين:') }} {{ $eligibleStudents->count() }} {{ __('طالب') }}</p>
+                    <p class="text-sm text-gray-500 mt-0.5">{{ __('إجمالي الطلاب المؤهلين:') }} {{ $eligibleStudents->total() }} {{ __('طالب') }}</p>
                 </div>
                 @if ($cleanableFilesCount > 0)
                     <form method="POST" action="{{ route('assignments.clean-files', [$subject, $assignment]) }}"
@@ -148,12 +143,13 @@
                         @forelse ($eligibleStudents as $student)
                             @php
                                 $sub = $submissions->get($student->id);
+                                $displayName = $student->pivot->student_name ?: $student->full_name;
                             @endphp
                             <tr class="hover:bg-gray-50/50 transition">
                                 <!-- Student Name & Phone -->
                                 <td class="px-6 py-4">
-                                    <div class="font-bold text-gray-900">{{ $student->full_name }}</div>
-                                    <div class="text-xs text-gray-500 font-mono">{{ $student->phone }}</div>
+                                    <div class="font-bold text-gray-900">{{ $displayName }}</div>
+                                    <div class="text-xs text-gray-500 font-mono" dir="ltr">{{ $student->phone }}</div>
                                 </td>
 
                                 <!-- Status -->
@@ -274,8 +270,18 @@
                                                 $subFileType = $subHasFile ? strtolower($sub->file_type) : '';
                                             @endphp
                                             <!-- Manual Override & Preview Modal Button -->
-                                            <button type="button" onclick="openOverrideModal({{ $sub->id }}, '{{ addslashes($student->full_name) }}', '{{ $sub->score ?? 0 }}', '{{ addslashes($sub->teacher_feedback ?? '') }}', '{{ $subPreviewUrl }}', '{{ $subDownloadUrl }}', '{{ $subFileType }}', '{{ addslashes($sub->original_filename ?? '') }}')"
-                                                    class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-lg transition flex items-center gap-1 shadow-sm"
+                                            <button type="button"
+                                                    data-submission-id="{{ $sub->id }}"
+                                                    data-student-name="{{ $displayName }}"
+                                                    data-score="{{ $sub->score ?? 0 }}"
+                                                    data-feedback="{{ $sub->teacher_feedback ?? '' }}"
+                                                    data-preview-url="{{ $subPreviewUrl }}"
+                                                    data-download-url="{{ $subDownloadUrl }}"
+                                                    data-file-type="{{ $subFileType }}"
+                                                    data-file-name="{{ $sub->original_filename ?? '' }}"
+                                                    onclick="openOverrideModalFromButton(this)"
+                                                    style="background-color:#4f46e5;color:#ffffff;"
+                                                    class="px-3 py-1.5 font-bold text-xs rounded-lg transition flex items-center gap-1 shadow-sm hover:opacity-95"
                                                     title="{{ __('معاينة الحل وتعديل الدرجة يدوياً') }}">
                                                 <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
                                                 <span>{{ __('معاينة وتصحيح') }}</span>
@@ -306,6 +312,11 @@
                     </tbody>
                 </table>
             </div>
+            @if ($eligibleStudents->hasPages())
+                <div class="px-6 py-4 border-t border-gray-100">
+                    {{ $eligibleStudents->links() }}
+                </div>
+            @endif
         </div>
     </div>
 
@@ -378,7 +389,7 @@
                             <button type="button" onclick="closeOverrideModal()" class="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-medium text-sm transition">
                                 {{ __('إلغاء') }}
                             </button>
-                            <button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm transition shadow-sm flex items-center gap-1.5">
+                            <button type="submit" style="background-color:#4f46e5;color:#ffffff;" class="px-6 py-2.5 rounded-xl font-bold text-sm transition shadow-sm flex items-center gap-1.5 hover:opacity-95">
                                 <i data-lucide="check" class="w-4 h-4"></i>
                                 <span>{{ __('اعتماد وحفظ الدرجة') }}</span>
                             </button>
@@ -390,9 +401,23 @@
     </div>
 
     <script>
+        function openOverrideModalFromButton(btn) {
+            const d = btn.dataset;
+            openOverrideModal(
+                d.submissionId || '',
+                d.studentName || '',
+                d.score || '0',
+                d.feedback || '',
+                d.previewUrl || '',
+                d.downloadUrl || '',
+                d.fileType || '',
+                d.fileName || ''
+            );
+        }
+
         function openOverrideModal(submissionId, studentName, currentScore, currentFeedback, previewUrl, downloadUrl, fileType, fileName) {
             const form = document.getElementById('overrideForm');
-            form.action = `{{ url("/subjects/{$subject->id}/assignments/{$assignment->id}/submissions") }}/${submissionId}/override`;
+            form.action = `{{ url("/subjects/{$subject->id}/assignments/{$assignment->id}/submissions") }}/${encodeURIComponent(submissionId)}/override`;
             document.getElementById('modalStudentName').textContent = studentName;
             document.getElementById('modalScore').value = currentScore;
             document.getElementById('modalTeacherFeedback').value = currentFeedback;
@@ -400,6 +425,7 @@
             const previewContainer = document.getElementById('modalPreviewContainer');
             const fileActions = document.getElementById('modalFileActions');
             fileActions.innerHTML = '';
+            previewContainer.innerHTML = '';
 
             if (!previewUrl) {
                 previewContainer.innerHTML = `
@@ -408,38 +434,54 @@
                         <p class="text-sm font-medium">{{ __('لا يوجد ملف متاح للمعاينة أو تم حذفه مسبقاً لتوفير المساحة.') }}</p>
                     </div>`;
             } else {
-                fileActions.innerHTML = `
-                    <a href="${previewUrl}" target="_blank" class="px-2.5 py-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition">
-                        <i data-lucide="external-link" class="w-3.5 h-3.5 text-blue-600"></i>
-                        <span>{{ __('فتح في نافذة جديدة') }}</span>
-                    </a>
-                    <a href="${downloadUrl}" class="px-2.5 py-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition">
-                        <i data-lucide="download" class="w-3.5 h-3.5 text-blue-600"></i>
-                        <span>{{ __('تحميل') }}</span>
-                    </a>`;
+                const openLink = document.createElement('a');
+                openLink.href = previewUrl;
+                openLink.target = '_blank';
+                openLink.rel = 'noopener noreferrer';
+                openLink.className = 'px-2.5 py-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition';
+                openLink.innerHTML = `<i data-lucide="external-link" class="w-3.5 h-3.5 text-indigo-600"></i><span>{{ __('فتح في نافذة جديدة') }}</span>`;
+
+                const dlLink = document.createElement('a');
+                dlLink.href = downloadUrl;
+                dlLink.className = 'px-2.5 py-1 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition';
+                dlLink.innerHTML = `<i data-lucide="download" class="w-3.5 h-3.5 text-indigo-600"></i><span>{{ __('تحميل') }}</span>`;
+
+                fileActions.appendChild(openLink);
+                fileActions.appendChild(dlLink);
 
                 const cleanType = (fileType || '').toLowerCase();
                 if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(cleanType)) {
-                    previewContainer.innerHTML = `
-                        <div class="w-full h-full flex items-center justify-center p-2">
-                            <img src="${previewUrl}" alt="Student solution" class="max-h-[460px] max-w-full object-contain rounded-lg shadow-sm border border-gray-100 cursor-zoom-in" onclick="window.open('${previewUrl}', '_blank')">
-                        </div>`;
+                    const wrap = document.createElement('div');
+                    wrap.className = 'w-full h-full flex items-center justify-center p-2';
+                    const img = document.createElement('img');
+                    img.src = previewUrl;
+                    img.alt = 'Student solution';
+                    img.className = 'max-h-[460px] max-w-full object-contain rounded-lg shadow-sm border border-gray-100 cursor-zoom-in';
+                    img.addEventListener('click', () => window.open(previewUrl, '_blank', 'noopener,noreferrer'));
+                    wrap.appendChild(img);
+                    previewContainer.appendChild(wrap);
                 } else if (cleanType === 'pdf') {
-                    previewContainer.innerHTML = `
-                        <iframe src="${previewUrl}#toolbar=0" class="w-full h-[460px] rounded-lg border-0" title="PDF Solution"></iframe>`;
+                    const iframe = document.createElement('iframe');
+                    iframe.src = `${previewUrl}#toolbar=0`;
+                    iframe.className = 'w-full h-[460px] rounded-lg border-0';
+                    iframe.title = 'PDF Solution';
+                    previewContainer.appendChild(iframe);
                 } else {
-                    previewContainer.innerHTML = `
-                        <div class="text-center p-8">
-                            <div class="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                                <i data-lucide="file-text" class="w-7 h-7"></i>
-                            </div>
-                            <p class="text-sm font-bold text-gray-800 mb-1">${fileName || 'مستند إجابة الطالب'}</p>
-                            <p class="text-xs text-gray-500 mb-4">{{ __('هذا الملف بصيغة Word / نصية، يمكنك تحميله أو فتحه مباشرة.') }}</p>
-                            <a href="${downloadUrl}" class="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition">
-                                <i data-lucide="download" class="w-4 h-4"></i>
-                                <span>{{ __('تحميل وفتح الملف') }}</span>
-                            </a>
-                        </div>`;
+                    const box = document.createElement('div');
+                    box.className = 'text-center p-8';
+                    box.innerHTML = `
+                        <div class="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                            <i data-lucide="file-text" class="w-7 h-7"></i>
+                        </div>
+                        <p class="js-file-name text-sm font-bold text-gray-800 mb-1"></p>
+                        <p class="text-xs text-gray-500 mb-4">{{ __('هذا الملف بصيغة Word / نصية، يمكنك تحميله أو فتحه مباشرة.') }}</p>
+                        <a class="js-dl-btn inline-flex items-center gap-1.5 px-4 py-2 text-white font-bold text-xs rounded-xl shadow-sm transition" style="background-color:#4f46e5;color:#ffffff;">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>{{ __('تحميل وفتح الملف') }}</span>
+                        </a>`;
+                    box.querySelector('.js-file-name').textContent = fileName || 'مستند إجابة الطالب';
+                    box.querySelector('.js-dl-btn').href = downloadUrl;
+                    previewContainer.appendChild(box);
                 }
             }
 
