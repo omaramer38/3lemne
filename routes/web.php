@@ -223,15 +223,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // Quiz routes for teachers
             Route::get('/subjects/{subject}/quizzes', [QuizController::class, 'index'])->name('quizzes.index');
             Route::get('/subjects/{subject}/quizzes/create', [QuizController::class, 'create'])->name('quizzes.create');
-            Route::post('/subjects/{subject}/quizzes', [QuizController::class, 'store'])->name('quizzes.store');
+            Route::post('/subjects/{subject}/quizzes', [QuizController::class, 'store'])->name('quizzes.store')->middleware('throttle:15,1');
             Route::get('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'show'])->name('quizzes.show');
             Route::get('/subjects/{subject}/quizzes/{quiz}/edit', [QuizController::class, 'edit'])->name('quizzes.edit');
-            Route::patch('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'update'])->name('quizzes.update');
-            Route::delete('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'destroy'])->name('quizzes.destroy');
+            Route::patch('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'update'])->name('quizzes.update')->middleware('throttle:15,1');
+            Route::delete('/subjects/{subject}/quizzes/{quiz}', [QuizController::class, 'destroy'])->name('quizzes.destroy')->middleware('throttle:20,1');
             Route::get('/subjects/{subject}/quizzes/{quiz}/results', [QuizController::class, 'results'])->name('quizzes.results');
             Route::get('/subjects/{subject}/quizzes/{quiz}/analysis', [QuizController::class, 'analysis'])->name('quizzes.analysis');
             Route::get('/subjects/{subject}/quizzes/{quiz}/attempts/{attempt}', [QuizController::class, 'showAttempt'])->name('quizzes.attempts.show');
-            Route::post('/subjects/{subject}/quizzes/{quiz}/attempts/{attempt}/responses/{response}/override', [QuizController::class, 'overrideEssayGrade'])->name('quizzes.attempts.responses.override');
+            Route::post('/subjects/{subject}/quizzes/{quiz}/attempts/{attempt}/responses/{response}/override', [QuizController::class, 'overrideEssayGrade'])->name('quizzes.attempts.responses.override')->middleware('throttle:30,1');
 
             // Assignment routes for teachers
             Route::get('/subjects/{subject}/assignments', [AssignmentController::class, 'index'])->name('assignments.index');

@@ -26,17 +26,51 @@ class QuizController extends Controller
                 'start_time' => __('System is currently under high load. Please schedule your quiz later to ensure stability.')
             ]);
         }
-        // Pre-fetch group and subject student counts in bulk to eliminate N+1 queries
-        $groupStudentCounts = DB::table('student_subjects')
-            ->whereNotNull('group_id')
-            ->selectRaw('group_id, count(*) as total')
-            ->groupBy('group_id')
-            ->pluck('total', 'group_id');
 
-        $subjectStudentCounts = DB::table('student_subjects')
-            ->selectRaw('subject_id, count(*) as total')
-            ->groupBy('subject_id')
-            ->pluck('total', 'subject_id');
+        // Only load active/upcoming quizzes belonging to THIS teacher (avoids loading all historical quizzes)
+        $now = Carbon::now();
+        $teacherQuizzesQuery = Quiz::where('user_id', Auth::id())
+            ->where(function ($q) use ($now) {
+                $q->where('end_time', '>', $now)
+                    ->orWhereHas('groups', fn ($gq) => $gq->where('group_quiz.end_time', '>', $now));
+            });
+
+        if ($excludeQuiz) {
+            $teacherQuizzesQuery->where('id', '!=', $excludeQuiz->id);
+        }
+
+        $existingQuizzes = $teacherQuizzesQuery->with('groups:id')->get();
+
+        // Scope student counts strictly to relevant subjects and groups (no platform-wide full-table scans)
+        $relevantSubjectIds = $existingQuizzes->pluck('subject_id')
+            ->push($subject->id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $relevantGroupIds = collect($validated['groups'] ?? [])
+            ->pluck('group_id')
+            ->merge($existingQuizzes->flatMap(fn ($q) => $q->groups->pluck('id')))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $groupStudentCounts = !empty($relevantGroupIds)
+            ? DB::table('student_subjects')
+                ->whereIn('group_id', $relevantGroupIds)
+                ->selectRaw('group_id, count(*) as total')
+                ->groupBy('group_id')
+                ->pluck('total', 'group_id')
+            : collect();
+
+        $subjectStudentCounts = !empty($relevantSubjectIds)
+            ? DB::table('student_subjects')
+                ->whereIn('subject_id', $relevantSubjectIds)
+                ->selectRaw('subject_id, count(*) as total')
+                ->groupBy('subject_id')
+                ->pluck('total', 'subject_id')
+            : collect();
 
         $proposedSlots = [];
         if (!empty($validated['groups'])) {
@@ -56,12 +90,8 @@ class QuizController extends Controller
             ];
         }
 
-        // Scope to this teacher's quizzes once — avoids re-querying inside the slots loop
-        $teacherQuizzesQuery = Quiz::whereHas('subject', fn ($q) => $q->where('user_id', Auth::id()));
-        if ($excludeQuiz) {
-            $teacherQuizzesQuery->where('id', '!=', $excludeQuiz->id);
-        }
-        $existingQuizzes = $teacherQuizzesQuery->with('groups')->get();
+        $teacherConcurrentLimit = 500;
+        $platformConcurrentLimit = 800;
 
         foreach ($proposedSlots as $slot) {
             $slotStart = $slot['start'];
@@ -87,28 +117,47 @@ class QuizController extends Controller
                 }
             }
 
-            if (($overlappingStudentsCount + $slot['student_count']) > 800) {
+            if (($overlappingStudentsCount + $slot['student_count']) > $teacherConcurrentLimit) {
                 throw ValidationException::withMessages([
-                    'start_time' => __('Sorry, the quiz cannot be added at this time because the total number of concurrent students in the system will exceed the allowed limit (800 students). Please choose another time.')
+                    'start_time' => __('Sorry, the quiz cannot be added at this time because your concurrent students exceed the allowed limit (500 students). Please choose another time.')
                 ]);
             }
 
-            // SMART LIMIT: Platform-wide concurrent limit > 500
-            $globalActiveStudents = DB::table('student_subjects')
-                ->whereIn('subject_id', function ($q) use ($slotStart, $slotEnd, $excludeQuiz) {
-                    $q->select('subject_id')
-                      ->from('quizzes')
-                      ->where('start_time', '<', $slotEnd)
-                      ->where('end_time', '>', $slotStart);
-                      
-                    if ($excludeQuiz) {
-                        $q->where('id', '!=', $excludeQuiz->id);
-                    }
-                })->count();
-                
-            if (($globalActiveStudents + $slot['student_count']) > 500) {
+            // Platform-wide concurrent limit across both regular quizzes and group-specific schedules
+            $globalSubjectIds = DB::table('quizzes')
+                ->where('start_time', '<', $slotEnd)
+                ->where('end_time', '>', $slotStart)
+                ->when($excludeQuiz, fn ($q) => $q->where('id', '!=', $excludeQuiz->id))
+                ->whereNotExists(function ($sub) {
+                    $sub->select(DB::raw(1))
+                        ->from('group_quiz')
+                        ->whereColumn('group_quiz.quiz_id', 'quizzes.id');
+                })
+                ->pluck('subject_id');
+
+            $globalGroupIds = DB::table('group_quiz')
+                ->where('start_time', '<', $slotEnd)
+                ->where('end_time', '>', $slotStart)
+                ->when($excludeQuiz, fn ($q) => $q->where('quiz_id', '!=', $excludeQuiz->id))
+                ->pluck('group_id');
+
+            $globalActiveStudents = 0;
+            if ($globalSubjectIds->isNotEmpty() || $globalGroupIds->isNotEmpty()) {
+                $globalActiveStudents = DB::table('student_subjects')
+                    ->where(function ($q) use ($globalSubjectIds, $globalGroupIds) {
+                        if ($globalSubjectIds->isNotEmpty()) {
+                            $q->whereIn('subject_id', $globalSubjectIds);
+                        }
+                        if ($globalGroupIds->isNotEmpty()) {
+                            $q->orWhereIn('group_id', $globalGroupIds);
+                        }
+                    })
+                    ->count();
+            }
+
+            if (($globalActiveStudents + $slot['student_count']) > $platformConcurrentLimit) {
                 throw ValidationException::withMessages([
-                    'start_time' => __('Too many active students expected platform-wide at this time (> 500). Please schedule your quiz later.')
+                    'start_time' => __('Too many active students expected platform-wide at this time (> 800). Please schedule your quiz later.')
                 ]);
             }
         }
@@ -129,11 +178,11 @@ class QuizController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'title' => 'required|string|max:255',
-            'description' => 'nullable|string',
+            'description' => 'nullable|string|max:500',
             'start_time' => 'required|date_format:Y-m-d\TH:i',
             'end_time' => 'required|date_format:Y-m-d\TH:i|after:start_time',
             'duration_minutes' => 'required|integer|min:1|max:480',
-            'questions' => 'required|array|min:1',
+            'questions' => 'required|array|min:1|max:100',
             'questions.*.type' => 'nullable|string|in:multiple_choice,essay',
             'questions.*.bank_question_id' => [
                 'nullable',
@@ -142,13 +191,15 @@ class QuizController extends Controller
             ],
             'questions.*.text' => 'required|string|max:1000',
             'questions.*.model_answer' => 'nullable|string|max:5000',
-            'questions.*.points' => 'required|numeric|min:0.5',
-            'questions.*.image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'questions.*.existing_image' => 'nullable|string',
-            'questions.*.options' => 'nullable|array',
-            'questions.*.correct_option' => 'nullable|integer|min:0',
-            'questions.*.correct_options' => 'nullable|array',
-            'groups' => 'nullable|array',
+            'questions.*.points' => 'required|numeric|min:0.5|max:1000',
+            'questions.*.image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120|dimensions:max_width=4000,max_height=4000',
+            'questions.*.existing_image' => 'nullable|string|max:255',
+            'questions.*.options' => 'nullable|array|max:6',
+            'questions.*.options.*.text' => 'nullable|string|max:500',
+            'questions.*.correct_option' => 'nullable|integer|min:0|max:5',
+            'questions.*.correct_options' => 'nullable|array|max:6',
+            'questions.*.correct_options.*' => 'integer|min:0|max:5',
+            'groups' => 'nullable|array|max:50',
             'groups.*.group_id' => [
                 'required',
                 'distinct',
@@ -165,12 +216,28 @@ class QuizController extends Controller
             'duration_minutes.min' => __('مدة الكويز يجب أن تكون دقيقة واحدة على الأقل.'),
             'questions.required' => __('يجب إضافة سؤال واحد على الأقل للكويز.'),
             'questions.min' => __('يجب إضافة سؤال واحد على الأقل للكويز.'),
+            'questions.max' => __('الحد الأقصى لعدد الأسئلة في الاختبار الواحد هو 100 سؤال.'),
             'questions.*.text.required' => __('نص السؤال مطلوب.'),
             'questions.*.points.required' => __('درجة السؤال مطلوبة.'),
             'questions.*.points.min' => __('درجة السؤال يجب أن تكون 0.5 على الأقل.'),
+            'questions.*.points.max' => __('درجة السؤال يجب ألا تتجاوز 1000.'),
         ]);
 
         $validator->after(function ($validator) use ($request) {
+            $duration = (int) $request->input('duration_minutes', 0);
+            $startRaw = $request->input('start_time');
+            $endRaw = $request->input('end_time');
+            if ($duration > 0 && $startRaw && $endRaw) {
+                try {
+                    $windowMinutes = Carbon::parse($startRaw)->diffInMinutes(Carbon::parse($endRaw), false);
+                    if ($windowMinutes > 0 && $duration > $windowMinutes) {
+                        $validator->errors()->add('duration_minutes', __('مدة الاختبار لا يمكن أن تكون أطول من الفترة الزمنية بين وقت البدء والانتهاء.'));
+                    }
+                } catch (\Throwable) {
+                    // Format errors already handled above
+                }
+            }
+
             $questions = $request->input('questions', []);
             foreach ($questions as $idx => $q) {
                 $qNumber = $idx + 1;
@@ -240,45 +307,58 @@ class QuizController extends Controller
 
     public function create(Subject $subject)
     {
-        $this->authorize('view', $subject);
-        $subject->loadMissing('units:id,subject_id,name');
+        $this->authorize('update', $subject);
+        $subject->loadMissing(['units:id,subject_id,name', 'groups:id,subject_id,name']);
         return view('quizzes.create', compact('subject'));
     }
 
     public function store(Request $request, Subject $subject)
     {
-        $this->authorize('view', $subject);
+        $this->authorize('update', $subject);
 
         $validated = $this->validateQuiz($request, $subject);
         $this->validateConcurrencyLimit($validated, $subject);
 
-        $quiz = $subject->quizzes()->create([
-            'user_id'          => Auth::id(),
-            'title'            => $validated['title'],
-            'description'      => $validated['description'] ?? null,
-            'start_time'       => $validated['start_time'],
-            'end_time'         => $validated['end_time'],
-            'duration_minutes' => $validated['duration_minutes'],
-            'total_score'      => 0, // will be updated after questions are saved
-        ]);
+        $uploadedImagePaths = [];
 
-        foreach ($validated['questions'] as $order => $questionData) {
-            $this->storeQuizQuestion($request, $subject, $quiz, $questionData, $order, false);
-        }
+        try {
+            $quiz = DB::transaction(function () use ($request, $subject, $validated, &$uploadedImagePaths) {
+                $quiz = $subject->quizzes()->create([
+                    'user_id'          => Auth::id(),
+                    'title'            => $validated['title'],
+                    'description'      => $validated['description'] ?? null,
+                    'start_time'       => $validated['start_time'],
+                    'end_time'         => $validated['end_time'],
+                    'duration_minutes' => $validated['duration_minutes'],
+                    'total_score'      => collect($validated['questions'])->sum('points'),
+                ]);
 
-        // Auto-calculate total_score as sum of all question points
-        $quiz->update(['total_score' => collect($validated['questions'])->sum('points')]);
+                foreach ($validated['questions'] as $order => $questionData) {
+                    $savedImage = $this->storeQuizQuestion($request, $subject, $quiz, $questionData, $order, true);
+                    if ($savedImage && str_starts_with($savedImage, "quizzes/{$quiz->id}/questions/")) {
+                        $uploadedImagePaths[] = $savedImage;
+                    }
+                }
 
-        $groupSyncData = [];
-        if (!empty($validated['groups'])) {
-            foreach ($validated['groups'] as $groupSetting) {
-                $groupSyncData[$groupSetting['group_id']] = [
-                    'start_time' => str_replace('T', ' ', $groupSetting['start_time']),
-                    'end_time' => str_replace('T', ' ', $groupSetting['end_time']),
-                ];
+                $groupSyncData = [];
+                if (!empty($validated['groups'])) {
+                    foreach ($validated['groups'] as $groupSetting) {
+                        $groupSyncData[$groupSetting['group_id']] = [
+                            'start_time' => str_replace('T', ' ', $groupSetting['start_time']),
+                            'end_time' => str_replace('T', ' ', $groupSetting['end_time']),
+                        ];
+                    }
+                }
+                $quiz->groups()->sync($groupSyncData);
+
+                return $quiz;
+            });
+        } catch (\Throwable $e) {
+            if (!empty($uploadedImagePaths)) {
+                Storage::disk('public')->delete($uploadedImagePaths);
             }
+            throw $e;
         }
-        $quiz->groups()->sync($groupSyncData);
 
         return redirect()->route('quizzes.show', [$subject, $quiz])
             ->with('success', __('Quiz created successfully!'));
@@ -316,44 +396,59 @@ class QuizController extends Controller
             ->pluck('image_path')
             ->all();
         $retainedImagePaths = [];
+        $newlyUploadedPaths = [];
 
-        $quiz->update([
-            'title'            => $validated['title'],
-            'description'      => $validated['description'] ?? null,
-            'start_time'       => $validated['start_time'],
-            'end_time'         => $validated['end_time'],
-            'duration_minutes' => $validated['duration_minutes'],
-            'total_score'      => 0, // will be updated after questions are saved
-        ]);
+        try {
+            DB::transaction(function () use ($request, $subject, $quiz, $validated, &$retainedImagePaths, &$newlyUploadedPaths) {
+                $quiz->update([
+                    'title'            => $validated['title'],
+                    'description'      => $validated['description'] ?? null,
+                    'start_time'       => $validated['start_time'],
+                    'end_time'         => $validated['end_time'],
+                    'duration_minutes' => $validated['duration_minutes'],
+                    'total_score'      => collect($validated['questions'])->sum('points'),
+                ]);
 
-        $quiz->bankQuestions()->detach();
-        $quiz->questions()->delete();
+                $quiz->bankQuestions()->detach();
+                $quiz->questions()->delete();
 
-        foreach ($validated['questions'] as $order => $questionData) {
-            $imagePath = $this->storeQuizQuestion($request, $subject, $quiz, $questionData, $order, true);
+                foreach ($validated['questions'] as $order => $questionData) {
+                    $hasNewFile = $request->hasFile("questions.{$order}.image");
+                    $imagePath = $this->storeQuizQuestion($request, $subject, $quiz, $questionData, $order, true);
 
-            if ($imagePath) {
-                $retainedImagePaths[] = $imagePath;
+                    if ($imagePath) {
+                        $retainedImagePaths[] = $imagePath;
+                        if ($hasNewFile) {
+                            $newlyUploadedPaths[] = $imagePath;
+                        }
+                    }
+                }
+
+                $groupSyncData = [];
+                if (!empty($validated['groups'])) {
+                    foreach ($validated['groups'] as $groupSetting) {
+                        $groupSyncData[$groupSetting['group_id']] = [
+                            'start_time' => str_replace('T', ' ', $groupSetting['start_time']),
+                            'end_time' => str_replace('T', ' ', $groupSetting['end_time']),
+                        ];
+                    }
+                }
+                $quiz->groups()->sync($groupSyncData);
+            });
+        } catch (\Throwable $e) {
+            if (!empty($newlyUploadedPaths)) {
+                Storage::disk('public')->delete($newlyUploadedPaths);
             }
+            throw $e;
         }
 
-        // Auto-calculate total_score as sum of all question points
-        $quiz->update(['total_score' => collect($validated['questions'])->sum('points')]);
-
-        foreach (array_diff($oldImagePaths, $retainedImagePaths) as $obsoleteImage) {
-            Storage::disk('public')->delete($obsoleteImage);
+        $obsoleteImages = array_filter(
+            array_diff($oldImagePaths, $retainedImagePaths),
+            fn ($path) => str_starts_with($path, "quizzes/{$quiz->id}/questions/")
+        );
+        if (!empty($obsoleteImages)) {
+            Storage::disk('public')->delete(array_values($obsoleteImages));
         }
-
-        $groupSyncData = [];
-        if (!empty($validated['groups'])) {
-            foreach ($validated['groups'] as $groupSetting) {
-                $groupSyncData[$groupSetting['group_id']] = [
-                    'start_time' => str_replace('T', ' ', $groupSetting['start_time']),
-                    'end_time' => str_replace('T', ' ', $groupSetting['end_time']),
-                ];
-            }
-        }
-        $quiz->groups()->sync($groupSyncData);
 
         return redirect()->route('quizzes.show', [$subject, $quiz])
             ->with('success', __('Quiz updated successfully!'));
@@ -664,9 +759,11 @@ class QuizController extends Controller
         if ($file) {
             $imagePath = $this->processImage($file, "quizzes/{$quiz->id}/questions");
         } elseif ($allowExistingImage && !empty($questionData['existing_image'])) {
-            $safePathPrefix = "quizzes/{$quiz->id}/questions/";
-            if (str_starts_with($questionData['existing_image'], $safePathPrefix)) {
-                $imagePath = $questionData['existing_image'];
+            $existing = (string) $questionData['existing_image'];
+            $safeQuizPrefix = "quizzes/{$quiz->id}/questions/";
+            $safeBankPrefix = "questions/{$subject->id}/";
+            if (!str_contains($existing, '..') && (str_starts_with($existing, $safeQuizPrefix) || str_starts_with($existing, $safeBankPrefix))) {
+                $imagePath = $existing;
             }
         }
 

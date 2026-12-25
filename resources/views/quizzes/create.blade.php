@@ -90,9 +90,9 @@
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                         <label for="start_time" class="block text-sm font-medium text-gray-700 mb-2">{{ __('Start Time') }}</label>
-                        <input type="datetime-local" id="start_time" name="start_time" required
+                        <input type="datetime-local" id="start_time" name="start_time" required dir="ltr"
                             value="{{ old('start_time', isset($quiz) ? $quiz->start_time->format('Y-m-d\\TH:i') : '') }}"
-                            class="w-full px-4 py-2 border @error('start_time') border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            class="w-full px-4 py-2 border @error('start_time') border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-start">
                         @error('start_time')
                             <p class="text-rose-600 text-sm mt-1 font-semibold">{{ $message }}</p>
                         @enderror
@@ -100,9 +100,9 @@
 
                     <div>
                         <label for="end_time" class="block text-sm font-medium text-gray-700 mb-2">{{ __('End Time') }}</label>
-                        <input type="datetime-local" id="end_time" name="end_time" required
+                        <input type="datetime-local" id="end_time" name="end_time" required dir="ltr"
                             value="{{ old('end_time', isset($quiz) ? $quiz->end_time->format('Y-m-d\\TH:i') : '') }}"
-                            class="w-full px-4 py-2 border @error('end_time') border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            class="w-full px-4 py-2 border @error('end_time') border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-start">
                         @error('end_time')
                             <p class="text-rose-600 text-sm mt-1 font-semibold">{{ $message }}</p>
                         @enderror
@@ -110,9 +110,9 @@
 
                     <div>
                         <label for="duration_minutes" class="block text-sm font-medium text-gray-700 mb-2">{{ __('Duration (minutes)') }}</label>
-                        <input type="number" id="duration_minutes" name="duration_minutes" required min="1" max="480"
+                        <input type="number" id="duration_minutes" name="duration_minutes" required min="1" max="480" dir="ltr"
                             value="{{ old('duration_minutes', $quiz->duration_minutes ?? 30) }}"
-                            class="w-full px-4 py-2 border @error('duration_minutes') border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            class="w-full px-4 py-2 border @error('duration_minutes') border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-start">
                         @error('duration_minutes')
                             <p class="text-rose-600 text-sm mt-1 font-semibold">{{ $message }}</p>
                         @enderror
@@ -230,11 +230,11 @@
                                     name="questions[{{ $index }}][bank_question_id]" value="{{ $bankQuestionId }}">
 
                                 <div class="md:col-span-4 flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
-                                    <label class="text-sm font-bold text-slate-700">{{ __('نوع السؤال (Question Type):') }}</label>
+                                    <label class="text-sm font-bold text-slate-700">{{ app()->getLocale() === 'ar' ? 'نوع السؤال:' : __('Question Type:') }}</label>
                                     <select name="questions[{{ $index }}][type]" onchange="toggleQuestionKind(this)"
                                         class="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-emerald-500 bg-white">
-                                        <option value="multiple_choice" {{ $questionType === 'multiple_choice' ? 'selected' : '' }}>{{ __('اختيار من متعدد (MCQ)') }}</option>
-                                        <option value="essay" {{ $isEssay ? 'selected' : '' }}>🤖 {{ __('سؤال مقالي (Essay - تصحيح تلقائي بالذكاء الاصطناعي)') }}</option>
+                                        <option value="multiple_choice" {{ $questionType === 'multiple_choice' ? 'selected' : '' }}>{{ app()->getLocale() === 'ar' ? 'اختيار من متعدد' : __('Multiple Choice') }}</option>
+                                        <option value="essay" {{ $isEssay ? 'selected' : '' }}>🤖 {{ app()->getLocale() === 'ar' ? 'سؤال مقالي (تصحيح ذكي)' : __('Essay (AI Graded)') }}</option>
                                     </select>
                                 </div>
 
@@ -248,8 +248,8 @@
                                     @enderror
                                 </div>
                                 <div class="md:col-span-1">
-                                    <label class="block text-sm font-medium text-gray-700 mb-2">{{ __('الدرجات (Points)') }}</label>
-                                    <input type="number" name="questions[{{ $index }}][points]" required min="0.5" step="0.5"
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">{{ app()->getLocale() === 'ar' ? 'الدرجات' : __('Points') }}</label>
+                                    <input type="number" name="questions[{{ $index }}][points]" required min="0.5" max="1000" step="0.5"
                                         value="{{ $question['points'] ?? '' }}"
                                         class="w-full px-4 py-2 border @error("questions.$index.points") border-rose-500 ring-2 ring-rose-200 @else border-gray-300 @enderror rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                                     @error("questions.$index.points")
@@ -261,13 +261,13 @@
                                     <label class="block text-sm font-bold text-slate-700 mb-2">
                                         🤖 {{ __('الإجابة النموذجية (سيعتمد عليها الذكاء الاصطناعي لتصحيح إجابات الطلاب):') }}
                                     </label>
-                                    <textarea name="questions[{{ $index }}][model_answer]" rows="3"
+                                    <textarea name="questions[{{ $index }}][model_answer]" rows="3" maxlength="5000"
                                         class="w-full px-5 py-3 border @error("questions.$index.model_answer") border-rose-500 ring-2 ring-rose-200 @else border-emerald-300 @enderror rounded-xl bg-emerald-50/20 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                         placeholder="{{ __('اكتب الإجابة النموذجية والعناصر المطلوبة بالتفصيل هنا...') }}" {{ $isEssay ? 'required' : 'disabled' }}>{{ $modelAnswer }}</textarea>
                                     @error("questions.$index.model_answer")
                                         <p class="text-rose-600 text-xs mt-1 font-semibold">{{ $message }}</p>
                                     @enderror
-                                    <p class="text-xs text-slate-500 mt-1">{{ __('سيقوم الـ LLM بمقارنة الإجابات المكتوبة بالنموذج وحساب الدرجة وتقديم تقييم وملاحظات للطالب.') }}</p>
+                                    <p class="text-xs text-slate-500 mt-1">{{ app()->getLocale() === 'ar' ? 'يقوم النظام بمقارنة إجابة الطالب بالإجابة النموذجية وحساب الدرجة مع ملاحظات واضحة.' : __('Automatically compares student answers with the model answer to suggest a score and feedback.') }}</p>
                                 </div>
 
                                 <div class="mcq-section md:col-span-4 {{ $isEssay ? 'hidden' : '' }}">
@@ -390,7 +390,12 @@
 
             const errorP = document.createElement('p');
             errorP.className = 'client-error-msg text-rose-600 text-xs mt-1.5 font-bold flex items-center gap-1';
-            errorP.innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-600"></span><span>${message}</span>`;
+            const dot = document.createElement('span');
+            dot.className = 'inline-block w-1.5 h-1.5 rounded-full bg-rose-600';
+            const textSpan = document.createElement('span');
+            textSpan.textContent = message;
+            errorP.appendChild(dot);
+            errorP.appendChild(textSpan);
             parent.appendChild(errorP);
 
             const clearHandler = function() {
@@ -554,11 +559,11 @@
                         <input type="hidden" data-role="bank-question-id" name="questions[${qi}][bank_question_id]" value="">
                         
                         <div class="md:col-span-4 flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
-                            <label class="text-sm font-bold text-slate-700">{{ __('نوع السؤال (Question Type):') }}</label>
+                            <label class="text-sm font-bold text-slate-700">{{ app()->getLocale() === 'ar' ? 'نوع السؤال:' : __('Question Type:') }}</label>
                             <select name="questions[${qi}][type]" onchange="toggleQuestionKind(this)"
                                 class="px-4 py-2 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-emerald-500 bg-white">
-                                <option value="multiple_choice">{{ __('اختيار من متعدد (MCQ)') }}</option>
-                                <option value="essay">🤖 {{ __('سؤال مقالي (Essay - تصحيح تلقائي بالذكاء الاصطناعي)') }}</option>
+                                <option value="multiple_choice">{{ app()->getLocale() === 'ar' ? 'اختيار من متعدد' : __('Multiple Choice') }}</option>
+                                <option value="essay">🤖 {{ app()->getLocale() === 'ar' ? 'سؤال مقالي (تصحيح ذكي)' : __('Essay (AI Graded)') }}</option>
                             </select>
                         </div>
 
@@ -569,8 +574,8 @@
                                 rows="4" placeholder="{{ __('Type your question here...') }}"></textarea>
                         </div>
                         <div class="md:col-span-1">
-                            <label class="block text-sm font-medium text-gray-700 mb-2">{{ __('الدرجات (Points)') }}</label>
-                            <input type="number" name="questions[${qi}][points]" min="0.5" step="0.5" value="1"
+                            <label class="block text-sm font-medium text-gray-700 mb-2">{{ app()->getLocale() === 'ar' ? 'الدرجات' : __('Points') }}</label>
+                            <input type="number" name="questions[${qi}][points]" min="0.5" max="1000" step="0.5" value="1"
                                 class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                         </div>
 
@@ -578,10 +583,10 @@
                             <label class="block text-sm font-bold text-slate-700 mb-2">
                                 🤖 {{ __('الإجابة النموذجية (سيعتمد عليها الذكاء الاصطناعي لتصحيح إجابات الطلاب):') }}
                             </label>
-                            <textarea name="questions[${qi}][model_answer]" rows="3" disabled
+                            <textarea name="questions[${qi}][model_answer]" rows="3" maxlength="5000" disabled
                                 class="w-full px-5 py-3 border border-emerald-300 rounded-xl bg-emerald-50/20 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                 placeholder="{{ __('اكتب الإجابة النموذجية والعناصر المطلوبة بالتفصيل هنا...') }}"></textarea>
-                            <p class="text-xs text-slate-500 mt-1">{{ __('سيقوم الـ LLM بمقارنة الإجابات المكتوبة بالنموذج وحساب الدرجة وتقديم تقييم وملاحظات للطالب.') }}</p>
+                            <p class="text-xs text-slate-500 mt-1">{{ app()->getLocale() === 'ar' ? 'يقوم النظام بمقارنة إجابة الطالب بالإجابة النموذجية وحساب الدرجة مع ملاحظات واضحة.' : __('Automatically compares student answers with the model answer to suggest a score and feedback.') }}</p>
                         </div>
 
                         <div class="mcq-section md:col-span-4">
@@ -724,9 +729,40 @@
 
             // 4. Duration
             const durationInput = document.getElementById('duration_minutes');
-            if (!durationInput.value || parseInt(durationInput.value) < 1) {
+            const parsedDuration = parseInt(durationInput.value, 10);
+            if (!durationInput.value || isNaN(parsedDuration) || parsedDuration < 1 || parsedDuration > 480) {
                 setError(durationInput, '{{ __("يرجى تحديد مدة الكويز بالدقائق (دقيقة واحدة على الأقل).") }}');
+            } else if (startTimeInput.value && endTimeInput.value) {
+                const windowMinutes = (new Date(endTimeInput.value) - new Date(startTimeInput.value)) / 60000;
+                if (windowMinutes > 0 && parsedDuration > windowMinutes) {
+                    setError(durationInput, @json(app()->getLocale() === 'ar' ? 'مدة الاختبار لا يمكن أن تتجاوز الفترة بين وقت البدء والانتهاء.' : 'Duration cannot exceed the time window between start and end time.'));
+                }
             }
+
+            // 4b. Group Specific Timings
+            const seenGroups = new Set();
+            document.querySelectorAll('.group-assignment-row').forEach((row) => {
+                const groupSelect = row.querySelector('select[name$="[group_id]"]');
+                const gStart = row.querySelector('input[name$="[start_time]"]');
+                const gEnd = row.querySelector('input[name$="[end_time]"]');
+
+                if (!groupSelect?.value) {
+                    setError(groupSelect, @json(app()->getLocale() === 'ar' ? 'يرجى اختيار المجموعة.' : 'Please select a group.'));
+                } else if (seenGroups.has(groupSelect.value)) {
+                    setError(groupSelect, @json(app()->getLocale() === 'ar' ? 'تم تكرار نفس المجموعة أكثر من مرة.' : 'Duplicate group selected.'));
+                } else {
+                    seenGroups.add(groupSelect.value);
+                }
+
+                if (!gStart?.value) {
+                    setError(gStart, '{{ __("يرجى تحديد وقت بدء الكويز.") }}');
+                }
+                if (!gEnd?.value) {
+                    setError(gEnd, '{{ __("يرجى تحديد وقت نهاية الكويز.") }}');
+                } else if (gStart?.value && new Date(gEnd.value) <= new Date(gStart.value)) {
+                    setError(gEnd, '{{ __("وقت نهاية الكويز يجب أن يكون بعد وقت البدء.") }}');
+                }
+            });
 
             // 5. Questions
             const questionItems = document.querySelectorAll('.question-item');
@@ -826,13 +862,16 @@
             }
         });
 
+        const subjectGroupsList = @json($subject->groups->map(fn ($g) => ['id' => $g->id, 'name' => $g->name])->values()->all(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
         let groupAssignmentCount = {{ count(old('groups', $quiz->groups ?? [])) }};
         function addGroupAssignment() {
             const container = document.getElementById('groupAssignmentsContainer');
             const row = document.createElement('div');
             row.className = 'group-assignment-row grid grid-cols-1 md:grid-cols-4 gap-4 items-end bg-gray-50 p-4 rounded-lg';
-            
-            const groupOptions = `@foreach($subject->groups as $group)<option value="{{ $group->id }}">{{ $group->name }}</option>@endforeach`;
+
+            const groupOptions = subjectGroupsList
+                .map(g => `<option value="${escapeAttr(String(g.id))}">${escapeHtml(String(g.name))}</option>`)
+                .join('');
 
             row.innerHTML = `
                 <div class="md:col-span-1">
@@ -844,11 +883,11 @@
                 </div>
                 <div class="md:col-span-1">
                     <label class="block text-sm font-medium text-gray-700 mb-2">{{ __('Start Time') }}</label>
-                    <input type="datetime-local" name="groups[${groupAssignmentCount}][start_time]" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="datetime-local" name="groups[${groupAssignmentCount}][start_time]" required dir="ltr" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-start">
                 </div>
                 <div class="md:col-span-1">
                     <label class="block text-sm font-medium text-gray-700 mb-2">{{ __('End Time') }}</label>
-                    <input type="datetime-local" name="groups[${groupAssignmentCount}][end_time]" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="datetime-local" name="groups[${groupAssignmentCount}][end_time]" required dir="ltr" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-start">
                 </div>
                 <div class="md:col-span-1 flex justify-end">
                     <button type="button" onclick="this.closest('.group-assignment-row').remove()" class="text-red-600 hover:text-red-700 pb-2">
@@ -886,13 +925,19 @@
 
         function searchBankQuestions(query) {
             const resultsEl = document.getElementById('bankSearchResults');
-            resultsEl.innerHTML = '<p class="text-center text-gray-400 py-8">Loading...</p>';
+            resultsEl.innerHTML = `<p class="text-center text-gray-400 py-8">${escapeHtml(@json(app()->getLocale() === 'ar' ? 'جاري التحميل...' : 'Loading...'))}</p>`;
+
+            const existingBankIds = new Set(
+                Array.from(document.querySelectorAll('input[data-role="bank-question-id"]'))
+                    .map(el => String(el.value || ''))
+                    .filter(Boolean)
+            );
 
             const unitFilter = document.getElementById('bankUnitFilter')?.value;
-        const unitParam = unitFilter === 'general' ? 'unit_id=general' : (unitFilter ? `unit_id=${encodeURIComponent(unitFilter)}` : '');
-        const queryString = [`q=${encodeURIComponent(query)}`, 'limit=50', unitParam].filter(Boolean).join('&');
+            const unitParam = unitFilter === 'general' ? 'unit_id=general' : (unitFilter ? `unit_id=${encodeURIComponent(unitFilter)}` : '');
+            const queryString = [`q=${encodeURIComponent(query)}`, 'limit=50', unitParam].filter(Boolean).join('&');
 
-        fetch(`${bankApiUrl}?${queryString}`, {
+            fetch(`${bankApiUrl}?${queryString}`, {
                 headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
             })
             .then(r => {
@@ -901,30 +946,44 @@
             })
             .then(data => {
                 if (!data.questions || data.questions.length === 0) {
-                    resultsEl.innerHTML = `<p class="text-center text-gray-400 py-8">${query ? '{{ __("No questions found matching your search") }}' : '{{ __("The question bank for this subject is currently empty") }}'}</p>`;
+                    resultsEl.innerHTML = `<p class="text-center text-gray-400 py-8">${escapeHtml(query ? @json(__('No questions found matching your search')) : @json(__('The question bank for this subject is currently empty')))}</p>`;
                     return;
                 }
                 resultsEl.innerHTML = '';
                 data.questions.forEach(q => {
+                    const alreadyAdded = existingBankIds.has(String(q.id));
                     const div = document.createElement('div');
-                    div.className = 'p-4 border border-gray-200 rounded-xl hover:border-indigo-300 hover:bg-indigo-50/30 cursor-pointer transition';
+                    div.className = alreadyAdded
+                        ? 'p-4 border border-emerald-200 bg-emerald-50/40 rounded-xl opacity-75 cursor-not-allowed'
+                        : 'p-4 border border-gray-200 rounded-xl hover:border-indigo-300 hover:bg-indigo-50/30 cursor-pointer transition';
                     const answersHtml = q.answers.map(a =>
                         `<span class="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-lg ${a.is_correct ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600'}">` +
-                        `${a.is_correct ? '✓' : '○'} ${escapeHtml(a.text.substring(0, 40))}</span>`
+                        `${a.is_correct ? '✓' : '○'} ${escapeHtml(String(a.text).substring(0, 40))}</span>`
                     ).join(' ');
+                    const addedBadge = alreadyAdded
+                        ? `<span class="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 ms-2">${escapeHtml(@json(app()->getLocale() === 'ar' ? 'مُضاف بالفعل' : 'Already added'))}</span>`
+                        : '';
                     div.innerHTML = `
-                        <p class="font-medium text-slate-800 text-sm mb-2">${escapeHtml(q.question_text.substring(0, 200))}</p>
+                        <p class="font-medium text-slate-800 text-sm mb-2">${escapeHtml(String(q.question_text).substring(0, 200))}${addedBadge}</p>
                         <div class="flex flex-wrap gap-1">${answersHtml}</div>
                     `;
-                    div.addEventListener('click', () => addBankQuestionToForm(q));
+                    if (!alreadyAdded) {
+                        div.addEventListener('click', () => addBankQuestionToForm(q));
+                    }
                     resultsEl.appendChild(div);
                 });
             })
             .catch((err) => {
                 console.error(err);
-                resultsEl.innerHTML = '<p class="text-center text-red-400 py-8">{{ __("Failed to load questions. Please check your connection or try again later.") }}</p>';
+                resultsEl.innerHTML = `<p class="text-center text-red-400 py-8">${escapeHtml(@json(__('Failed to load questions. Please check your connection or try again later.')))}</p>`;
             });
         }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeBankModal();
+            }
+        });
 
         function addBankQuestionToForm(bankQuestion) {
             const container = document.getElementById('questionsContainer');
@@ -941,7 +1000,7 @@
                 optionsHtml += `
                     <div class="option-item flex items-center gap-3 sm:gap-4 bg-white dark:bg-slate-900 p-3 sm:p-2 rounded-[1.25rem] border border-slate-200 dark:border-slate-800 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/10 transition-premium shadow-sm mb-3">
                         <div class="flex-shrink-0 ms-1 sm:ms-2 flex items-center justify-center h-full">
-                            <input type="${inputType}" name="${inputName}" value="${optIdx}" ${checkedAttr} ${isMultiple ? '' : 'required'} class="${isMultiple ? 'premium-checkbox' : 'premium-radio'}">
+                            <input type="${inputType}" name="${inputName}" value="${optIdx}" ${checkedAttr} class="${isMultiple ? 'premium-checkbox' : 'premium-radio'}">
                         </div>
                         <input type="text" name="questions[${qi}][options][${optIdx}][text]" maxlength="500" required
                             value="${escapeAttr(answer.text)}"
@@ -975,7 +1034,7 @@
                     </div>
                     <div class="md:col-span-1">
                         <label class="block text-sm font-medium text-gray-700 mb-2">{{ __('Points') }}</label>
-                        <input type="number" name="questions[${qi}][points]" required min="0" step="0.5" value="${bankQuestion.points ?? ''}"
+                        <input type="number" name="questions[${qi}][points]" required min="0.5" max="1000" step="0.5" value="${bankQuestion.points ?? 1}"
                             class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                     </div>
                     <div class="md:col-span-4">
@@ -990,7 +1049,8 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">{{ __('Question Image (Optional)') }}</label>
-                    <input type="hidden" data-role="existing-image" name="questions[${qi}][existing_image]" value="">
+                    ${bankQuestion.image_url ? `<div class="mb-3"><img src="${escapeAttr(String(bankQuestion.image_url))}" alt="Question image" class="max-h-56 rounded-lg border border-gray-200 object-contain"></div>` : ''}
+                    <input type="hidden" data-role="existing-image" name="questions[${qi}][existing_image]" value="${escapeAttr(String(bankQuestion.image_path || ''))}">
                     <input type="file" name="questions[${qi}][image]" accept="image/*"
                         class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <p class="mt-2 text-xs text-gray-500">{{ __('PNG, JPG, WEBP up to 5MB.') }}</p>
@@ -1022,17 +1082,19 @@
             return text.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         }
 
-        document.getElementById('questionsContainer').addEventListener('input', function (event) {
-            if (!event.target.matches('textarea[name*="[text]"], input[name*="[options]"][type="text"], input[type="radio"]')) {
-                return;
-            }
+        ['input', 'change'].forEach((eventName) => {
+            document.getElementById('questionsContainer').addEventListener(eventName, function (event) {
+                if (!event.target.matches('textarea[name*="[text]"], input[name*="[options]"][type="text"], input[type="radio"], input[type="checkbox"]')) {
+                    return;
+                }
 
-            const questionItem = event.target.closest('.question-item');
-            const bankQuestionInput = questionItem?.querySelector('input[data-role="bank-question-id"]');
+                const questionItem = event.target.closest('.question-item');
+                const bankQuestionInput = questionItem?.querySelector('input[data-role="bank-question-id"]');
 
-            if (bankQuestionInput) {
-                bankQuestionInput.value = '';
-            }
+                if (bankQuestionInput) {
+                    bankQuestionInput.value = '';
+                }
+            });
         });
     </script>
 
