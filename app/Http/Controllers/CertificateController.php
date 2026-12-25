@@ -15,6 +15,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -390,7 +391,9 @@ class CertificateController extends Controller
     public function subjectStudentReportPdf(Request $request, Subject $subject, Student $student)
     {
         $this->authorize('view', $subject);
-        abort_unless($student->isEnrolledInSubject($subject), 404);
+
+        $studentWithPivot = $subject->students()->whereKey($student->id)->first();
+        abort_unless($studentWithPivot, 404);
 
         $lang = in_array($request->query('lang'), ['ar', 'en'], true)
             ? $request->query('lang')
@@ -398,15 +401,28 @@ class CertificateController extends Controller
 
         $subject->loadMissing('teacher:id,name');
 
+        // Apply per-teacher overrides (student_name & parents_phone) in memory without mutating DB
+        $displayName = $studentWithPivot->pivot->student_name ?: $student->full_name;
+        $displayParentsPhone = $studentWithPivot->pivot->parents_phone ?: $student->parents_phone;
+        $studentGroupId = $studentWithPivot->pivot->group_id;
+
+        $groupName = $studentGroupId
+            ? DB::table('groups')->where('id', $studentGroupId)->value('name')
+            : null;
+
         $quizzes = $subject->quizzes()
             ->where('is_active', true)
             ->orderByDesc('start_time')
             ->get(['id', 'title', 'start_time', 'end_time', 'total_score']);
 
-        $attemptsByQuiz = QuizAttempt::where('student_id', $student->id)
-            ->whereIn('quiz_id', $quizzes->pluck('id'))
-            ->get()
-            ->keyBy('quiz_id');
+        $quizIds = $quizzes->pluck('id');
+
+        $attemptsByQuiz = $quizIds->isNotEmpty()
+            ? QuizAttempt::where('student_id', $student->id)
+                ->whereIn('quiz_id', $quizIds)
+                ->get(['id', 'quiz_id', 'student_id', 'score', 'status', 'is_completed', 'started_at', 'submitted_at'])
+                ->keyBy('quiz_id')
+            : collect();
 
         $submissions = AssignmentSubmission::where('student_id', $student->id)
             ->whereHas('assignment', fn ($q) => $q->where('subject_id', $subject->id))
@@ -419,6 +435,102 @@ class CertificateController extends Controller
             ->where('is_active', true)
             ->orderByDesc('due_time')
             ->get(['id', 'title', 'due_time', 'total_points']);
+
+        // Cache subject-wide quiz benchmarks for 5 min (works on database/file cache & Redis)
+        $subjectBenchmarks = Cache::remember("subject_report_benchmarks:{$subject->id}", now()->addMinutes(5), function () use ($subject, $quizIds) {
+            if ($quizIds->isEmpty()) {
+                return [
+                    'per_quiz_avg' => [],
+                    'class_avg_pct' => null,
+                    'highest_pct' => null,
+                    'student_avgs' => [],
+                ];
+            }
+
+            $perQuizAvg = DB::table('quiz_attempts')
+                ->whereIn('quiz_id', $quizIds)
+                ->where('is_completed', true)
+                ->whereNotNull('score')
+                ->groupBy('quiz_id')
+                ->selectRaw('quiz_id, AVG(score) as avg_score, COUNT(*) as attempts_count')
+                ->get()
+                ->mapWithKeys(fn ($row) => [$row->quiz_id => round((float) $row->avg_score, 1)])
+                ->all();
+
+            $studentAvgs = DB::table('quiz_attempts')
+                ->join('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
+                ->where('quizzes.subject_id', $subject->id)
+                ->where('quizzes.is_active', true)
+                ->where('quizzes.total_score', '>', 0)
+                ->where('quiz_attempts.is_completed', true)
+                ->whereNotNull('quiz_attempts.score')
+                ->groupBy('quiz_attempts.student_id')
+                ->selectRaw('quiz_attempts.student_id, AVG(CASE WHEN (quiz_attempts.score * 1.0) / quizzes.total_score > 1 THEN 100 ELSE ((quiz_attempts.score * 1.0) / quizzes.total_score) * 100 END) as avg_pct')
+                ->pluck('avg_pct', 'student_id')
+                ->map(fn ($v) => round((float) $v, 1))
+                ->all();
+
+            $classAvgPct = count($studentAvgs) > 0 ? round(array_sum($studentAvgs) / count($studentAvgs)) : null;
+            $highestPct = count($studentAvgs) > 0 ? round(max($studentAvgs)) : null;
+
+            return [
+                'per_quiz_avg' => $perQuizAvg,
+                'class_avg_pct' => $classAvgPct,
+                'highest_pct' => $highestPct,
+                'student_avgs' => $studentAvgs,
+            ];
+        });
+
+        // Compute student percentile rank from cached map (O(N) in PHP, 0 DB queries)
+        $studentRankPercentile = null;
+        $studentRankPosition = null;
+        $rankedCount = count($subjectBenchmarks['student_avgs']);
+        if ($rankedCount > 0 && isset($subjectBenchmarks['student_avgs'][$student->id])) {
+            $myPct = $subjectBenchmarks['student_avgs'][$student->id];
+            $betterOrEqual = collect($subjectBenchmarks['student_avgs'])->filter(fn ($pct) => $pct >= $myPct)->count();
+            $higherCount = collect($subjectBenchmarks['student_avgs'])->filter(fn ($pct) => $pct > $myPct)->count();
+            $studentRankPosition = $higherCount + 1;
+            $studentRankPercentile = (int) max(1, min(100, ceil(($betterOrEqual / $rankedCount) * 100)));
+        }
+
+        // Fast SQL aggregates for video watch coverage & total sessions (0 raw rows loaded!)
+        $totalActiveMaterials = (int) DB::table('materiales')
+            ->where('subject_id', $subject->id)
+            ->where('is_active', true)
+            ->count();
+
+        $watchedMaterialsCount = $totalActiveMaterials > 0
+            ? (int) DB::table('video_views')
+                ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
+                ->where('video_views.student_id', $student->id)
+                ->where('materiales.subject_id', $subject->id)
+                ->where('materiales.is_active', true)
+                ->distinct('video_views.material_id')
+                ->count('video_views.material_id')
+            : 0;
+
+        $totalSessionsCount = (int) DB::table('user_sessions')
+            ->where('subject_id', $subject->id)
+            ->count();
+
+        $totalVideoViewsCount = (int) DB::table('video_views')
+            ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
+            ->where('video_views.student_id', $student->id)
+            ->where('materiales.subject_id', $subject->id)
+            ->count();
+
+        $videoCoveragePct = $totalActiveMaterials > 0
+            ? (int) min(100, round(($watchedMaterialsCount / $totalActiveMaterials) * 100))
+            : null;
+
+        // Check monthly payment status (1 lightweight EXISTS query)
+        $hasPaidThisMonth = DB::table('student_payments')
+            ->where('student_id', $student->id)
+            ->where('subject_id', $subject->id)
+            ->where('type', 'monthly')
+            ->whereNotNull('paid_at')
+            ->whereBetween('paid_at', [now()->startOfMonth()->toDateTimeString(), now()->endOfMonth()->toDateTimeString()])
+            ->exists();
 
         $unitEvaluations = DB::table('quiz_responses')
             ->join('quiz_attempts', 'quiz_responses.quiz_attempt_id', '=', 'quiz_attempts.id')
@@ -446,6 +558,7 @@ class CertificateController extends Controller
         $certificates = StudentCertificate::where('student_id', $student->id)
             ->where('teacher_id', $subject->user_id)
             ->where(fn ($q) => $q->where('subject_id', $subject->id)->orWhereNull('subject_id'))
+            ->with('template:id,title')
             ->latest('issued_at')
             ->get();
 
@@ -458,6 +571,10 @@ class CertificateController extends Controller
         $pdf = Pdf::loadView('students.subject-report-pdf', [
             'subject' => $subject,
             'student' => $student,
+            'displayName' => $displayName,
+            'displayParentsPhone' => $displayParentsPhone,
+            'groupName' => $groupName,
+            'hasPaidThisMonth' => $hasPaidThisMonth,
             'quizzes' => $quizzes,
             'attemptsByQuiz' => $attemptsByQuiz,
             'submissions' => $submissions,
@@ -467,8 +584,19 @@ class CertificateController extends Controller
             'certificates' => $certificates,
             'avgQuizScore' => $avgQuizScore,
             'avgAssignmentScore' => $avgAssignmentScore,
+            'perQuizAvg' => $subjectBenchmarks['per_quiz_avg'],
+            'classAvgPct' => $subjectBenchmarks['class_avg_pct'],
+            'highestPct' => $subjectBenchmarks['highest_pct'],
+            'studentRankPercentile' => $studentRankPercentile,
+            'studentRankPosition' => $studentRankPosition,
+            'rankedCount' => $rankedCount,
+            'totalActiveMaterials' => $totalActiveMaterials,
+            'watchedMaterialsCount' => $watchedMaterialsCount,
+            'totalVideoViewsCount' => $totalVideoViewsCount,
+            'videoCoveragePct' => $videoCoveragePct,
+            'totalSessionsCount' => $totalSessionsCount,
             'lang' => $lang,
-        ])->setPaper('a4');
+        ])->setPaper('a4', 'portrait');
 
         return $pdf->download("parent-report-{$subject->id}-{$student->id}-{$lang}.pdf");
     }
