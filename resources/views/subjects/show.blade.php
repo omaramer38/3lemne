@@ -7,7 +7,7 @@
         <div>
             <div class="flex items-center gap-3 mb-2">
                 <a href="{{ route('subjects.index') }}" class="text-blue-600 hover:text-blue-700">
-                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                    <i data-lucide="{{ app()->getLocale() === 'ar' ? 'arrow-right' : 'arrow-left' }}" class="w-5 h-5"></i>
                 </a>
                 <h1 class="text-3xl font-bold text-gray-800">{{ $subject->name }}</h1>
             </div>
@@ -33,7 +33,7 @@
     <!-- Tabs -->
     <div class="border-b border-gray-200 overflow-x-auto">
         <nav class="flex gap-8 whitespace-nowrap">
-            @foreach(['sessions' => __('Sessions'), 'students' => __('Students'), 'groups' => __('Groups'), 'playlists' => __('Playlists'), 'materials' => __('Materials'), 'quizzes' => __('Quizzes'), 'assignments' => __('Assignments'), 'analytics' => __('Analytics')] as $id => $label)
+            @foreach(['sessions' => __('Sessions'), 'students' => __('Students'), 'groups' => __('Groups'), 'playlists' => __('Playlists'), 'materials' => __('Materials'), 'quizzes' => __('Quizzes'), 'assignments' => (app()->getLocale() === 'ar' ? 'الواجبات' : 'Assignments'), 'analytics' => __('Analytics')] as $id => $label)
                 <button onclick="switchTab('{{ $id }}')" 
                     class="tab-btn py-4 px-1 border-b-2 font-medium text-sm transition" 
                     data-tab="{{ $id }}">
@@ -56,8 +56,10 @@
                             </span>
                         </div>
                         <div class="space-y-2 text-sm text-gray-500">
-                            <p class="flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4"></i> {{ $session->date?->format('d M Y') ?? __('No date') }}</p>
-                            <p class="flex items-center gap-2"><i data-lucide="map-pin" class="w-4 h-4"></i> {{ $session->location }}</p>
+                            <p class="flex items-center gap-2"><i data-lucide="calendar" class="w-4 h-4"></i> {{ $session->date?->translatedFormat('d M Y') ?? __('No date') }}</p>
+                            @if(!empty($session->location))
+                                <p class="flex items-center gap-2"><i data-lucide="map-pin" class="w-4 h-4"></i> {{ $session->location }}</p>
+                            @endif
                         </div>
                         <div class="mt-4 pt-4 border-t border-gray-50 flex justify-end">
                             <form action="{{ route('sessions.cancel', $session) }}" method="POST">
@@ -100,13 +102,14 @@
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="studentsList">
                 @forelse($subject->students as $student)
                 @php
-                    $paidThisMonth = $student->payments->contains(function ($payment) use ($subject) {
-                        return $payment->subject_id === $subject->id 
-                            && $payment->paid_at 
-                            && $payment->paid_at->month === now()->month;
+                    $currentMonth = now()->month;
+                    $currentYear = now()->year;
+                    $paidThisMonth = $student->payments->contains(function ($payment) use ($subject, $currentMonth, $currentYear) {
+                        return (int) $payment->subject_id === (int) $subject->id
+                            && $payment->paid_at
+                            && $payment->paid_at->month === $currentMonth
+                            && $payment->paid_at->year === $currentYear;
                     });
-
-                    $group = $student->group ?? null; // لو عندك relation group
                 @endphp
 
                 <div class="student-card bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center"
@@ -127,7 +130,7 @@
 
                             <!-- Group -->
                             <p class="text-xs text-gray-500">
-                                {{ $subject->groups->firstWhere('id', $student->pivot->group_id)?->name ?? __('No Group') }}
+                                {{ ($groupsById ?? $subject->groups->keyBy('id'))->get($student->pivot->group_id)?->name ?? __('No Group') }}
                             </p>
 
                             <!-- Payment status -->
@@ -192,7 +195,7 @@
                                     {{ __('Edit') }}
                                 </button>
                                 <button onclick="openAddVideoToPlaylistModal({{ $playlist->id }})" class="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700">{{ __('Add Video') }}</button>
-                                <form action="{{ route('playlists.destroy', $playlist) }}" method="POST">
+                                <form action="{{ route('playlists.destroy', $playlist) }}" method="POST" onsubmit="return confirm(@json(__('Are you sure you want to delete this playlist?')))">
                                     @csrf @method('DELETE')
                                     <button type="submit" class="p-2 text-gray-400 hover:text-red-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                                 </form>
@@ -228,7 +231,7 @@
                                                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
                                             </a>
                                         @endif
-                                        <form action="{{ route('materials.destroy', $material) }}" method="POST">
+                                        <form action="{{ route('materials.destroy', $material) }}" method="POST" onsubmit="return confirm(@json(__('Are you sure you want to delete this material?')))">
                                             @csrf @method('DELETE')
                                             <button type="submit"
                                                     title="{{ __('Delete') }}"
@@ -1414,27 +1417,50 @@ function buildAnalyticsTableRows() {
     return rows;
 }
 
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, function (char) {
+        return {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;',
+        }[char];
+    });
+}
+
 function generateAnalyticsRowHtml(row) {
+    const playlistName = escapeHtml(row.playlist_name);
+    const studentName = escapeHtml(row.student?.full_name || analyticsTranslations.noData);
+    const groupName = escapeHtml(row.student?.group_name || @json(__('No Group')));
+    const progressLabel = escapeHtml(row.progress_label);
+    const touched = Number(row.touched_materials) || 0;
+    const totalVideos = Number(row.total_videos) || 0;
+    const lastViewed = row.last_viewed_at ? escapeHtml(new Date(row.last_viewed_at).toLocaleString()) : escapeHtml(@json(__('N/A')));
+    const badgeClass = row.progress_label === analyticsTranslations.completedAll
+        ? 'bg-emerald-50 text-emerald-700'
+        : (row.progress_label === analyticsTranslations.noViews ? 'bg-slate-100 text-slate-700' : 'bg-yellow-50 text-amber-700');
+
     return `
-        <tr class="hover:bg-gray-50 transition" data-playlist-id="${row.playlist_id}">
+        <tr class="hover:bg-gray-50 transition" data-playlist-id="${escapeHtml(row.playlist_id)}">
             <td class="px-6 py-4">
-                <p class="font-bold text-gray-800">${row.playlist_name}</p>
-                <p class="text-xs text-gray-500">${row.touched_materials} / ${row.total_videos} ${analyticsTranslations.videosLabel}</p>
+                <p class="font-bold text-gray-800">${playlistName}</p>
+                <p class="text-xs text-gray-500">${touched} / ${totalVideos} ${escapeHtml(analyticsTranslations.videosLabel)}</p>
             </td>
             <td class="px-6 py-4">
-                <p class="font-bold text-blue-600">${row.student?.full_name || analyticsTranslations.noData}</p>
-                <p class="text-xs text-gray-500">${row.student?.group_name || '{{ __('No Group') }}'}</p>
+                <p class="font-bold text-blue-600">${studentName}</p>
+                <p class="text-xs text-gray-500">${groupName}</p>
             </td>
             <td class="px-6 py-4 text-center">
-                <span class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-black text-xs">${row.touched_materials} / ${row.total_videos}</span>
+                <span class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-black text-xs">${touched} / ${totalVideos}</span>
             </td>
             <td class="px-6 py-4 text-center">
-                <span class="px-3 py-1 rounded-full text-xs font-semibold ${row.progress_label === analyticsTranslations.completedAll ? 'bg-emerald-50 text-emerald-700' : (row.progress_label === analyticsTranslations.noViews ? 'bg-slate-100 text-slate-700' : 'bg-yellow-50 text-amber-700')}">
-                    ${row.progress_label}
+                <span class="px-3 py-1 rounded-full text-xs font-semibold ${badgeClass}">
+                    ${progressLabel}
                 </span>
             </td>
             <td class="px-6 py-4">
-                <p class="text-sm text-gray-500">${row.last_viewed_at ? new Date(row.last_viewed_at).toLocaleString() : '{{ __('N/A') }}'}</p>
+                <p class="text-sm text-gray-500">${lastViewed}</p>
             </td>
         </tr>
     `;
@@ -1447,7 +1473,7 @@ function renderAnalyticsTable() {
     const rows = buildAnalyticsTableRows();
     tableBody.innerHTML = rows.length
         ? rows.map(generateAnalyticsRowHtml).join('')
-        : `<tr><td colspan="5" class="px-6 py-10 text-center text-gray-500">${analyticsTranslations.noStudentsFound}</td></tr>`;
+        : `<tr><td colspan="5" class="px-6 py-10 text-center text-gray-500">${escapeHtml(analyticsTranslations.noStudentsFound)}</td></tr>`;
 }
 
 function updateAnalyticsMaterialOptions() {
@@ -1455,7 +1481,13 @@ function updateAnalyticsMaterialOptions() {
     const materialSelect = document.getElementById('analyticsMaterialFilter');
     if (!materialSelect) return;
 
-    const options = [`<option value="">${analyticsTranslations.allVideos}</option>`];
+    materialSelect.textContent = '';
+
+    const defaultOption = document.createElement('option');
+    defaultOption.value = '';
+    defaultOption.textContent = analyticsTranslations.allVideos;
+    materialSelect.appendChild(defaultOption);
+
     const materialsToShow = playlistFilter
         ? analyticsMaterials.filter(material => String(material.playlist_id) === playlistFilter)
         : analyticsMaterials;
@@ -1468,14 +1500,16 @@ function updateAnalyticsMaterialOptions() {
     }, {});
 
     Object.keys(grouped).forEach(playlistName => {
-        options.push(`<optgroup label="${playlistName}">`);
+        const optgroup = document.createElement('optgroup');
+        optgroup.label = playlistName;
         grouped[playlistName].forEach(material => {
-            options.push(`<option value="${material.id}">${material.name}</option>`);
+            const option = document.createElement('option');
+            option.value = String(material.id);
+            option.textContent = material.name;
+            optgroup.appendChild(option);
         });
-        options.push('</optgroup>');
+        materialSelect.appendChild(optgroup);
     });
-
-    materialSelect.innerHTML = options.join('');
 }
 
 function resetAnalyticsFilters() {

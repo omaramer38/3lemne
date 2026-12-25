@@ -208,13 +208,18 @@ class SubjectController extends Controller
         $now = Carbon::now();
         $startOfCurrentMonth = $now->copy()->startOfMonth();
         $endOfCurrentMonth = $now->copy()->endOfMonth();
-        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth();
-        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth();
+        $startOfLastMonth = $now->copy()->subMonthNoOverflow()->startOfMonth();
+        $endOfLastMonth = $now->copy()->subMonthNoOverflow()->endOfMonth();
 
         $subject->load([
             'sessions',
             'materials',
-            'students.payments' => fn ($q) => $q->whereBetween('paid_at', [$startOfLastMonth, $endOfCurrentMonth]),
+            'students' => fn ($query) => $query->orderBy('full_name')->with([
+                // Filter payments strictly by THIS subject (prevents cross-subject/cross-teacher data leak)
+                'payments' => fn ($q) => $q
+                    ->where('subject_id', $subject->id)
+                    ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth]),
+            ]),
             'quizzes',
             'assignments' => function ($query) {
                 $query->withCount(['submissions as total_submissions', 'submissions as graded_submissions' => function ($q) {
@@ -233,47 +238,67 @@ class SubjectController extends Controller
                 ])->with([
                     'groups:id,name',
                     'students:id,full_name,phone',
-                    'materials' => function ($materialQuery) {
-                        $materialQuery->orderBy('created_at')->with([
-                            'views.student:id,full_name',
-                        ]);
-                    },
+                    // Only load materials metadata — NEVER eager-load materials.views.student (RAM bomb at scale!)
+                    'materials' => fn ($materialQuery) => $materialQuery->orderBy('created_at'),
                 ])->orderBy('created_at');
             },
         ]);
 
-        // Pre-fetch all payments for this subject in the relevant date ranges
-        $allPayments = StudentPayment::where('subject_id', $subject->id)
-            ->whereBetween('paid_at', [$startOfLastMonth, $endOfCurrentMonth])
-            ->get();
+        // O(1) lookup map instead of calling $subject->groups->firstWhere() inside every student loop
+        $groupsById = $subject->groups->keyBy('id');
 
-        $allPlaylistPayments = PlaylistPayment::where('subject_id', $subject->id)
-            ->whereBetween('paid_at', [$startOfLastMonth, $endOfCurrentMonth])
-            ->get();
+        // Precompute group profit maps with 2 SQL aggregates instead of loading all payments into PHP memory
+        $groupMonthlyProfits = DB::table('student_payments')
+            ->join('student_subjects', function ($join) use ($subject) {
+                $join->on('student_subjects.student_id', '=', 'student_payments.student_id')
+                    ->where('student_subjects.subject_id', $subject->id);
+            })
+            ->where('student_payments.subject_id', $subject->id)
+            ->whereNotNull('student_subjects.group_id')
+            ->whereBetween('student_payments.paid_at', [$startOfLastMonth->toDateTimeString(), $endOfCurrentMonth->toDateTimeString()])
+            ->groupBy('student_subjects.group_id')
+            ->selectRaw(
+                'student_subjects.group_id,
+                 SUM(CASE WHEN student_payments.paid_at BETWEEN ? AND ? THEN student_payments.amount ELSE 0 END) as current_total,
+                 SUM(CASE WHEN student_payments.paid_at BETWEEN ? AND ? THEN student_payments.amount ELSE 0 END) as last_total',
+                [
+                    $startOfCurrentMonth->toDateTimeString(),
+                    $endOfCurrentMonth->toDateTimeString(),
+                    $startOfLastMonth->toDateTimeString(),
+                    $endOfLastMonth->toDateTimeString(),
+                ]
+            )
+            ->get()
+            ->keyBy('group_id');
+
+        $groupPlaylistProfits = DB::table('playlist_payments')
+            ->join('student_subjects', function ($join) use ($subject) {
+                $join->on('student_subjects.student_id', '=', 'playlist_payments.student_id')
+                    ->where('student_subjects.subject_id', $subject->id);
+            })
+            ->where('playlist_payments.subject_id', $subject->id)
+            ->whereNotNull('student_subjects.group_id')
+            ->whereBetween('playlist_payments.paid_at', [$startOfLastMonth->toDateTimeString(), $endOfCurrentMonth->toDateTimeString()])
+            ->groupBy('student_subjects.group_id')
+            ->selectRaw(
+                'student_subjects.group_id,
+                 SUM(CASE WHEN playlist_payments.paid_at BETWEEN ? AND ? THEN playlist_payments.amount ELSE 0 END) as current_total,
+                 SUM(CASE WHEN playlist_payments.paid_at BETWEEN ? AND ? THEN playlist_payments.amount ELSE 0 END) as last_total',
+                [
+                    $startOfCurrentMonth->toDateTimeString(),
+                    $endOfCurrentMonth->toDateTimeString(),
+                    $startOfLastMonth->toDateTimeString(),
+                    $endOfLastMonth->toDateTimeString(),
+                ]
+            )
+            ->get()
+            ->keyBy('group_id');
 
         foreach ($subject->groups as $group) {
-            $studentIdsInGroup = $subject->students
-                ->where('pivot.group_id', $group->id)
-                ->pluck('id')
-                ->toArray();
-
-            $group->current_month_profit = $allPayments
-                ->whereIn('student_id', $studentIdsInGroup)
-                ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
-                ->sum('amount')
-                + $allPlaylistPayments
-                    ->whereIn('student_id', $studentIdsInGroup)
-                    ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
-                    ->sum('amount');
-
-            $group->last_month_profit = $allPayments
-                ->whereIn('student_id', $studentIdsInGroup)
-                ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
-                ->sum('amount')
-                + $allPlaylistPayments
-                    ->whereIn('student_id', $studentIdsInGroup)
-                    ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
-                    ->sum('amount');
+            $monthly = $groupMonthlyProfits->get($group->id);
+            $playlist = $groupPlaylistProfits->get($group->id);
+            $group->current_month_profit = (float) ($monthly->current_total ?? 0) + (float) ($playlist->current_total ?? 0);
+            $group->last_month_profit = (float) ($monthly->last_total ?? 0) + (float) ($playlist->last_total ?? 0);
         }
 
         $videoViewStats = DB::table('video_views')
@@ -297,23 +322,43 @@ class SubjectController extends Controller
             )
             ->get();
 
-        $playlistMaterialCounts = Material::query()
-            ->whereIn('playlist_id', $subject->playlists->pluck('id'))
-            ->selectRaw('playlist_id, COUNT(*) as material_count')
-            ->groupBy('playlist_id')
-            ->pluck('material_count', 'playlist_id');
+        // Group stats once by playlist_id for O(1) lookup
+        $videoViewsByPlaylist = $videoViewStats->groupBy('playlist_id');
 
-        $playlistAnalytics = $subject->playlists->mapWithKeys(function ($playlist) use ($playlistMaterialCounts, $videoViewStats) {
+        // Reuse already-loaded collections to compute eligible students in 0 DB queries (fixes 3xN N+1)
+        $allSubjectStudentIds = $subject->students->pluck('id')->all();
+        $studentIdsByGroup = $subject->students
+            ->filter(fn ($s) => $s->pivot?->group_id !== null)
+            ->groupBy(fn ($s) => $s->pivot->group_id)
+            ->map(fn ($groupStudents) => $groupStudents->pluck('id')->all());
+
+        $playlistEligibleStudents = [];
+        $playlistMaterialCounts = [];
+
+        foreach ($subject->playlists as $playlist) {
+            $playlistMaterialCounts[$playlist->id] = (int) ($playlist->materials_count ?? $playlist->materials->count());
+
+            $playlistEligibleStudents[$playlist->id] = match ($playlist->access_scope) {
+                'all' => $allSubjectStudentIds,
+                'groups' => $playlist->groups
+                    ->flatMap(fn ($group) => $studentIdsByGroup->get($group->id, []))
+                    ->unique()
+                    ->values()
+                    ->all(),
+                'students' => $playlist->students->pluck('id')->all(),
+                default => [],
+            };
+        }
+
+        $playlistAnalytics = $subject->playlists->mapWithKeys(function ($playlist) use ($playlistMaterialCounts, $playlistEligibleStudents, $videoViewsByPlaylist) {
             $playlistId = $playlist->id;
             $materialCount = $playlistMaterialCounts[$playlistId] ?? 0;
-            $targetAudience = $playlist->eligibleStudentsCount();
-            $playlistViews = $videoViewStats->where('playlist_id', $playlistId);
+            $targetAudience = count($playlistEligibleStudents[$playlistId] ?? []);
+            $playlistViews = $videoViewsByPlaylist->get($playlistId, collect());
 
             $uniqueViewers = $playlistViews->count();
-            $completedCount = $playlistViews->where('touched_materials', $materialCount)->count();
-            $partialCount = $playlistViews->filter(function ($row) use ($materialCount) {
-                return $row->touched_materials > 0 && $row->touched_materials < $materialCount;
-            })->count();
+            $completedCount = $materialCount > 0 ? $playlistViews->where('touched_materials', $materialCount)->count() : 0;
+            $partialCount = $playlistViews->filter(fn ($row) => $row->touched_materials > 0 && $row->touched_materials < $materialCount)->count();
             $notStarted = max($targetAudience - $uniqueViewers, 0);
             $completionRate = $targetAudience ? round($completedCount / $targetAudience * 100) : 0;
             $averageCoverage = $materialCount && $targetAudience
@@ -349,14 +394,14 @@ class SubjectController extends Controller
                 : 0,
         ];
 
-        $analyticsStudents = $subject->students->map(function ($student) use ($subject) {
+        $analyticsStudents = $subject->students->map(function ($student) use ($groupsById) {
             return [
                 'id' => $student->id,
                 'full_name' => $student->full_name,
                 'group_id' => $student->pivot->group_id ?? null,
-                'group_name' => $subject->groups->firstWhere('id', $student->pivot->group_id)?->name,
+                'group_name' => $groupsById->get($student->pivot->group_id)?->name,
             ];
-        });
+        })->values();
 
         $analyticsMaterials = $subject->playlists->flatMap(function ($playlist) {
             return $playlist->materials->map(function ($material) use ($playlist) {
@@ -367,19 +412,10 @@ class SubjectController extends Controller
                     'name' => $material->name,
                 ];
             });
-        });
-
-        $playlistEligibleStudents = $subject->playlists->mapWithKeys(function ($playlist) {
-            return [$playlist->id => $playlist->eligibleStudentsQuery()->pluck('students.id')->toArray()];
-        });
-
-        $playlistMaterialCounts = $subject->playlists->mapWithKeys(function ($playlist) {
-            return [$playlist->id => $playlist->materials->count()];
-        })->toArray();
+        })->values();
 
         $childMaterialViewStats = DB::table('video_views')
             ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
-            ->join('students', 'students.id', '=', 'video_views.student_id')
             ->where('materiales.subject_id', $subject->id)
             ->groupBy('materiales.id', 'materiales.playlist_id', 'video_views.student_id')
             ->selectRaw(
@@ -391,14 +427,13 @@ class SubjectController extends Controller
             )
             ->get();
 
-        $students = Student::whereHas('subjects', fn ($q) => $q->whereKey($subject->id))
-            ->orderBy('full_name')
-            ->get();
-
+        // Reuse already eager-loaded students instead of executing a duplicate query
+        $students = $subject->students;
 
         return view('subjects.show', compact(
             'subject',
             'students',
+            'groupsById',
             'videoViewStats',
             'playlistAnalytics',
             'playlistTotals',
@@ -440,8 +475,14 @@ class SubjectController extends Controller
         $student = Student::withTrashed()->where('phone', $phone)->first();
 
         if ($student) {
+            // Security: only auto-restore a soft-deleted student if owned by THIS teacher
             if ($student->trashed()) {
-                $student->restore();
+                if ((int) $student->user_id === (int) $teacher->id) {
+                    $student->restore();
+                } else {
+                    return redirect()->route('subjects.show', $subject)
+                        ->with('error', __('This phone number is currently unavailable. Please contact support.'));
+                }
             }
 
             // Check if already enrolled in this exact subject
@@ -460,12 +501,12 @@ class SubjectController extends Controller
                 $teacher->checkStudentLimit();
             }
 
-            // Security: do NOT overwrite a shared student's global name/parents_phone for other teachers
+            // Security: only update global student profile when owned solely by THIS teacher
             $isSharedWithOtherTeacher = $student->subjects()
                 ->where('subjects.user_id', '!=', $teacher->id)
                 ->exists();
 
-            if (!$isSharedWithOtherTeacher && $student->user_id === $teacher->id) {
+            if (!$isSharedWithOtherTeacher && (int) $student->user_id === (int) $teacher->id) {
                 $updates = array_filter([
                     'full_name' => $request->full_name,
                     'parents_phone' => $request->parents_phone,
@@ -473,8 +514,6 @@ class SubjectController extends Controller
                 if (!empty($updates)) {
                     $student->update($updates);
                 }
-            } elseif (empty($student->parents_phone) && $request->filled('parents_phone')) {
-                $student->update(['parents_phone' => $request->parents_phone]);
             }
         } else {
             // Brand new student: check teacher limit first
@@ -515,12 +554,12 @@ class SubjectController extends Controller
     {
         $this->authorize('update', $subject);
 
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'description' => 'nullable|string',
+            'description' => 'nullable|string|max:2000',
         ]);
 
-        $subject->update($request->only(['name', 'description']));
+        $subject->update($validated);
 
         return redirect()->route('subjects.index')->with('success', 'Subject updated successfully.');
     }
@@ -543,6 +582,11 @@ class SubjectController extends Controller
     public function removeStudent(Subject $subject, $studentId)
     {
         $this->authorize('update', $subject);
+
+        $isEnrolled = $subject->students()->whereKey($studentId)->exists();
+        if (! $isEnrolled) {
+            return redirect()->route('subjects.show', $subject)->with('error', __('Student is not enrolled in this subject.'));
+        }
 
         $subject->students()->detach($studentId);
 
