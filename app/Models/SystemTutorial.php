@@ -18,23 +18,37 @@ class SystemTutorial extends Model
     }
 
     /**
-     * Fetch the latest active tutorial applicable to the given user from a single shared cache key.
+     * Fetch active tutorials cached under a single shared key across all teachers.
      * Safe for both database/file cache (shared hosting) and Redis (VPS).
      */
-    public static function latestForUser(int $userId): ?self
+    public static function activeCachedList()
     {
-        $tutorials = Cache::remember(
+        return Cache::remember(
             self::ACTIVE_LIST_CACHE_KEY,
             now()->addMinutes(10),
             fn () => static::query()
                 ->where('is_active', 1)
                 ->latest()
-                ->get(['id', 'title', 'target_user_id', 'is_active', 'created_at'])
+                ->get(['id', 'title', 'description', 'video_url', 'order', 'target_user_id', 'is_active', 'created_at'])
         );
+    }
 
-        return $tutorials->first(
+    public static function latestForUser(int $userId): ?self
+    {
+        return static::activeCachedList()->first(
             fn (self $tutorial) => $tutorial->target_user_id === null || (int) $tutorial->target_user_id === $userId
         );
+    }
+
+    public static function allForUser(int $userId)
+    {
+        return static::activeCachedList()
+            ->filter(fn (self $tutorial) => $tutorial->target_user_id === null || (int) $tutorial->target_user_id === $userId)
+            ->sortBy([
+                ['order', 'asc'],
+                ['created_at', 'desc'],
+            ])
+            ->values();
     }
     protected $fillable = [
         'title',

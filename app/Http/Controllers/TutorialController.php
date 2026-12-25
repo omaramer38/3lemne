@@ -10,16 +10,7 @@ class TutorialController extends Controller
     public function index()
     {
         $user = auth()->user();
-        
-        // Fetch tutorials intended for everyone (null) or specifically for this teacher
-        $tutorials = SystemTutorial::where('is_active', 1)
-            ->where(function($q) use ($user) {
-                $q->whereNull('target_user_id')
-                  ->orWhere('target_user_id', $user->id);
-            })
-            ->orderBy('order')
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $tutorials = SystemTutorial::allForUser((int) $user->id);
 
         return view('tutorials.index', compact('tutorials'));
     }
