@@ -2,6 +2,8 @@
 
 @section('content')
     @php
+        $isRtl = app()->getLocale() === 'ar';
+        $axisEdge = $isRtl ? 'right' : 'left';
         $allEvents = collect($days)->flatMap(fn ($day) => $day['events']);
         
         // Find earliest and latest event times (fallback to 8 AM - 8 PM)
@@ -10,7 +12,9 @@
             : 8 * 60;
             
         $maxEventMinutes = $allEvents->isNotEmpty() 
-            ? $allEvents->max(fn ($e) => ($e['end_at']->hour * 60) + $e['end_at']->minute) 
+            ? $allEvents->max(fn ($e) => $e['end_at']->isSameDay($e['start_at'])
+                ? ($e['end_at']->hour * 60) + $e['end_at']->minute
+                : 22 * 60)
             : 20 * 60;
 
         // Dynamic but with minimum range 8:00 AM - 8:00 PM
@@ -302,7 +306,7 @@
                     <div class="header-day-label">{{ __('Day') }}</div>
                     <div class="header-time-track">
                         @foreach ($timeLabels as $index => $timeLabel)
-                            <div class="header-cell" style="left: {{ $index * $slotWidth }}px;">
+                            <div class="header-cell" style="{{ $axisEdge }}: {{ $index * $slotWidth }}px;">
                                 {{ $timeLabel->translatedFormat('h:i A') }}
                             </div>
                         @endforeach
@@ -320,18 +324,20 @@
                             @foreach ($day['events'] as $event)
                                 @php
                                     $startMinutes = ($event['start_at']->hour * 60) + $event['start_at']->minute;
-                                    $endMinutes = ($event['end_at']->hour * 60) + $event['end_at']->minute;
+                                    $endMinutes = $event['end_at']->isSameDay($event['start_at'])
+                                        ? ($event['end_at']->hour * 60) + $event['end_at']->minute
+                                        : 24 * 60;
                                     
                                     $eventStart = max($startMinutes, $timelineStart);
                                     $eventEnd = min($endMinutes, $timelineEnd);
                                     
-                                    if ($eventEnd <= $timelineStart || $eventStart >= $timelineEnd) continue;
+                                    if ($eventEnd <= $timelineStart || $eventStart >= $timelineEnd || $eventEnd <= $eventStart) continue;
 
                                     $offsetMinutes = $eventStart - $timelineStart;
                                     $durationMinutes = $eventEnd - $eventStart;
                                     
-                                    $left = ($offsetMinutes / $slotMinutes) * $slotWidth;
-                                    $width = ($durationMinutes / $slotMinutes) * $slotWidth;
+                                    $offsetPx = ($offsetMinutes / $slotMinutes) * $slotWidth;
+                                    $width = max(120, ($durationMinutes / $slotMinutes) * $slotWidth);
 
                                     $palette = match ($event['badge']) {
                                         'Online Session' => 'border-cyan-300 bg-cyan-300/85 text-cyan-950 shadow-cyan-100',
@@ -342,7 +348,7 @@
                                 @endphp
 
                                 <div class="event-card border-solid border {{ $palette }}"
-                                    style="left: {{ $left + 4 }}px; width: {{ $width - 8 }}px;">
+                                    style="{{ $axisEdge }}: {{ $offsetPx + 4 }}px; width: {{ $width - 8 }}px;">
                                     <div class="event-card-content">
                                         <div class="event-badge">{{ __($event['badge']) }}</div>
                                         <h3 class="event-title">{{ $event['title'] }}</h3>
@@ -377,7 +383,9 @@
 
     <script>
         document.addEventListener('DOMContentLoaded', () => {
-            lucide.createIcons();
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
             
             // Auto-scroll logic only
             const now = new Date();

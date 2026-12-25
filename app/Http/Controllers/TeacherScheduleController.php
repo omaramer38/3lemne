@@ -20,7 +20,7 @@ class TeacherScheduleController extends Controller
 
     public function index(Request $request)
     {
-        $weekOffset = (int) $request->integer('week', 0);
+        $weekOffset = max(-52, min(52, (int) $request->integer('week', 0)));
         $weekStart = now()->startOfWeek(Carbon::SATURDAY)->addWeeks($weekOffset)->startOfDay();
         $weekEnd = $weekStart->copy()->addDays(6)->endOfDay();
         $teacher = Auth::user();
@@ -51,10 +51,18 @@ class TeacherScheduleController extends Controller
 
     private function buildSessionEvents(int $teacherId, Carbon $weekStart, Carbon $weekEnd): Collection
     {
+        $rangeStartDate = $weekStart->toDateString();
+        $rangeEndDate = $weekEnd->toDateString();
+
         return Session::query()
             ->where('user_id', $teacherId)
             ->where('status', 'active')
-            ->with(['subject', 'group'])
+            ->where(function ($query) use ($rangeStartDate, $rangeEndDate) {
+                $query->where('is_recurring', true)
+                    ->orWhereNotNull('schedule')
+                    ->orWhereBetween('date', [$rangeStartDate, $rangeEndDate]);
+            })
+            ->with(['subject:id,name', 'group:id,name'])
             ->get()
             ->flatMap(function (Session $session) use ($weekStart, $weekEnd) {
                 $events = collect($session->schedule ?: [])
@@ -148,12 +156,28 @@ class TeacherScheduleController extends Controller
 
         $endedEventsToMark = [];
 
+        $rangeStart = $weekStart->toDateTimeString();
+        $rangeEnd = $weekEnd->toDateTimeString();
+
         $events = Quiz::query()
             ->where('user_id', $teacherId)
             ->where('is_active', true)
-            ->with(['subject', 'groups'])
+            ->where(function ($query) use ($rangeStart, $rangeEnd) {
+                $query->where(function ($q) use ($rangeStart, $rangeEnd) {
+                    $q->where('start_time', '<=', $rangeEnd)
+                        ->where('end_time', '>=', $rangeStart);
+                })->orWhereHas('groups', function ($gq) use ($rangeStart, $rangeEnd) {
+                    $gq->where('group_quiz.start_time', '<=', $rangeEnd)
+                        ->where('group_quiz.end_time', '>=', $rangeStart);
+                });
+            })
+            ->with(['subject:id,name', 'groups:id,name'])
             ->get()
             ->flatMap(function (Quiz $quiz) use ($weekStart, $weekEnd, $seenKeys, &$endedEventsToMark) {
+                if (! $quiz->start_time || ! $quiz->end_time) {
+                    return collect();
+                }
+
                 $groupSchedules = $quiz->groups->isNotEmpty()
                     ? $quiz->groups->map(function ($group) use ($quiz) {
                         return [
@@ -210,10 +234,21 @@ class TeacherScheduleController extends Controller
             })
             ->values();
 
-        foreach ($endedEventsToMark as $seenItem) {
-            TeacherScheduleSeenItem::updateOrCreate(
-                ['user_id' => $teacherId, 'item_key' => $seenItem['item_key']],
-                ['item_type' => $seenItem['item_type'], 'seen_at' => now()]
+        if (! empty($endedEventsToMark)) {
+            $now = now();
+            $rows = collect($endedEventsToMark)->map(fn (array $seenItem) => [
+                'user_id' => $teacherId,
+                'item_key' => $seenItem['item_key'],
+                'item_type' => $seenItem['item_type'],
+                'seen_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->values()->all();
+
+            TeacherScheduleSeenItem::upsert(
+                $rows,
+                ['user_id', 'item_key'],
+                ['item_type', 'seen_at', 'updated_at']
             );
         }
 
