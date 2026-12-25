@@ -179,7 +179,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/weekly-schedule', [TeacherScheduleController::class, 'index'])->name('schedule.weekly');
         Route::resource('subjects', SubjectController::class)->except(['create', 'edit', 'store']);
         Route::post('/subjects', [SubjectController::class, 'store'])->name('subjects.store')->middleware('throttle:20,1');
-            Route::post('/subjects/{subject}/students', [SubjectController::class, 'addStudent'])->name('subjects.addStudent');
+            Route::post('/subjects/{subject}/students', [SubjectController::class, 'addStudent'])->name('subjects.addStudent')->middleware('throttle:30,1');
             Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel')->middleware('throttle:30,1');
             Route::resource('sessions', SessionController::class)->except(['create', 'show', 'store', 'update']);
             Route::post('/sessions', [SessionController::class, 'store'])->name('sessions.store')->middleware('throttle:20,1');
@@ -191,33 +191,33 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/subjects/{subject}/students/{student}/playlist-payments', [StudentController::class, 'storePlaylistPayment'])->name('subject.students.playlist-payments.store');
             Route::patch('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'updatePlaylistPayment'])->name('subject.students.playlist-payments.update');
             Route::delete('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'destroyPlaylistPayment'])->name('subject.students.playlist-payments.destroy');
-            Route::post('/subjects/{subject}/materials', [MaterialController::class, 'store'])->name('materials.store');
+            Route::post('/subjects/{subject}/materials', [MaterialController::class, 'store'])->name('materials.store')->middleware('throttle:15,1');
             Route::post('/subjects/{subject}/materials/bunny/init', [\App\Http\Controllers\BunnyVideoController::class, 'initUpload'])->name('materials.bunny.init')->middleware('throttle:10,1');
             Route::post('/materials/{material}/bunny/complete', [\App\Http\Controllers\BunnyVideoController::class, 'completeUpload'])->name('materials.bunny.complete')->middleware('throttle:20,1');
-            Route::delete('/materials/{material}', [MaterialController::class, 'destroy'])->name('materials.destroy');
+            Route::delete('/materials/{material}', [MaterialController::class, 'destroy'])->name('materials.destroy')->middleware('throttle:30,1');
             Route::get('/materials/{material}/serve', [MaterialController::class, 'serve'])->name('materials.serve');
-            Route::delete('/subjects/{subject}/students/{student}', [SubjectController::class, 'removeStudent'])->name('subjects.removeStudent');
+            Route::delete('/subjects/{subject}/students/{student}', [SubjectController::class, 'removeStudent'])->name('subjects.removeStudent')->middleware('throttle:30,1');
 
             // Groups
-            Route::post('/subjects/{subject}/groups', [\App\Http\Controllers\GroupController::class, 'store'])->name('groups.store');
-            Route::delete('/groups/{group}', [\App\Http\Controllers\GroupController::class, 'destroy'])->name('groups.destroy');
+            Route::post('/subjects/{subject}/groups', [\App\Http\Controllers\GroupController::class, 'store'])->name('groups.store')->middleware('throttle:20,1');
+            Route::delete('/groups/{group}', [\App\Http\Controllers\GroupController::class, 'destroy'])->name('groups.destroy')->middleware('throttle:20,1');
 
             // Playlists
-            Route::post('/subjects/{subject}/playlists', [\App\Http\Controllers\PlaylistController::class, 'store'])->name('playlists.store');
-            Route::delete('/playlists/{playlist}', [\App\Http\Controllers\PlaylistController::class, 'destroy'])->name('playlists.destroy');
-            Route::patch('/playlists/{playlist}/access', [\App\Http\Controllers\PlaylistController::class, 'manageAccess'])->name('playlists.manageAccess');
+            Route::post('/subjects/{subject}/playlists', [\App\Http\Controllers\PlaylistController::class, 'store'])->name('playlists.store')->middleware('throttle:20,1');
+            Route::delete('/playlists/{playlist}', [\App\Http\Controllers\PlaylistController::class, 'destroy'])->name('playlists.destroy')->middleware('throttle:20,1');
+            Route::patch('/playlists/{playlist}/access', [\App\Http\Controllers\PlaylistController::class, 'manageAccess'])->name('playlists.manageAccess')->middleware('throttle:30,1');
             Route::get('/playlists/{playlist}/edit-data', [PlaylistController::class, 'editData'])->name('playlists.editData');
-            Route::patch('/playlists/{playlist}', [PlaylistController::class, 'update'])->name('playlists.update');
+            Route::patch('/playlists/{playlist}', [PlaylistController::class, 'update'])->name('playlists.update')->middleware('throttle:20,1');
 
             // Question Bank routes
             Route::get('/subjects/{subject}/question-bank', [QuestionBankController::class, 'index'])->name('question-bank.index');
-            Route::post('/subjects/{subject}/question-bank', [QuestionBankController::class, 'store'])->name('question-bank.store');
-            Route::patch('/subjects/{subject}/question-bank/{question}', [QuestionBankController::class, 'update'])->name('question-bank.update');
-            Route::delete('/subjects/{subject}/question-bank/{question}', [QuestionBankController::class, 'destroy'])->name('question-bank.destroy');
-            Route::post('/subjects/{subject}/question-bank/units', [QuestionBankController::class, 'storeUnit'])->name('question-bank.units.store');
-            Route::get('/subjects/{subject}/question-bank-search', [QuestionBankController::class, 'apiSearch'])->name('question-bank.api-search');
-            Route::get('/subjects/{subject}/question-bank/export-pdf', [QuestionBankController::class, 'exportPdf'])->name('question-bank.export-pdf');
-            Route::post('/subjects/{subject}/question-bank/import-word', [QuestionBankController::class, 'importWord'])->name('question-bank.import-word');
+            Route::post('/subjects/{subject}/question-bank', [QuestionBankController::class, 'store'])->name('question-bank.store')->middleware('throttle:30,1');
+            Route::patch('/subjects/{subject}/question-bank/{question}', [QuestionBankController::class, 'update'])->name('question-bank.update')->middleware('throttle:30,1');
+            Route::delete('/subjects/{subject}/question-bank/{question}', [QuestionBankController::class, 'destroy'])->name('question-bank.destroy')->middleware('throttle:30,1');
+            Route::post('/subjects/{subject}/question-bank/units', [QuestionBankController::class, 'storeUnit'])->name('question-bank.units.store')->middleware('throttle:20,1');
+            Route::get('/subjects/{subject}/question-bank-search', [QuestionBankController::class, 'apiSearch'])->name('question-bank.api-search')->middleware('throttle:60,1');
+            Route::get('/subjects/{subject}/question-bank/export-pdf', [QuestionBankController::class, 'exportPdf'])->name('question-bank.export-pdf')->middleware('throttle:10,1');
+            Route::post('/subjects/{subject}/question-bank/import-word', [QuestionBankController::class, 'importWord'])->name('question-bank.import-word')->middleware('throttle:10,1');
 
             // Quiz routes for teachers
             Route::get('/subjects/{subject}/quizzes', [QuizController::class, 'index'])->name('quizzes.index');
