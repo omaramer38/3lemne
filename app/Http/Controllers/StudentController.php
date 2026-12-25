@@ -247,6 +247,14 @@ class StudentController extends Controller
             ->where('subjects.user_id', '!=', $subject->user_id)
             ->exists();
 
+        // Apply per-subject teacher overrides in memory (never mutates DB or affects other teachers)
+        if (! empty($studentWithPivot->pivot->student_name)) {
+            $student->setAttribute('full_name', $studentWithPivot->pivot->student_name);
+        }
+        if (! empty($studentWithPivot->pivot->parents_phone)) {
+            $student->setAttribute('parents_phone', $studentWithPivot->pivot->parents_phone);
+        }
+
         // Bind only THIS subject pivot so Quiz::getStudentTiming() / Student::canAccessPlaylist() make 0 extra queries
         $student->setRelation('subjects', collect([$subject->setRelation('pivot', $studentWithPivot->pivot)]));
 
@@ -554,18 +562,30 @@ class StudentController extends Controller
             ->exists();
 
         if ($isSharedStudent && !Auth::user()->isAdmin()) {
-            $validatedGroup = $request->validate([
+            $validatedShared = $request->validate([
+                'full_name' => ['nullable', 'string', 'max:255'],
+                'parents_phone' => ['nullable', 'string', 'max:50'],
                 'group_id' => $groupRule,
             ]);
 
+            $pivotUpdates = [];
             if ($request->has('group_id')) {
-                $groupId = $validatedGroup['group_id'] ?? null;
-                $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
+                $pivotUpdates['group_id'] = $validatedShared['group_id'] ?? null;
+            }
+            if ($request->filled('full_name')) {
+                $pivotUpdates['student_name'] = trim($validatedShared['full_name']);
+            }
+            if ($request->has('parents_phone')) {
+                $pivotUpdates['parents_phone'] = $validatedShared['parents_phone'] ? trim($validatedShared['parents_phone']) : null;
+            }
+
+            if (! empty($pivotUpdates)) {
+                $subject->students()->updateExistingPivot($student->id, $pivotUpdates);
             }
 
             return redirect()
                 ->route('subject.students.show', [$subject, $student])
-                ->with('success', __('تم تحديث مجموعة الطالب في هذه المادة فقط (حساب الطالب مشترك مع مدرسين آخرين).'));
+                ->with('success', __('تم تحديث بيانات الطالب في هذه المادة فقط (دون التأثير على المدرسين الآخرين).'));
         }
 
         $validated = $this->validateStudent($request, $student);
@@ -575,10 +595,14 @@ class StudentController extends Controller
 
         $student->update($validated);
 
+        $pivotUpdates = [
+            'student_name' => $validated['full_name'],
+            'parents_phone' => $validated['parents_phone'] ?? null,
+        ];
         if ($request->has('group_id')) {
-            $groupId = $validatedGroup['group_id'] ?? null;
-            $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
+            $pivotUpdates['group_id'] = $validatedGroup['group_id'] ?? null;
         }
+        $subject->students()->updateExistingPivot($student->id, $pivotUpdates);
 
         return redirect()
             ->route('subject.students.show', [$subject, $student])

@@ -49,7 +49,9 @@ class Student extends Authenticatable
 
     public function subjects(): BelongsToMany
     {
-        return $this->belongsToMany(Subject::class, 'student_subjects')->withPivot('group_id')->withTimestamps();
+        return $this->belongsToMany(Subject::class, 'student_subjects')
+            ->withPivot(['group_id', 'student_name', 'parents_phone'])
+            ->withTimestamps();
     }
 
     public function quizAttempts(): HasMany

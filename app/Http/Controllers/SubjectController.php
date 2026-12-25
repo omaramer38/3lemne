@@ -310,11 +310,11 @@ class SubjectController extends Controller
             })
             ->leftJoin('groups', 'groups.id', '=', 'student_subjects.group_id')
             ->where('materiales.subject_id', $subject->id)
-            ->groupBy('materiales.playlist_id', 'video_views.student_id', 'students.full_name', 'groups.name')
+            ->groupBy('materiales.playlist_id', 'video_views.student_id', 'student_subjects.student_name', 'students.full_name', 'groups.name')
             ->selectRaw(
                 'materiales.playlist_id,
                 video_views.student_id,
-                students.full_name as student_name,
+                COALESCE(NULLIF(student_subjects.student_name, \'\'), students.full_name) as student_name,
                 groups.name as group_name,
                 COUNT(*) as total_views,
                 COUNT(DISTINCT video_views.material_id) as touched_materials,
@@ -397,7 +397,7 @@ class SubjectController extends Controller
         $analyticsStudents = $subject->students->map(function ($student) use ($groupsById) {
             return [
                 'id' => $student->id,
-                'full_name' => $student->full_name,
+                'full_name' => $student->pivot->student_name ?: $student->full_name,
                 'group_id' => $student->pivot->group_id ?? null,
                 'group_name' => $groupsById->get($student->pivot->group_id)?->name,
             ];
@@ -527,7 +527,10 @@ class SubjectController extends Controller
             ]);
         }
 
-        $pivotData = [];
+        $pivotData = [
+            'student_name' => $request->full_name,
+            'parents_phone' => $request->parents_phone,
+        ];
         if ($request->filled('group_id')) {
             $pivotData['group_id'] = $request->group_id;
         }

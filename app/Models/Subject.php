@@ -38,7 +38,9 @@ class Subject extends Model
 
     public function students(): BelongsToMany
     {
-        return $this->belongsToMany(Student::class, 'student_subjects')->withPivot('group_id')->withTimestamps();
+        return $this->belongsToMany(Student::class, 'student_subjects')
+            ->withPivot(['group_id', 'student_name', 'parents_phone'])
+            ->withTimestamps();
     }
 
     public function quizzes(): HasMany

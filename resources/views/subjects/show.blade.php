@@ -119,14 +119,18 @@
                     <!-- Left Side -->
                     <div class="flex items-center gap-3">
 
+                        @php
+                            $studentDisplayName = $student->pivot->student_name ?: $student->full_name;
+                        @endphp
+
                         <!-- Avatar -->
                         <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-full flex items-center justify-center font-bold shadow-sm">
-                            {{ mb_strtoupper(mb_substr($student->full_name, 0, 1, 'UTF-8'), 'UTF-8') }}
+                            {{ mb_strtoupper(mb_substr($studentDisplayName, 0, 1, 'UTF-8'), 'UTF-8') }}
                         </div>
 
                         <!-- Info -->
                         <div>
-                            <h4 class="font-bold text-gray-800">{{ $student->full_name }}</h4>
+                            <h4 class="font-bold text-gray-800">{{ $studentDisplayName }}</h4>
 
                             <!-- Group -->
                             <p class="text-xs text-gray-500">
@@ -976,7 +980,7 @@
                 <select name="students[]" multiple
                         class="w-full px-3 py-2 border rounded-lg h-28">
                     @foreach($subject->students as $student)
-                        <option value="{{ $student->id }}">{{ $student->full_name }}</option>
+                        <option value="{{ $student->id }}">{{ $student->pivot->student_name ?: $student->full_name }}</option>
                     @endforeach
                 </select>
             </div>
@@ -1058,7 +1062,7 @@
                         multiple
                         class="w-full px-3 py-2 border rounded-lg h-24">
                     @foreach($subject->students as $student)
-                        <option value="{{ $student->id }}">{{ $student->full_name }}</option>
+                        <option value="{{ $student->id }}">{{ $student->pivot->student_name ?: $student->full_name }}</option>
                     @endforeach
                 </select>
             </div>
