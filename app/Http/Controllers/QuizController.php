@@ -566,7 +566,19 @@ class QuizController extends Controller
         $this->authorize('delete', $quiz);
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
+        $imagePaths = $quiz->questions()
+            ->whereNotNull('image_path')
+            ->pluck('image_path')
+            ->filter(fn ($path) => str_starts_with($path, "quizzes/{$quiz->id}/questions/"))
+            ->values()
+            ->all();
+
         $quiz->delete();
+
+        if (!empty($imagePaths)) {
+            Storage::disk('public')->delete($imagePaths);
+        }
+
         return redirect()->route('quizzes.index', $subject)
             ->with('success', __('Quiz deleted successfully!'));
     }
@@ -579,7 +591,10 @@ class QuizController extends Controller
 
         $quiz->loadMissing('groups')->loadCount('questions');
         $attemptsQuery = $quiz->attempts()
-            ->with(['student.subjects', 'responses.option.question'])
+            ->with([
+                'student:id,full_name,phone,parents_phone',
+                'student.subjects' => fn ($q) => $q->where('subjects.id', $subject->id),
+            ])
             ->where('is_completed', true);
 
         $search = trim((string) request('search'));
@@ -590,10 +605,17 @@ class QuizController extends Controller
 
         if ($search !== '') {
             $safe = addcslashes($search, '%_\\');
-            $attemptsQuery->whereHas('student', function ($query) use ($safe) {
-                $query->where('full_name', 'like', "%{$safe}%")
-                    ->orWhere('phone', 'like', "%{$safe}%")
-                    ->orWhere('parents_phone', 'like', "%{$safe}%");
+            $attemptsQuery->where(function ($outer) use ($subject, $safe) {
+                $outer->whereHas('student.subjects', function ($sq) use ($subject, $safe) {
+                    $sq->where('subjects.id', $subject->id)
+                        ->where(function ($pq) use ($safe) {
+                            $pq->where('student_subjects.student_name', 'like', "%{$safe}%")
+                                ->orWhere('student_subjects.parents_phone', 'like', "%{$safe}%");
+                        });
+                })->orWhereHas('student', function ($query) use ($safe) {
+                    $query->where('phone', 'like', "%{$safe}%")
+                        ->orWhere('full_name', 'like', "%{$safe}%");
+                });
             });
         }
 
@@ -752,8 +774,10 @@ class QuizController extends Controller
     {
         $this->authorize('view', $subject);
         $this->authorize('view', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
+        abort_unless((int) $attempt->quiz_id === (int) $quiz->id, 404);
 
-        $attempt->load(['student.user', 'responses']);
+        $attempt->load(['student:id,full_name,phone,parents_phone', 'responses']);
         $questions = $attempt->randomizedQuestions();
         $responses = $attempt->responses->groupBy('quiz_question_id');
 
@@ -973,8 +997,9 @@ class QuizController extends Controller
     {
         $this->authorize('view', $subject);
         $this->authorize('view', $quiz);
+        abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
-        if ($attempt->quiz_id !== $quiz->id || $response->quiz_attempt_id !== $attempt->id) {
+        if ((int) $attempt->quiz_id !== (int) $quiz->id || (int) $response->quiz_attempt_id !== (int) $attempt->id) {
             abort(404);
         }
 
