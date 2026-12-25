@@ -185,3 +185,63 @@ it('batch-cleans generated PDFs on update and removes orphaned PDFs on template 
     Storage::disk('local')->assertMissing($bgPath);
     Storage::disk('local')->assertMissing($pdfPath2);
 });
+
+it('hardens certificate edit page against CSS injection, shows per-teacher student name, and limits issue array', function () {
+    [$teacher, $subject] = createSubscribedTeacherForCerts();
+
+    $student = Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'Global Student Name',
+        'phone' => '01077776666',
+    ]);
+    $subject->students()->attach($student->id, ['student_name' => 'Subject Specific Name']);
+
+    $bgPath = "certificate-templates/{$teacher->id}/bg.png";
+    Storage::disk('local')->put($bgPath, 'fake-image');
+
+    $template = CertificateTemplate::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Edit Test',
+        'background_path' => $bgPath,
+        'orientation' => 'landscape',
+    ]);
+
+    $editResponse = $this->actingAs($teacher)->get(route('certificates.edit', $template));
+    $editResponse->assertOk();
+    $editResponse->assertSee('Subject Specific Name');
+    $editResponse->assertDontSee('Global Student Name');
+    $editResponse->assertSee('id="cert-stage" dir="ltr"', false);
+    $editResponse->assertSee('lg:sticky', false);
+    $editResponse->assertSee('id="cert-student-filter"', false);
+
+    // Malicious font_family CSS injection must be rejected
+    $this->actingAs($teacher)->put(route('certificates.update', $template), [
+        'title' => 'Edit Test',
+        'subject_id' => $subject->id,
+        'orientation' => 'landscape',
+        'font_family' => "Cairo'; background:url(https://evil.test/x)",
+        'name_x' => 50,
+        'name_y' => 50,
+        'name_font_size' => 32,
+        'name_color' => '#14375c',
+        'score_x' => 50,
+        'score_y' => 65,
+        'score_font_size' => 22,
+        'score_color' => '#c9a24b',
+        'date_x' => 50,
+        'date_y' => 80,
+        'date_font_size' => 16,
+        'date_color' => '#334155',
+        'date_format' => 'd / m / Y',
+        'teacher_x' => 50,
+        'teacher_y' => 85,
+        'teacher_font_size' => 18,
+        'teacher_color' => '#14375c',
+    ])->assertSessionHasErrors(['font_family']);
+
+    // issue() rejects > 500 student_ids
+    $this->actingAs($teacher)->post(route('certificates.issue', $template), [
+        'student_ids' => range(1, 501),
+    ])->assertSessionHasErrors(['student_ids']);
+});

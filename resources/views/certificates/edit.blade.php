@@ -12,9 +12,19 @@
         </div>
     </div>
 
+    @if ($errors->any())
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
+            <ul class="list-disc list-inside space-y-0.5">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     <div class="grid gap-6 lg:grid-cols-[1.25fr_0.75fr]">
-        {{-- Interactive Drag-and-Drop Preview Canvas --}}
-        <div class="surface-elevated rounded-[1.5rem] p-4 sm:p-6 space-y-4">
+        {{-- Interactive Drag-and-Drop Preview Canvas (Sticky on desktop) --}}
+        <div class="surface-elevated rounded-[1.5rem] p-4 sm:p-6 space-y-4 lg:sticky lg:top-6 lg:self-start">
             <div class="flex flex-wrap items-center gap-2">
                 <span class="app-muted text-xs font-bold">{{ __('اسحب أي نص بالماوس مباشرة أو اختر الحقل واضغط على الصورة:') }}</span>
                 <button type="button" data-pick="name" class="pick-btn rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white">{{ __('اسم الطالب') }}</button>
@@ -23,7 +33,7 @@
                 <button type="button" data-pick="date" class="pick-btn rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">{{ __('التاريخ') }}</button>
             </div>
 
-            <div id="cert-stage" class="relative w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-slate-100 select-none touch-none dark:border-slate-700" style="font-family: '{{ $template->custom_google_font ?: ($template->font_family ?: 'DejaVu Sans') }}', 'DejaVu Sans', sans-serif;">
+            <div id="cert-stage" dir="ltr" class="relative w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-slate-100 select-none touch-none dark:border-slate-700" style="font-family: '{{ $template->custom_google_font ?: ($template->font_family ?: 'DejaVu Sans') }}', 'DejaVu Sans', sans-serif;">
                 <img src="{{ route('certificates.background', $template) }}" alt="Certificate Preview" class="block w-full h-auto pointer-events-none">
 
                 <div id="preview-name" data-drag-field="name"
@@ -60,12 +70,12 @@
 
             <div>
                 <label class="mb-1 block text-xs font-bold">{{ __('اسم الشهادة') }}</label>
-                <input type="text" name="title" value="{{ old('title', $template->title) }}" required>
+                <input type="text" name="title" maxlength="255" value="{{ old('title', $template->title) }}" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" required>
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="mb-1 block text-xs font-bold">{{ __('المادة') }}</label>
-                    <select name="subject_id">
+                    <select name="subject_id" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
                         <option value="">{{ __('كل المواد') }}</option>
                         @foreach($subjects as $subject)
                             <option value="{{ $subject->id }}" @selected(old('subject_id', $template->subject_id) == $subject->id)>{{ $subject->name }}</option>
@@ -74,7 +84,7 @@
                 </div>
                 <div>
                     <label class="mb-1 block text-xs font-bold">{{ __('الاتجاه') }}</label>
-                    <select name="orientation">
+                    <select id="orientation" name="orientation" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
                         <option value="landscape" @selected($template->orientation === 'landscape')>{{ __('أفقي') }}</option>
                         <option value="portrait" @selected($template->orientation === 'portrait')>{{ __('رأسي') }}</option>
                     </select>
@@ -100,7 +110,7 @@
                             ];
                             $curFont = old('font_family', $template->font_family ?? 'DejaVu Sans');
                         @endphp
-                        <select id="font_family" name="font_family">
+                        <select id="font_family" name="font_family" class="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
                             @foreach($fonts as $val => $label)
                                 <option value="{{ $val }}" @selected($curFont === $val)>{{ $label }}</option>
                             @endforeach
@@ -108,7 +118,7 @@
                     </div>
                     <div>
                         <label class="text-[11px] app-muted">{{ __('أو اسم خط من Google Fonts') }}</label>
-                        <input id="custom_google_font" type="text" name="custom_google_font" dir="ltr" value="{{ old('custom_google_font', $template->custom_google_font) }}" placeholder="e.g. Reem Kufi, Montserrat">
+                        <input id="custom_google_font" type="text" name="custom_google_font" dir="ltr" maxlength="100" value="{{ old('custom_google_font', $template->custom_google_font) }}" placeholder="e.g. Reem Kufi, Montserrat" class="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900">
                     </div>
                 </div>
             </div>
@@ -221,11 +231,17 @@
             </div>
 
             <div>
-                <label class="mb-2 block text-xs font-bold">{{ __('اختر الطلاب') }} ({{ $students->count() }})</label>
-                <div class="grid max-h-60 gap-2 overflow-y-auto rounded-2xl border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-2 lg:grid-cols-3">
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <label class="block text-xs font-bold">{{ __('اختر الطلاب') }} (<span id="selected-students-count">0</span> / {{ $students->count() }})</label>
+                    <div class="flex items-center gap-2">
+                        <input id="cert-student-filter" type="text" placeholder="{{ __('بحث سريع...') }}" class="rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs dark:border-slate-700 dark:bg-slate-900">
+                        <button type="button" id="toggle-all-students" class="rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200">{{ __('تحديد الكل') }}</button>
+                    </div>
+                </div>
+                <div id="cert-students-grid" class="grid max-h-60 gap-2 overflow-y-auto rounded-2xl border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-2 lg:grid-cols-3">
                     @forelse($students as $student)
-                        <label class="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-100 px-3 py-2 text-sm hover:bg-indigo-50/50 dark:border-slate-800">
-                            <input type="checkbox" name="student_ids[]" value="{{ $student->id }}" class="rounded border-slate-300 text-indigo-600">
+                        <label class="cert-student-item flex cursor-pointer items-center gap-2 rounded-xl border border-slate-100 px-3 py-2 text-sm hover:bg-indigo-50/50 dark:border-slate-800" data-name="{{ mb_strtolower($student->full_name) }}">
+                            <input type="checkbox" name="student_ids[]" value="{{ $student->id }}" class="cert-student-checkbox rounded border-slate-300 text-indigo-600">
                             <span class="truncate font-semibold app-title">{{ $student->full_name }}</span>
                         </label>
                     @empty
@@ -263,21 +279,33 @@
         btn.addEventListener('click', () => setActivePick(btn.dataset.pick));
     });
 
+    function getPreviewScale() {
+        const orientation = document.getElementById('orientation')?.value || @json($template->orientation);
+        const targetWidth = orientation === 'portrait' ? 794 : 1122;
+        const rect = stage.getBoundingClientRect();
+        return rect.width > 0 ? Math.min(1, rect.width / targetWidth) : 1;
+    }
+
     function syncPreview(prefix) {
         const el = document.getElementById('preview-' + prefix);
         if (!el) return;
         const x = document.getElementById(prefix + '_x').value;
         const y = document.getElementById(prefix + '_y').value;
-        const size = document.getElementById(prefix + '_font_size').value;
+        const size = parseFloat(document.getElementById(prefix + '_font_size').value) || 20;
         const color = document.getElementById(prefix + '_color').value;
+        const scaledSize = Math.max(8, size * getPreviewScale());
         el.style.left = x + '%';
         el.style.top = y + '%';
-        el.style.fontSize = size + 'px';
+        el.style.fontSize = scaledSize.toFixed(1) + 'px';
         el.style.color = color;
         const toggle = document.getElementById('show_' + prefix);
         if (toggle) {
             el.classList.toggle('hidden', !toggle.checked);
         }
+    }
+
+    function syncAllPreviews() {
+        ['name', 'teacher', 'score', 'date'].forEach(syncPreview);
     }
 
     function markDirty() {
@@ -334,9 +362,10 @@
         });
     }
 
-    // Live Google Font preview loader
+    // Live Google Font preview loader (strictly sanitized against CSS injection)
     function applyPreviewFont() {
-        const custom = document.getElementById('custom_google_font')?.value?.trim();
+        const rawCustom = document.getElementById('custom_google_font')?.value?.trim() || '';
+        const custom = rawCustom.replace(/[^a-zA-Z0-9\s\-]/g, '').trim();
         const selected = document.getElementById('font_family')?.value || 'DejaVu Sans';
         const fontName = custom || selected;
         const builtIn = ['DejaVu Sans', 'DejaVu Serif', 'Courier'];
@@ -376,9 +405,42 @@
 
     ['name', 'teacher', 'score', 'date'].forEach((prefix) => {
         ['x', 'y', 'font_size', 'color'].forEach((prop) => {
-            document.getElementById(prefix + '_' + prop)?.addEventListener('input', () => syncPreview(prefix));
+            document.getElementById(prefix + '_' + prop)?.addEventListener('input', () => { syncPreview(prefix); markDirty(); });
         });
-        document.getElementById('show_' + prefix)?.addEventListener('change', () => syncPreview(prefix));
+        document.getElementById('show_' + prefix)?.addEventListener('change', () => { syncPreview(prefix); markDirty(); });
+    });
+
+    document.getElementById('orientation')?.addEventListener('change', () => { syncAllPreviews(); markDirty(); });
+    window.addEventListener('resize', syncAllPreviews);
+    syncAllPreviews();
+
+    // Quick search & select-all inside student checkbox list
+    const studentFilter = document.getElementById('cert-student-filter');
+    const toggleAllBtn = document.getElementById('toggle-all-students');
+    const selectedCountEl = document.getElementById('selected-students-count');
+
+    function updateSelectedCount() {
+        if (!selectedCountEl) return;
+        selectedCountEl.textContent = document.querySelectorAll('.cert-student-checkbox:checked').length;
+    }
+
+    studentFilter?.addEventListener('input', () => {
+        const q = studentFilter.value.trim().toLowerCase();
+        document.querySelectorAll('.cert-student-item').forEach((item) => {
+            const name = item.dataset.name || '';
+            item.classList.toggle('hidden', q !== '' && !name.includes(q));
+        });
+    });
+
+    toggleAllBtn?.addEventListener('click', () => {
+        const visibleBoxes = Array.from(document.querySelectorAll('.cert-student-item:not(.hidden) .cert-student-checkbox'));
+        const shouldCheck = visibleBoxes.some((cb) => !cb.checked);
+        visibleBoxes.forEach((cb) => { cb.checked = shouldCheck; });
+        updateSelectedCount();
+    });
+
+    document.querySelectorAll('.cert-student-checkbox').forEach((cb) => {
+        cb.addEventListener('change', updateSelectedCount);
     });
 </script>
 @endsection

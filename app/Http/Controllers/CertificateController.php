@@ -98,26 +98,74 @@ class CertificateController extends Controller
                 : 'Template uploaded! Click on the preview to position student name and score.');
     }
 
-    public function edit(CertificateTemplate $template): View
+    public function edit(Request $request, CertificateTemplate $template): View
     {
         abort_unless($template->user_id === Auth::id(), 403);
 
-        $subjects = Subject::where('user_id', Auth::id())->orderBy('name')->get(['id', 'name']);
+        $teacherId = Auth::id();
+        $studentSearch = trim((string) $request->query('student_q', ''));
+        $subjects = Subject::where('user_id', $teacherId)->orderBy('name')->get(['id', 'name']);
 
-        $students = $template->subject_id
+        $studentsQuery = $template->subject_id
             ? Student::whereHas('subjects', fn ($q) => $q->whereKey($template->subject_id))
-                ->orderBy('full_name')
-                ->get(['id', 'full_name', 'phone'])
-            : Student::where('user_id', Auth::id())
-                ->orderBy('full_name')
-                ->get(['id', 'full_name', 'phone']);
+            : Student::where(function ($q) use ($teacherId) {
+                $q->where('user_id', $teacherId)
+                    ->orWhereHas('subjects', fn ($sq) => $sq->where('subjects.user_id', $teacherId));
+            });
 
-        return view('certificates.edit', compact('template', 'subjects', 'students'));
+        if ($studentSearch !== '') {
+            $like = '%' . addcslashes($studentSearch, '%_\\') . '%';
+            $studentsQuery->where(function ($q) use ($like) {
+                $q->where('full_name', 'like', $like)
+                    ->orWhere('phone', 'like', $like);
+            });
+        }
+
+        $students = $studentsQuery
+            ->orderBy('full_name')
+            ->limit(500)
+            ->get(['id', 'full_name', 'phone']);
+
+        // Apply per-teacher student_name override in 1 batch query (no N+1)
+        $overrideNames = [];
+        if ($students->isNotEmpty()) {
+            $overrideQuery = DB::table('student_subjects')
+                ->whereIn('student_id', $students->pluck('id'))
+                ->whereNotNull('student_name')
+                ->where('student_name', '!=', '');
+
+            if ($template->subject_id) {
+                $overrideQuery->where('subject_id', $template->subject_id);
+            } else {
+                $overrideQuery->whereIn('subject_id', $subjects->pluck('id'));
+            }
+
+            $overrideNames = $overrideQuery->pluck('student_name', 'student_id')->all();
+        }
+
+        foreach ($students as $student) {
+            if (! empty($overrideNames[$student->id])) {
+                $student->setAttribute('full_name', $overrideNames[$student->id]);
+            }
+        }
+
+        return view('certificates.edit', compact('template', 'subjects', 'students', 'studentSearch'));
     }
 
     public function update(Request $request, CertificateTemplate $template): RedirectResponse
     {
         abort_unless($template->user_id === Auth::id(), 403);
+
+        $allowedFonts = [
+            'DejaVu Sans',
+            'Cairo',
+            'Amiri',
+            'Tajawal',
+            'Changa',
+            'Playfair Display',
+            'DejaVu Serif',
+            'Courier',
+        ];
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -126,7 +174,7 @@ class CertificateController extends Controller
                 Rule::exists('subjects', 'id')->where(fn ($q) => $q->where('user_id', Auth::id())),
             ],
             'orientation' => ['required', 'in:landscape,portrait'],
-            'font_family' => ['required', 'string', 'max:100'],
+            'font_family' => ['required', Rule::in($allowedFonts)],
             'custom_google_font' => ['nullable', 'string', 'max:100', 'regex:/^[a-zA-Z0-9\s\-]+$/'],
             'name_x' => ['required', 'numeric', 'between:0,100'],
             'name_y' => ['required', 'numeric', 'between:0,100'],
