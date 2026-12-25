@@ -5,10 +5,24 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
 
 class Subscription extends Model
 {
     use SoftDeletes;
+
+    protected static function booted(): void
+    {
+        $forget = static function (self $subscription): void {
+            if ($subscription->user_id) {
+                Cache::forget("user_subscription:{$subscription->user_id}");
+            }
+        };
+
+        static::saved($forget);
+        static::deleted($forget);
+        static::restored($forget);
+    }
 
     protected $fillable = [
         'user_id',

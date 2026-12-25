@@ -61,6 +61,8 @@ class AnnouncementController extends Controller
             $announcement->users()->attach($validated['user_ids']);
         }
 
+        Announcement::forgetActiveCache();
+
         return redirect()->route('admin.announcements.index')
             ->with('success', 'Announcement launched successfully!');
     }
@@ -85,6 +87,8 @@ class AnnouncementController extends Controller
             'type' => $validated['type'],
             'is_active' => $request->boolean('is_active'),
         ]);
+
+        Announcement::forgetActiveCache();
 
         return redirect()->route('admin.announcements.index')
             ->with('success', 'Announcement status updated!');

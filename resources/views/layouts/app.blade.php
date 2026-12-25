@@ -44,7 +44,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
     <style>
         [x-cloak] { display: none !important; }
         /* Premium Radio & Checkbox Styles - Injected for instant updates */
@@ -199,26 +199,8 @@
                             $activeAnnouncement = null;
                             $isDismissed = true;
                             if ($webUser) {
-                                $activeAnnouncement = \Illuminate\Support\Facades\Cache::remember(
-                                    'active_announcement_user_' . $webUser->id,
-                                    60,
-                                    function () use ($webUser) {
-                                        return \App\Models\Announcement::where('is_active', true)
-                                            ->where(function($q) use ($webUser) {
-                                                $q->where('target_type', 'all')
-                                                  ->orWhere(function($sq) use ($webUser) {
-                                                      $sq->where('target_type', 'plan')->where('target_plan_id', $webUser->plan_id);
-                                                  })
-                                                  ->orWhere(function($sq) use ($webUser) {
-                                                      $sq->where('target_type', 'manual')->whereHas('users', fn($uq) => $uq->where('users.id', $webUser->id));
-                                                  })
-                                                  ->orWhere('target_user_id', $webUser->id);
-                                            })
-                                            ->latest()
-                                            ->first();
-                                    }
-                                );
-                                $isDismissed = $activeAnnouncement && $webUser->dismissed_announcement_id == $activeAnnouncement->id;
+                                $activeAnnouncement = \App\Models\Announcement::latestForUser($webUser);
+                                $isDismissed = $activeAnnouncement && (int) $webUser->dismissed_announcement_id === (int) $activeAnnouncement['id'];
                             }
                         @endphp
 
@@ -263,12 +245,12 @@
                         <div class="locale-aware-row items-start justify-between">
                             <div>
                                 <p class="text-xs font-black uppercase tracking-wider text-indigo-100">{{ __('Announcement from administration') }}</p>
-                                <div class="mt-2 text-sm font-medium leading-7 text-white/95">{{ $activeAnnouncement->message }}</div>
+                                <div class="mt-2 text-sm font-medium leading-7 text-white/95">{{ $activeAnnouncement['message'] }}</div>
                             </div>
 
                             <form action="{{ route('announcements.dismiss') }}" method="POST">
                                 @csrf
-                                <input type="hidden" name="announcement_id" value="{{ $activeAnnouncement->id }}">
+                                <input type="hidden" name="announcement_id" value="{{ $activeAnnouncement['id'] }}">
                                 <button type="submit" class="rounded-xl bg-white/12 p-2 transition hover:bg-white/20" title="{{ __('Dismiss announcement') }}">
                                     <i data-lucide="x" class="h-5 w-5"></i>
                                 </button>

@@ -177,7 +177,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/tutorials/dismiss', [\App\Http\Controllers\TutorialController::class, 'dismiss'])->name('tutorials.dismiss');
         
         Route::get('/weekly-schedule', [TeacherScheduleController::class, 'index'])->name('schedule.weekly');
-        Route::resource('subjects', SubjectController::class)->except(['create', 'edit']);
+        Route::resource('subjects', SubjectController::class)->except(['create', 'edit', 'store']);
+        Route::post('/subjects', [SubjectController::class, 'store'])->name('subjects.store')->middleware('throttle:20,1');
             Route::post('/subjects/{subject}/students', [SubjectController::class, 'addStudent'])->name('subjects.addStudent');
             Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel');
             Route::resource('sessions', SessionController::class)->except(['create', 'show']);

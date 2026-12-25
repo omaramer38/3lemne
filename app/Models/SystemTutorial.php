@@ -3,9 +3,39 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class SystemTutorial extends Model
 {
+    public const ACTIVE_LIST_CACHE_KEY = 'system_tutorials:active_list';
+
+    protected static function booted(): void
+    {
+        $forget = static fn () => Cache::forget(self::ACTIVE_LIST_CACHE_KEY);
+
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
+    /**
+     * Fetch the latest active tutorial applicable to the given user from a single shared cache key.
+     * Safe for both database/file cache (shared hosting) and Redis (VPS).
+     */
+    public static function latestForUser(int $userId): ?self
+    {
+        $tutorials = Cache::remember(
+            self::ACTIVE_LIST_CACHE_KEY,
+            now()->addMinutes(10),
+            fn () => static::query()
+                ->where('is_active', 1)
+                ->latest()
+                ->get(['id', 'title', 'target_user_id', 'is_active', 'created_at'])
+        );
+
+        return $tutorials->first(
+            fn (self $tutorial) => $tutorial->target_user_id === null || (int) $tutorial->target_user_id === $userId
+        );
+    }
     protected $fillable = [
         'title',
         'description',

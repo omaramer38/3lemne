@@ -16,14 +16,16 @@ return new class extends Migration
 
         // Sync student phone numbers from students table → users table
         // so students can log in with their phone number
-        \Illuminate\Support\Facades\DB::statement("
-            UPDATE users u
-            INNER JOIN students s ON s.user_id = u.id
-            SET u.student_phone = s.phone
-            WHERE u.role = 'student'
-              AND s.phone IS NOT NULL
-              AND s.deleted_at IS NULL
-        ");
+        if (\Illuminate\Support\Facades\DB::getDriverName() !== 'sqlite') {
+            \Illuminate\Support\Facades\DB::statement("
+                UPDATE users u
+                INNER JOIN students s ON s.user_id = u.id
+                SET u.student_phone = s.phone
+                WHERE u.role = 'student'
+                  AND s.phone IS NOT NULL
+                  AND s.deleted_at IS NULL
+            ");
+        }
     }
 
     public function down(): void

@@ -61,11 +61,30 @@ class ProfileController extends Controller
     public function dismissAnnouncement(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'announcement_id' => 'required|exists:announcements,id',
+            'announcement_id' => 'required|integer',
         ]);
 
-        $request->user()->update([
-            'dismissed_announcement_id' => $validated['announcement_id']
+        $user = $request->user();
+        $announcement = \App\Models\Announcement::where('id', $validated['announcement_id'])
+            ->where('is_active', true)
+            ->where(function ($q) use ($user) {
+                $q->where('target_type', 'all')
+                    ->orWhere(function ($sq) use ($user) {
+                        $sq->where('target_type', 'plan')->where('target_plan_id', $user->plan_id);
+                    })
+                    ->orWhere(function ($sq) use ($user) {
+                        $sq->where('target_type', 'manual')->whereHas('users', fn ($uq) => $uq->where('users.id', $user->id));
+                    })
+                    ->orWhere('target_user_id', $user->id);
+            })
+            ->first();
+
+        if (! $announcement) {
+            return back()->with('error', __('Invalid announcement.'));
+        }
+
+        $user->update([
+            'dismissed_announcement_id' => $announcement->id,
         ]);
 
         return back()->with('info', 'Announcement dismissed.');

@@ -24,7 +24,7 @@
         <!-- Subscription Status Card -->
         @if($subscription)
             @php
-                $daysLeft = now()->diffInDays($subscription->ended_at, false);
+                $daysLeft = (int) floor(now()->diffInDays($subscription->ended_at, false));
                 $isLow = $daysLeft <= 5;
                 $isExpired = $daysLeft < 0;
             @endphp
@@ -35,7 +35,7 @@
                     </div>
                     <div>
                         <h2 class="text-xl font-black {{ $isExpired ? 'text-rose-900' : ($isLow ? 'text-amber-900' : 'text-indigo-900') }}">
-                            {{ $subscription->plan->name }}
+                            {{ $subscription->plan?->name ?? __('Active Plan') }}
                         </h2>
                         <p class="text-sm {{ $isExpired ? 'text-rose-600' : ($isLow ? 'text-amber-600' : 'text-indigo-600') }} font-medium">
                             {{ $isExpired ? __('Your subscription has ended. Please renew to continue.') : __('You are currently subscribed to this plan and benefiting from all its features.') }}
@@ -72,8 +72,8 @@
                 <div class="flex items-center justify-between relative z-10">
                     <div>
                         <p class="text-sm font-bold text-rose-500 uppercase tracking-wider">{{ __('Students in quizzes now') }}</p>
-                        <p class="text-4xl font-black text-rose-600 animate-pulse">{{ $liveStudentsCount }}</p>
-                        <p class="text-[10px] text-rose-400 mt-1">{{ __('Real-time update') }}</p>
+                        <p class="text-4xl font-black text-rose-600">{{ $liveStudentsCount }}</p>
+                        <p class="text-[10px] text-rose-400 mt-1">{{ __('Updated every 15 seconds') }}</p>
                     </div>
                     <div class="p-3 bg-rose-500 rounded-2xl shadow-lg shadow-rose-200">
                         <i data-lucide="zap" class="w-8 h-8 text-white"></i>
@@ -155,35 +155,32 @@
         </div>
         @endif
 
-        <!-- Search Bar -->
-        <div class="flex items-center gap-3">
-
+        <!-- Search Bar (Server-side so it works across all paginated pages) -->
+        <form method="GET" action="{{ route('subjects.index') }}" class="flex items-center gap-3">
             <div class="relative w-full md:max-w-md">
-
-                <div class="absolute inset-y-0 left-3 flex items-center text-gray-400">
+                <div class="absolute inset-y-0 left-3 flex items-center text-gray-400 pointer-events-none">
                     <i data-lucide="search" class="w-5 h-5"></i>
                 </div>
 
-                <input type="text" id="searchInput" placeholder="{{ __('Search subjects...') }}" class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200
-                                            focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500
-                                            transition shadow-sm bg-white">
-
+                <input type="text" id="searchInput" name="q" value="{{ $search ?? '' }}" placeholder="{{ __('Search subjects...') }}"
+                    class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200
+                           focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500
+                           transition shadow-sm bg-white">
             </div>
 
-            <!-- Search Button -->
-            <button onclick="focusSearch()" class="flex items-center gap-2 px-4 py-2.5 rounded-xl
-                                        bg-blue-600 text-white
-                                        hover:bg-blue-700 active:scale-95 transition shadow-sm">
-
+            <button type="submit" class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition shadow-sm">
                 <i data-lucide="search" class="w-4 h-4"></i>
-
-
             </button>
 
-        </div>
+            @if(!empty($search))
+                <a href="{{ route('subjects.index') }}" class="px-3 py-2.5 rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 text-sm font-medium transition">
+                    {{ __('Clear') }}
+                </a>
+            @endif
+        </form>
 
         <!-- Cards -->
-        <div id="subjectsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-20">
+        <div id="subjectsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
             @forelse ($subjects as $subject)
                 <div class="bg-white rounded-2xl p-5 border border-gray-100 hover:shadow-md hover:-translate-y-1 transition duration-200 flex flex-col justify-between">
                     <a href="{{ route('subjects.show', $subject) }}" class="block flex-1 cursor-pointer">
@@ -222,12 +219,22 @@
                     </div>
                 </div>
             @empty
-                <div
+                <div id="subjectsEmptyState"
                     class="col-span-full bg-white rounded-2xl p-6 border border-dashed border-gray-300 text-center text-gray-500">
-                    {{ __('No subjects yet. Click "Add Subject" to add a new subject.') }}
+                    @if(!empty($search))
+                        {{ __('No subjects matched your search.') }}
+                    @else
+                        {{ __('No subjects yet. Click "Add Subject" to add a new subject.') }}
+                    @endif
                 </div>
             @endforelse
         </div>
+
+        @if($subjects->hasPages())
+            <div class="mb-20">
+                {{ $subjects->links() }}
+            </div>
+        @endif
 
     </div>
 
@@ -280,6 +287,16 @@
     </div>
 
     <script>
+        const SUBJECT_I18N = {
+            noDescription: @json(__('No description yet.')),
+            monthLabel: @json(__('Month') . ' ' . now()->translatedFormat('M')),
+            lastMonthLabel: @json(__('Last Month')),
+            currency: @json(__('EGP')),
+            manage: @json(__('Manage')),
+            quizzes: @json(__('Quizzes')),
+            genericError: @json(__('Something went wrong. Please try again.')),
+        };
+
         function openAddModal() {
             document.getElementById('addModal').classList.remove('hidden');
         }
@@ -300,29 +317,90 @@
             });
         }
 
-        function createSubjectCard(subject) {
-            const card = document.createElement('a');
-            card.href = `/subjects/${subject.id}`;
-            card.className = 'block bg-white rounded-2xl p-5 border border-gray-100 hover:shadow-md hover:-translate-y-1 transition duration-200 cursor-pointer';
-            card.innerHTML = `
-                    <div class="flex items-center justify-between mb-3">
-                        <h2 class="text-lg font-semibold text-gray-800">${subject.name}</h2>
-                        <i data-lucide="book" class="w-5 h-5 text-gray-400"></i>
-                    </div>
-                    <div class="text-sm text-gray-500 space-y-3">
-                        <p>${subject.description || 'No description yet.'}</p>
-                        <div class="pt-4 border-t border-gray-50 grid grid-cols-2 gap-2 text-xs">
-                            <div>
-                                <p class="text-gray-400">شهر ${new Date().toLocaleString('ar-EG', {month: 'short'})}</p>
-                                <p class="font-semibold text-green-600 text-sm">0 ج.م</p>
-                            </div>
-                            <div>
-                                <p class="text-gray-400">الشهر الماضي</p>
-                                <p class="font-semibold text-blue-600 text-sm">0 ج.م</p>
-                            </div>
-                        </div>
-                    </div>
-                `;
+        function showFormError(fieldId, message) {
+            const errorEl = document.getElementById(fieldId);
+            if (errorEl) {
+                errorEl.textContent = message;
+                errorEl.classList.remove('hidden');
+            }
+        }
+
+        function createSubjectCard(subject, urls) {
+            const showUrl = urls?.show || `/subjects/${encodeURIComponent(subject.id)}`;
+            const quizzesUrl = urls?.quizzes || `/subjects/${encodeURIComponent(subject.id)}/quizzes`;
+
+            const card = document.createElement('div');
+            card.className = 'bg-white rounded-2xl p-5 border border-gray-100 hover:shadow-md hover:-translate-y-1 transition duration-200 flex flex-col justify-between';
+
+            const link = document.createElement('a');
+            link.href = showUrl;
+            link.className = 'block flex-1 cursor-pointer';
+
+            const header = document.createElement('div');
+            header.className = 'flex items-center justify-between mb-3';
+
+            const title = document.createElement('h2');
+            title.className = 'text-lg font-semibold text-gray-800';
+            title.textContent = subject.name ?? '';
+
+            const bookIcon = document.createElement('i');
+            bookIcon.setAttribute('data-lucide', 'book');
+            bookIcon.className = 'w-5 h-5 text-gray-400';
+
+            header.append(title, bookIcon);
+
+            const body = document.createElement('div');
+            body.className = 'text-sm text-gray-500 space-y-3';
+
+            const desc = document.createElement('p');
+            desc.textContent = subject.description || SUBJECT_I18N.noDescription;
+
+            const statsGrid = document.createElement('div');
+            statsGrid.className = 'pt-4 border-t border-gray-50 grid grid-cols-2 gap-2 text-xs';
+
+            const currentCol = document.createElement('div');
+            const currentLabel = document.createElement('p');
+            currentLabel.className = 'text-gray-400';
+            currentLabel.textContent = SUBJECT_I18N.monthLabel;
+            const currentValue = document.createElement('p');
+            currentValue.className = 'font-semibold text-green-600 text-sm';
+            currentValue.textContent = `0 ${SUBJECT_I18N.currency}`;
+            currentCol.append(currentLabel, currentValue);
+
+            const lastCol = document.createElement('div');
+            const lastLabel = document.createElement('p');
+            lastLabel.className = 'text-gray-400';
+            lastLabel.textContent = SUBJECT_I18N.lastMonthLabel;
+            const lastValue = document.createElement('p');
+            lastValue.className = 'font-semibold text-blue-600 text-sm';
+            lastValue.textContent = `0 ${SUBJECT_I18N.currency}`;
+            lastCol.append(lastLabel, lastValue);
+
+            statsGrid.append(currentCol, lastCol);
+            body.append(desc, statsGrid);
+            link.append(header, body);
+
+            const actions = document.createElement('div');
+            actions.className = 'mt-4 pt-3 border-t border-gray-100 flex items-center gap-2';
+
+            const manageLink = document.createElement('a');
+            manageLink.href = showUrl;
+            manageLink.className = 'flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gray-50 text-gray-700 hover:bg-gray-100 text-xs font-semibold transition';
+            const manageIcon = document.createElement('i');
+            manageIcon.setAttribute('data-lucide', 'folder-open');
+            manageIcon.className = 'w-3.5 h-3.5';
+            manageLink.append(manageIcon, document.createTextNode(' ' + SUBJECT_I18N.manage));
+
+            const quizzesLink = document.createElement('a');
+            quizzesLink.href = quizzesUrl;
+            quizzesLink.className = 'flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition';
+            const quizzesIcon = document.createElement('i');
+            quizzesIcon.setAttribute('data-lucide', 'clipboard-list');
+            quizzesIcon.className = 'w-3.5 h-3.5';
+            quizzesLink.append(quizzesIcon, document.createTextNode(' ' + SUBJECT_I18N.quizzes));
+
+            actions.append(manageLink, quizzesLink);
+            card.append(link, actions);
 
             return card;
         }
@@ -345,25 +423,36 @@
                     body: formData,
                 });
 
+                let data = null;
+                const contentType = response.headers.get('content-type') || '';
+                if (contentType.includes('application/json')) {
+                    data = await response.json();
+                }
+
                 if (!response.ok) {
-                    const data = await response.json();
-                    if (data.errors) {
+                    if (data?.errors) {
                         Object.keys(data.errors).forEach(key => {
-                            const errorEl = document.getElementById(`${key}Error`);
-                            if (errorEl) {
-                                errorEl.textContent = data.errors[key][0];
-                                errorEl.classList.remove('hidden');
-                            }
+                            showFormError(`${key}Error`, data.errors[key][0]);
                         });
+                    } else {
+                        showFormError('nameError', data?.message || data?.error || SUBJECT_I18N.genericError);
                     }
                     return;
                 }
 
-                const data = await response.json();
-                document.getElementById('subjectsGrid').prepend(createSubjectCard(data.subject));
+                const emptyState = document.getElementById('subjectsEmptyState');
+                if (emptyState) {
+                    emptyState.remove();
+                }
+
+                document.getElementById('subjectsGrid').prepend(createSubjectCard(data.subject, data.urls));
+                if (typeof lucide !== 'undefined') {
+                    lucide.createIcons();
+                }
                 closeAddModal();
             } catch (error) {
                 console.error(error);
+                showFormError('nameError', SUBJECT_I18N.genericError);
             } finally {
                 submitButton.disabled = false;
             }
@@ -373,27 +462,6 @@
             if (e.target === this) {
                 closeAddModal();
             }
-        });
-
-        // Search functionality
-        function focusSearch() {
-            document.getElementById('searchInput').focus();
-        }
-
-        document.getElementById('searchInput').addEventListener('keyup', function (e) {
-            const query = e.target.value.toLowerCase();
-            const cards = document.querySelectorAll('#subjectsGrid > a, #subjectsGrid > div');
-
-            cards.forEach(card => {
-                const title = card.querySelector('h2')?.textContent.toLowerCase() || '';
-                const description = card.querySelector('.text-gray-500')?.textContent.toLowerCase() || '';
-
-                if (title.includes(query) || description.includes(query)) {
-                    card.style.display = '';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
         });
     </script>
 

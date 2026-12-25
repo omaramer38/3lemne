@@ -45,15 +45,21 @@ class CheckSubscription
                     : 'Please choose a subscription plan to use the platform.');
             }
 
-            // 3. Check for the latest active subscription — cached per user for 10 minutes
+            // 3. Check for the latest active subscription (with plan) — cached per user for 10 minutes
             $subscription = Cache::remember(
                 "user_subscription:{$user->id}",
                 now()->addMinutes(10),
                 fn () => $user->subscriptions()
+                    ->with('plan')
                     ->where('status', 'paid')
                     ->latest()
                     ->first()
             );
+
+            if ($subscription && ! $subscription->relationLoaded('plan')) {
+                $subscription->load('plan');
+                Cache::put("user_subscription:{$user->id}", $subscription, now()->addMinutes(10));
+            }
 
             if (!$subscription || ($subscription->ended_at && $subscription->ended_at->isPast())) {
                 // Invalidate cache immediately so renewal is reflected without waiting

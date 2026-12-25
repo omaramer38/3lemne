@@ -12,6 +12,7 @@ use App\Models\Material;
 use App\Models\VideoView;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use App\Models\SystemTutorial;
@@ -22,104 +23,134 @@ class SubjectController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         /** @var \App\Models\User $user */
         $user = Auth::user();
-        $subjects = $user->subjects()->paginate(12);
+        $search = trim((string) $request->query('q', ''));
+
+        $subjectsQuery = $user->subjects()->latest();
+        if ($search !== '') {
+            $subjectsQuery->where(function ($query) use ($search) {
+                $like = '%' . addcslashes($search, '%_\\') . '%';
+                $query->where('name', 'like', $like)
+                    ->orWhere('description', 'like', $like);
+            });
+        }
+
+        $subjects = $subjectsQuery->paginate(12)->withQueryString();
 
         $now = Carbon::now();
-        $startOfCurrentMonth = $now->copy()->startOfMonth();
-        $endOfCurrentMonth = $now->copy()->endOfMonth();
-        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth();
-        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth();
+        $startOfCurrentMonth = $now->copy()->startOfMonth()->toDateTimeString();
+        $endOfCurrentMonth = $now->copy()->endOfMonth()->toDateTimeString();
+        $startOfLastMonth = $now->copy()->subMonthNoOverflow()->startOfMonth()->toDateTimeString();
+        $endOfLastMonth = $now->copy()->subMonthNoOverflow()->endOfMonth()->toDateTimeString();
 
-        // Global stats for this teacher
+        // All subject IDs for this teacher (used for accurate global & per-subject profits)
         $subjectIds = $user->subjects()->pluck('id');
-
-        $currentMonthProfit = StudentPayment::whereIn('subject_id', $subjectIds)
-            ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
-            ->sum('amount')
-            + PlaylistPayment::whereIn('subject_id', $subjectIds)
-                ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
-                ->sum('amount');
-
-        $lastMonthProfit = StudentPayment::whereIn('subject_id', $subjectIds)
-            ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
-            ->sum('amount')
-            + PlaylistPayment::whereIn('subject_id', $subjectIds)
-                ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
-                ->sum('amount');
-
-        // Per-subject profit maps (eliminates 4×N N+1 queries inside subjects/index.blade.php)
-        $currentMonthlyBySubject = StudentPayment::whereIn('subject_id', $subjectIds)
-            ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
-            ->selectRaw('subject_id, SUM(amount) as total')
-            ->groupBy('subject_id')
-            ->pluck('total', 'subject_id');
-
-        $currentPlaylistBySubject = PlaylistPayment::whereIn('subject_id', $subjectIds)
-            ->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentMonth])
-            ->selectRaw('subject_id, SUM(amount) as total')
-            ->groupBy('subject_id')
-            ->pluck('total', 'subject_id');
-
-        $lastMonthlyBySubject = StudentPayment::whereIn('subject_id', $subjectIds)
-            ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
-            ->selectRaw('subject_id, SUM(amount) as total')
-            ->groupBy('subject_id')
-            ->pluck('total', 'subject_id');
-
-        $lastPlaylistBySubject = PlaylistPayment::whereIn('subject_id', $subjectIds)
-            ->whereBetween('paid_at', [$startOfLastMonth, $endOfLastMonth])
-            ->selectRaw('subject_id, SUM(amount) as total')
-            ->groupBy('subject_id')
-            ->pluck('total', 'subject_id');
 
         $subjectCurrentProfits = [];
         $subjectLastProfits = [];
         foreach ($subjectIds as $sid) {
-            $subjectCurrentProfits[$sid] = (float) ($currentMonthlyBySubject[$sid] ?? 0) + (float) ($currentPlaylistBySubject[$sid] ?? 0);
-            $subjectLastProfits[$sid] = (float) ($lastMonthlyBySubject[$sid] ?? 0) + (float) ($lastPlaylistBySubject[$sid] ?? 0);
+            $subjectCurrentProfits[$sid] = 0.0;
+            $subjectLastProfits[$sid] = 0.0;
         }
 
-        // Live stats (bounded by 8h max quiz duration so MySQL can use started_at index)
-        $liveCutoff = $now->copy()->subHours(8);
-        $liveStudentsCount = QuizAttempt::live()
-            ->where('started_at', '>=', $liveCutoff)
-            ->whereHas('quiz', function($q) use ($user) {
-                $q->where('user_id', $user->id);
-            })->count();
+        if ($subjectIds->isNotEmpty()) {
+            // 2 aggregated queries instead of 8 separate SUM/GROUP BY queries
+            $monthlyAggregates = StudentPayment::whereIn('subject_id', $subjectIds)
+                ->whereBetween('paid_at', [$startOfLastMonth, $endOfCurrentMonth])
+                ->selectRaw(
+                    'subject_id,
+                     SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END) as current_total,
+                     SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END) as last_total',
+                    [$startOfCurrentMonth, $endOfCurrentMonth, $startOfLastMonth, $endOfLastMonth]
+                )
+                ->groupBy('subject_id')
+                ->get();
 
-        $activeQuizzes = Quiz::where('user_id', $user->id)
-            ->where('is_active', true)
-            ->with('subject:id,name')
-            ->withCount(['attempts as live_count' => function($q) use ($liveCutoff) {
+            foreach ($monthlyAggregates as $row) {
+                $subjectCurrentProfits[$row->subject_id] = ($subjectCurrentProfits[$row->subject_id] ?? 0.0) + (float) $row->current_total;
+                $subjectLastProfits[$row->subject_id] = ($subjectLastProfits[$row->subject_id] ?? 0.0) + (float) $row->last_total;
+            }
+
+            $playlistAggregates = PlaylistPayment::whereIn('subject_id', $subjectIds)
+                ->whereBetween('paid_at', [$startOfLastMonth, $endOfCurrentMonth])
+                ->selectRaw(
+                    'subject_id,
+                     SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END) as current_total,
+                     SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END) as last_total',
+                    [$startOfCurrentMonth, $endOfCurrentMonth, $startOfLastMonth, $endOfLastMonth]
+                )
+                ->groupBy('subject_id')
+                ->get();
+
+            foreach ($playlistAggregates as $row) {
+                $subjectCurrentProfits[$row->subject_id] = ($subjectCurrentProfits[$row->subject_id] ?? 0.0) + (float) $row->current_total;
+                $subjectLastProfits[$row->subject_id] = ($subjectLastProfits[$row->subject_id] ?? 0.0) + (float) $row->last_total;
+            }
+        }
+
+        $currentMonthProfit = array_sum($subjectCurrentProfits);
+        $lastMonthProfit = array_sum($subjectLastProfits);
+
+        // Live quiz stats: 1 query cached for 15s (works on both database/file cache and Redis).
+        // Uses PHP Carbon timestamp instead of MySQL NOW() so timezones never drift.
+        $liveStats = Cache::remember("teacher_live_quizzes:{$user->id}", 15, function () use ($user, $now) {
+            $liveCutoff = $now->copy()->subHours(8)->toDateTimeString();
+            $nowString = $now->toDateTimeString();
+            $expiryExpression = DB::getDriverName() === 'sqlite'
+                ? "datetime(started_at, '+' || duration_minutes || ' minutes') > ?"
+                : 'DATE_ADD(started_at, INTERVAL duration_minutes MINUTE) > ?';
+
+            $liveAttemptScope = function ($q) use ($liveCutoff, $nowString, $expiryExpression) {
                 $q->where('is_completed', false)
-                  ->where('started_at', '>=', $liveCutoff)
-                  ->whereRaw('started_at + INTERVAL duration_minutes MINUTE > NOW()');
-            }])
-            ->having('live_count', '>', 0)
-            ->get();
+                    ->where('started_at', '>=', $liveCutoff)
+                    ->whereRaw($expiryExpression, [$nowString]);
+            };
 
-        $subscription = $user->subscriptions()->where('status', 'paid')->latest()->first();
+            $activeQuizzes = Quiz::where('user_id', $user->id)
+                ->where('is_active', true)
+                ->whereHas('attempts', $liveAttemptScope)
+                ->with('subject:id,name')
+                ->withCount(['attempts as live_count' => $liveAttemptScope])
+                ->get();
 
-        // Fetch latest tutorial for the dashboard alert, respecting targeting
-        $latestTutorial = SystemTutorial::where('is_active', 1)
-            ->where(function($q) use ($user) {
-                $q->whereNull('target_user_id')
-                  ->orWhere('target_user_id', $user->id);
-            })
-            ->latest()
-            ->first();
+            return [
+                'activeQuizzes' => $activeQuizzes,
+                'liveStudentsCount' => (int) $activeQuizzes->sum('live_count'),
+            ];
+        });
 
-        // Check if dismissed
+        $activeQuizzes = $liveStats['activeQuizzes'];
+        $liveStudentsCount = $liveStats['liveStudentsCount'];
+
+        // Reuse the cached subscription (with eager-loaded plan) populated by CheckSubscription middleware
+        $subscription = Cache::remember(
+            "user_subscription:{$user->id}",
+            now()->addMinutes(10),
+            fn () => $user->subscriptions()
+                ->with('plan')
+                ->where('status', 'paid')
+                ->latest()
+                ->first()
+        );
+
+        if ($subscription && ! $subscription->relationLoaded('plan')) {
+            $subscription->load('plan');
+            Cache::put("user_subscription:{$user->id}", $subscription, now()->addMinutes(10));
+        }
+
+        // Shared cache key across all teachers (no per-user cache bloat on shared hosting)
+        $latestTutorial = SystemTutorial::latestForUser($user->id);
+
         if ($latestTutorial && $user->last_tutorial_dismissed_id == $latestTutorial->id) {
             $latestTutorial = null;
         }
 
         return view('subjects.index', compact(
             'subjects',
+            'search',
             'currentMonthProfit',
             'lastMonthProfit',
             'subjectCurrentProfits',
@@ -144,19 +175,23 @@ class SubjectController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'description' => 'nullable|string',
+            'description' => 'nullable|string|max:2000',
         ]);
 
         /** @var \App\Models\User $user */
         $user = Auth::user();
-        $subject = $user->subjects()->create($request->only(['name', 'description']));
+        $subject = $user->subjects()->create($validated);
 
         if ($request->wantsJson()) {
             return response()->json([
                 'subject' => $subject,
-                'message' => 'Subject created successfully.',
+                'urls' => [
+                    'show' => route('subjects.show', $subject),
+                    'quizzes' => route('quizzes.index', $subject),
+                ],
+                'message' => __('Subject created successfully.'),
             ], 201);
         }
 

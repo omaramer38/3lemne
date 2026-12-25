@@ -27,11 +27,24 @@ class TutorialController extends Controller
     public function dismiss(Request $request)
     {
         $request->validate([
-            'tutorial_id' => 'required|exists:system_tutorials,id'
+            'tutorial_id' => 'required|integer',
         ]);
 
-        auth()->user()->update([
-            'last_tutorial_dismissed_id' => $request->tutorial_id
+        $user = $request->user();
+        $tutorial = SystemTutorial::where('id', $request->tutorial_id)
+            ->where('is_active', 1)
+            ->where(function ($q) use ($user) {
+                $q->whereNull('target_user_id')
+                    ->orWhere('target_user_id', $user->id);
+            })
+            ->first();
+
+        if (! $tutorial) {
+            return back()->with('error', __('Invalid tutorial.'));
+        }
+
+        $user->update([
+            'last_tutorial_dismissed_id' => $tutorial->id,
         ]);
 
         return back();
