@@ -684,11 +684,12 @@ class QuizController extends Controller
             ->orderBy('title')
             ->get(['id', 'title', 'subject_id']);
 
-        // Single-query score snapshot for live certificate eligibility preview (no N+1)
+        // Single-query score snapshot for live certificate eligibility preview (no N+1, highest score per student)
         $quizScoreSnapshot = $quiz->attempts()
             ->where('is_completed', true)
             ->where('status', '!=', 'absent')
             ->whereNotNull('score')
+            ->orderByDesc('score')
             ->get(['student_id', 'score'])
             ->unique('student_id')
             ->values()
@@ -697,11 +698,16 @@ class QuizController extends Controller
                 'score' => (float) $a->score,
             ]);
 
-        // Single-query map of already-issued certificates by template for this teacher & subject
-        $existingCerts = \App\Models\StudentCertificate::where('teacher_id', Auth::id())
-            ->where('subject_id', $subject->id)
-            ->whereIn('certificate_template_id', $certificateTemplates->pluck('id'))
-            ->get(['certificate_template_id', 'student_id']);
+        // Single-query map of already-issued certificates scoped strictly to students in this quiz
+        $snapshotStudentIds = $quizScoreSnapshot->pluck('student_id')->all();
+        $templateIds = $certificateTemplates->pluck('id')->all();
+        $existingCerts = (!empty($snapshotStudentIds) && !empty($templateIds))
+            ? \App\Models\StudentCertificate::where('teacher_id', Auth::id())
+                ->where('subject_id', $subject->id)
+                ->whereIn('certificate_template_id', $templateIds)
+                ->whereIn('student_id', $snapshotStudentIds)
+                ->get(['certificate_template_id', 'student_id'])
+            : collect();
 
         $issuedCertsByTemplate = $existingCerts
             ->groupBy('certificate_template_id')

@@ -8,29 +8,29 @@
     @endphp
 
     <div class="space-y-6 max-w-6xl mx-auto pb-12">
-        <!-- Header -->
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <!-- Header Card -->
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
                 <a href="{{ route('quizzes.show', [$subject, $quiz]) }}"
-                   class="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 mb-2">
+                   class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 mb-2">
                     <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
                     <span>{{ $isAr ? 'العودة للاختبار' : __('Back to Quiz') }}</span>
                 </a>
-                <h1 class="text-3xl font-bold text-gray-800">{{ $quiz->title }} - {{ __('Results') }}</h1>
-                <p class="text-gray-500 mt-1">{{ __('Student scores and statistics') }}</p>
+                <h1 class="text-2xl sm:text-3xl font-black text-slate-900">{{ $quiz->title }}</h1>
+                <p class="text-sm text-slate-500 mt-1">{{ __('Student scores and statistics') }}</p>
             </div>
-            <div class="flex items-center gap-3">
-                <nav class="flex gap-1 bg-gray-100 p-1 rounded-xl">
-                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
-                       class="px-4 py-2 rounded-lg text-sm font-medium transition {{ Route::is('quizzes.results') ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700' }}">
-                        {{ __('Student Results') }}
-                    </a>
-                    <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
-                       class="px-4 py-2 rounded-lg text-sm font-medium transition {{ Route::is('quizzes.analysis') ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700' }}">
-                        {{ __('Question Analysis') }}
-                    </a>
-                </nav>
-            </div>
+            <nav class="inline-flex gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 self-start md:self-center">
+                <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
+                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition {{ Route::is('quizzes.results') ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                    <span>{{ __('Student Results') }}</span>
+                </a>
+                <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
+                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition {{ Route::is('quizzes.analysis') ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                    <i data-lucide="pie-chart" class="w-4 h-4"></i>
+                    <span>{{ __('Question Analysis') }}</span>
+                </a>
+            </nav>
         </div>
 
         {{-- Flash Feedback / Issued Certificates Summary --}}
@@ -63,28 +63,48 @@
         @endif
 
         <!-- Statistics Cards (Computed across ALL matching non-absent attempts via SQL) -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
-                <p class="text-xs font-bold text-gray-500">{{ __('Total Attempts') }}</p>
-                <p class="text-2xl font-black text-blue-600 mt-1">{{ $quizStats->total_attempts }}</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-500">{{ __('Total Attempts') }}</p>
+                    <p class="text-3xl font-black text-slate-900 mt-2">{{ $quizStats->total_attempts }}</p>
+                </div>
+                <div class="p-3 rounded-2xl bg-blue-50 text-blue-600 shrink-0">
+                    <i data-lucide="users" class="w-5 h-5"></i>
+                </div>
             </div>
-            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
-                <p class="text-xs font-bold text-gray-500">{{ __('Average Score') }}</p>
-                <p class="text-2xl font-black text-green-600 mt-1 inline-block" dir="ltr">
-                    {{ number_format($quizStats->avg_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
-                </p>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-500">{{ __('Average Score') }}</p>
+                    <p class="text-2xl font-black text-indigo-600 mt-2 inline-block" dir="ltr">
+                        {{ number_format($quizStats->avg_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                    </p>
+                </div>
+                <div class="p-3 rounded-2xl bg-indigo-50 text-indigo-600 shrink-0">
+                    <i data-lucide="trending-up" class="w-5 h-5"></i>
+                </div>
             </div>
-            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
-                <p class="text-xs font-bold text-gray-500">{{ __('Highest Score') }}</p>
-                <p class="text-2xl font-black text-emerald-600 mt-1 inline-block" dir="ltr">
-                    {{ number_format($quizStats->highest_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
-                </p>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-500">{{ __('Highest Score') }}</p>
+                    <p class="text-2xl font-black text-emerald-600 mt-2 inline-block" dir="ltr">
+                        {{ number_format($quizStats->highest_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                    </p>
+                </div>
+                <div class="p-3 rounded-2xl bg-emerald-50 text-emerald-600 shrink-0">
+                    <i data-lucide="trophy" class="w-5 h-5"></i>
+                </div>
             </div>
-            <div class="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm">
-                <p class="text-xs font-bold text-gray-500">{{ __('Lowest Score') }}</p>
-                <p class="text-2xl font-black text-orange-600 mt-1 inline-block" dir="ltr">
-                    {{ number_format($quizStats->lowest_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
-                </p>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-500">{{ __('Lowest Score') }}</p>
+                    <p class="text-2xl font-black text-amber-600 mt-2 inline-block" dir="ltr">
+                        {{ number_format($quizStats->lowest_score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                    </p>
+                </div>
+                <div class="p-3 rounded-2xl bg-amber-50 text-amber-600 shrink-0">
+                    <i data-lucide="arrow-down-circle" class="w-5 h-5"></i>
+                </div>
             </div>
         </div>
 
