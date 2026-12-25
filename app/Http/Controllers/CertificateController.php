@@ -596,7 +596,13 @@ class CertificateController extends Controller
             'videoCoveragePct' => $videoCoveragePct,
             'totalSessionsCount' => $totalSessionsCount,
             'lang' => $lang,
-        ])->setPaper('a4', 'portrait');
+        ])->setPaper('a4', 'portrait')->setOptions([
+            'isRemoteEnabled' => false,
+            'chroot' => base_path(),
+            'fontDir' => storage_path('fonts'),
+            'fontCache' => storage_path('fonts'),
+            'defaultFont' => 'Tajawal',
+        ]);
 
         return $pdf->download("parent-report-{$subject->id}-{$student->id}-{$lang}.pdf");
     }

@@ -65,11 +65,9 @@
     $subjectOverallPct = $pctList->isNotEmpty() ? round($pctList->avg()) : null;
     $donutPct = $subjectOverallPct ?? 0;
 
-    // Inline SVG donut calculations (r = 38, circumference = 238.76)
-    $radius = 38;
-    $circumference = round(2 * M_PI * $radius, 2);
-    $dashFilled = round(($donutPct / 100) * $circumference, 2);
-    $dashRemaining = round($circumference - $dashFilled, 2);
+    $fontRegularPath = str_replace('\\', '/', public_path('fonts/Tajawal-Regular.ttf'));
+    $fontBoldPath = str_replace('\\', '/', public_path('fonts/Tajawal-Bold.ttf'));
+    $hasTajawal = is_file(public_path('fonts/Tajawal-Regular.ttf')) && is_file(public_path('fonts/Tajawal-Bold.ttf'));
 
     // 2. Standing tier & dynamic colors
     if ($subjectOverallPct === null) {
@@ -194,6 +192,7 @@
     }
 
     $recommendationText = $shape($isAr ? implode(' ', $recommendationsAr) : implode(' ', $recommendationsEn));
+    $donutChartUri = \App\Services\ReportChartService::donutChartDataUri($subjectOverallPct, $ringColor);
     $align = $isAr ? 'right' : 'left';
     $alignOpp = $isAr ? 'left' : 'right';
     $textDir = $isAr ? 'rtl' : 'ltr';
@@ -204,14 +203,28 @@
     <meta charset="UTF-8">
     <title>{{ $isAr ? 'تقرير الطالب الشامل — ' . $displayName : 'Comprehensive Student Report — ' . $displayName }}</title>
     <style>
+        @if($hasTajawal)
+        @font-face {
+            font-family: 'Tajawal';
+            font-style: normal;
+            font-weight: 400;
+            src: url('file://{{ $fontRegularPath }}') format('truetype');
+        }
+        @font-face {
+            font-family: 'Tajawal';
+            font-style: normal;
+            font-weight: 700;
+            src: url('file://{{ $fontBoldPath }}') format('truetype');
+        }
+        @endif
         @page { margin: 0; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            font-family: 'DejaVu Sans', sans-serif;
-            background: #f8fafc;
+            font-family: {{ $hasTajawal ? "'Tajawal', 'DejaVu Sans', sans-serif" : "'DejaVu Sans', sans-serif" }};
+            background: #f5f7fa;
             color: #16263d;
-            font-size: 9.5px;
-            line-height: 1.4;
+            font-size: 9.8px;
+            line-height: 1.45;
         }
 
         /* Header Banner */
@@ -451,16 +464,12 @@
             <table class="perf-table">
                 <tr>
                     @if(!$isAr)
-                        <td style="width: 14%; text-align: center; vertical-align: middle;">
-                            <svg width="86" height="86" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-                                <circle cx="50" cy="50" r="{{ $radius }}" fill="none" stroke="#e2e8f0" stroke-width="10"/>
-                                <circle cx="50" cy="50" r="{{ $radius }}" fill="none" stroke="{{ $ringColor }}" stroke-width="10"
-                                        stroke-dasharray="{{ $dashFilled }} {{ $dashRemaining }}"
-                                        stroke-linecap="round" transform="rotate(-90 50 50)"/>
-                                <text x="50" y="55" text-anchor="middle" font-size="20" font-weight="bold" fill="#14375c">{{ $subjectOverallPct !== null ? $subjectOverallPct . '%' : '—' }}</text>
-                            </svg>
+                        <td style="width: 15%; text-align: center; vertical-align: middle;">
+                            @if($donutChartUri)
+                                <img src="{{ $donutChartUri }}" width="86" height="86" alt="Overall Score" style="display: inline-block;">
+                            @endif
                         </td>
-                        <td style="width: 22%; vertical-align: middle; padding-right: 10px;">
+                        <td style="width: 21%; vertical-align: middle; padding-right: 10px;">
                             <div class="tier-heading">{{ $tierLabel }}</div>
                             <div class="tier-sub">{{ $tierSub }}</div>
                         </td>
@@ -517,22 +526,67 @@
                     </td>
 
                     @if($isAr)
-                        <td style="width: 22%; vertical-align: middle; text-align: right; padding-left: 10px;">
+                        <td style="width: 21%; vertical-align: middle; text-align: right; padding-left: 10px;">
                             <div class="tier-heading">{{ $tierLabel }}</div>
                             <div class="tier-sub">{{ $tierSub }}</div>
                         </td>
-                        <td style="width: 14%; text-align: center; vertical-align: middle;">
-                            <svg width="86" height="86" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-                                <circle cx="50" cy="50" r="{{ $radius }}" fill="none" stroke="#e2e8f0" stroke-width="10"/>
-                                <circle cx="50" cy="50" r="{{ $radius }}" fill="none" stroke="{{ $ringColor }}" stroke-width="10"
-                                        stroke-dasharray="{{ $dashFilled }} {{ $dashRemaining }}"
-                                        stroke-linecap="round" transform="rotate(-90 50 50)"/>
-                                <text x="50" y="55" text-anchor="middle" font-size="20" font-weight="bold" fill="#14375c">{{ $subjectOverallPct !== null ? $subjectOverallPct . '%' : '—' }}</text>
-                            </svg>
+                        <td style="width: 15%; text-align: center; vertical-align: middle;">
+                            @if($donutChartUri)
+                                <img src="{{ $donutChartUri }}" width="86" height="86" alt="Overall Score" style="display: inline-block;">
+                            @endif
                         </td>
                     @endif
                 </tr>
             </table>
+
+            <!-- Visual Performance Comparison Bars (Vector-crisp in DomPDF) -->
+            @php
+                $comparisonBars = [];
+                if ($subjectOverallPct !== null) {
+                    $comparisonBars[] = ['label' => $t('Student Average', 'معدل الطالب'), 'value' => $subjectOverallPct, 'color' => '#14375c'];
+                }
+                if ($classAvgPct !== null) {
+                    $comparisonBars[] = ['label' => $t('Class Average', 'متوسط الصف'), 'value' => $classAvgPct, 'color' => '#3b82f6'];
+                }
+                if ($highestPct !== null) {
+                    $comparisonBars[] = ['label' => $t('Highest Score', 'أعلى درجة'), 'value' => $highestPct, 'color' => '#c9a24b'];
+                }
+                if ($videoCoveragePct !== null) {
+                    $comparisonBars[] = ['label' => $t('Lecture Views', 'مشاهدات المحاضرات'), 'value' => $videoCoveragePct, 'color' => '#0f6b47'];
+                }
+                if ($assignmentPct !== null) {
+                    $comparisonBars[] = ['label' => $t('Assignments Done', 'تسليم الواجبات'), 'value' => $assignmentPct, 'color' => ($assignmentPct >= 70 ? '#15803d' : '#d97706')];
+                }
+            @endphp
+
+            @if(count($comparisonBars) > 0)
+                <div style="margin-top: 8px; padding-top: 7px; border-top: 1px solid #e2e8f0;">
+                    <table style="width: 100%; border-collapse: collapse;">
+                        @foreach($comparisonBars as $bar)
+                            @php $barPct = max(0, min(100, (int) round($bar['value']))); @endphp
+                            <tr>
+                                @if($isAr)
+                                    <td style="width: 8%; text-align: left; font-size: 8px; font-weight: bold; color: #14375c; padding: 2px 4px;">{{ $barPct }}%</td>
+                                    <td style="width: 68%; padding: 2px 4px; vertical-align: middle;">
+                                        <div style="width: 100%; height: 8px; background: #e8eef5; border-radius: 4px; overflow: hidden;">
+                                            <div style="width: {{ $barPct }}%; height: 8px; background: {{ $bar['color'] }}; border-radius: 4px; margin-left: {{ 100 - $barPct }}%;"></div>
+                                        </div>
+                                    </td>
+                                    <td style="width: 24%; text-align: right; font-size: 8px; font-weight: bold; color: #334155; padding: 2px 4px;">{{ $bar['label'] }}</td>
+                                @else
+                                    <td style="width: 24%; text-align: left; font-size: 8px; font-weight: bold; color: #334155; padding: 2px 4px;">{{ $bar['label'] }}</td>
+                                    <td style="width: 68%; padding: 2px 4px; vertical-align: middle;">
+                                        <div style="width: 100%; height: 8px; background: #e8eef5; border-radius: 4px; overflow: hidden;">
+                                            <div style="width: {{ $barPct }}%; height: 8px; background: {{ $bar['color'] }}; border-radius: 4px;"></div>
+                                        </div>
+                                    </td>
+                                    <td style="width: 8%; text-align: right; font-size: 8px; font-weight: bold; color: #14375c; padding: 2px 4px;">{{ $barPct }}%</td>
+                                @endif
+                            </tr>
+                        @endforeach
+                    </table>
+                </div>
+            @endif
         </div>
 
         <!-- 3. Achievement Metrics (4 KPI Cards) -->
