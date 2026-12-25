@@ -15,6 +15,16 @@
 
     $t = fn (string $en, string $ar): string => $shape($isAr ? $ar : $en);
 
+    $shapeParagraph = function (?string $text, int $maxChars = 90) use ($arabic): string {
+        if ($text === null || $text === '') {
+            return '—';
+        }
+        if ($arabic && preg_match('/\p{Arabic}/u', $text)) {
+            return nl2br(e($arabic->utf8Glyphs($text, $maxChars, true, true)));
+        }
+        return e($text);
+    };
+
     $displayName = $displayName ?? $student->full_name;
     $displayParentsPhone = $displayParentsPhone ?? $student->parents_phone;
     $groupName = $groupName ?? null;
@@ -151,47 +161,47 @@
             : ($assignmentPct >= 50 ? $t('Moderate', 'متوسط') : $t('Needs Monitoring', 'يحتاج متابعة')));
 
     $weakestUnit = $unitEvaluations->sortBy('pct')->first();
-    $recommendationsAr = [];
-    $recommendationsEn = [];
+    $recommendationLinesAr = [];
+    $recommendationLinesEn = [];
 
     if ($subjectOverallPct === null) {
-        $recommendationsAr[] = 'لم يُسجَّل للطالب تقييمات مكتملة بعد في مادة ' . $subject->name . '. يُوصى بالمبادرة بحضور الاختبارات والواجبات القادمة لقياس المستوى بدقة.';
-        $recommendationsEn[] = 'No completed assessments are recorded yet for ' . $subject->name . '. The student is encouraged to participate in upcoming quizzes and assignments for accurate tracking.';
+        $recommendationLinesAr[] = 'لم يُسجل للطالب تقييمات مكتملة بعد في مادة ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'No completed assessments are recorded yet for ' . $subject->name . '.';
     } elseif ($subjectOverallPct >= 85) {
-        $recommendationsAr[] = 'يُظهر الطالب أداءً ممتازًا ومستوى متقدمًا في مادة ' . $subject->name . ' مع استمرار التفوق والتفاعل الإيجابي.';
-        $recommendationsEn[] = 'The student demonstrates excellent mastery and consistent high performance in ' . $subject->name . '.';
+        $recommendationLinesAr[] = 'يُظهر الطالب أداءً ممتازًا ومستوى متقدمًا في مادة ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'The student demonstrates excellent mastery and consistent high performance in ' . $subject->name . '.';
     } elseif ($subjectOverallPct >= 70) {
-        $recommendationsAr[] = 'يُظهر الطالب مستوى جيدًا ومستقرًا في مادة ' . $subject->name . ' مع إمكانية الوصول لمستوى الامتياز عبر المزيد من التدريب.';
-        $recommendationsEn[] = 'The student shows good and steady performance in ' . $subject->name . ', with clear potential to reach excellence through continued practice.';
+        $recommendationLinesAr[] = 'يُظهر الطالب مستوى جيدًا ومستقرًا في مادة ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'The student shows good and steady performance in ' . $subject->name . '.';
     } else {
-        $recommendationsAr[] = 'يحتاج الطالب إلى مزيد من التركيز والمراجعة المنتظمة لتحسين درجاته ومستواه العام في مادة ' . $subject->name . '.';
-        $recommendationsEn[] = 'The student needs focused review and regular practice to improve overall performance in ' . $subject->name . '.';
+        $recommendationLinesAr[] = 'يحتاج الطالب إلى مزيد من التركيز والمراجعة المنتظمة في مادة ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'The student needs focused review and regular practice in ' . $subject->name . '.';
     }
 
     if ($missingAssignmentsCount > 0 || ($totalAssignments > 0 && $assignmentPct < 100)) {
-        $recommendationsAr[] = 'يُوصى بسرعة الالتزام بتسليم الواجبات المتبقية (' . ($totalAssignments - $submittedAssignmentsCount) . ' من ' . $totalAssignments . ') لما لها من أثر مباشر على التقييم الإجمالي.';
-        $recommendationsEn[] = 'Immediate follow-up is recommended to complete remaining assignments (' . ($totalAssignments - $submittedAssignmentsCount) . ' of ' . $totalAssignments . '), as they directly affect the overall evaluation.';
+        $recommendationLinesAr[] = 'يُوصى بتسليم الواجبات المتبقية (' . ($totalAssignments - $submittedAssignmentsCount) . ' من ' . $totalAssignments . ') لتحسين التقييم الإجمالي.';
+        $recommendationLinesEn[] = 'Immediate follow-up is recommended to complete remaining assignments (' . ($totalAssignments - $submittedAssignmentsCount) . ' of ' . $totalAssignments . ').';
     }
 
     if ($missedCount > 0) {
-        $recommendationsAr[] = 'توجد اختبارات فائتة (' . $missedCount . ')؛ يُنصح بمتابعة مواعيد الاختبارات القادمة لتجنب فقدان الدرجات.';
-        $recommendationsEn[] = 'There are ' . $missedCount . ' missed exam(s); regular schedule tracking is advised to avoid losing assessment points.';
+        $recommendationLinesAr[] = 'توجد اختبارات فائتة (' . $missedCount . ')؛ يُنصح بمتابعة مواعيد الاختبارات القادمة.';
+        $recommendationLinesEn[] = 'There are ' . $missedCount . ' missed exam(s); regular schedule tracking is advised.';
     }
 
     if ($videoCoveragePct !== null && $videoCoveragePct < 70) {
-        $recommendationsAr[] = 'نسبة مشاهدة المحاضرات المسجلة (' . $videoCoveragePct . '%)؛ يُوصى باستكمال مشاهدة الدروس المتبقية لتقوية الاستيعاب.';
-        $recommendationsEn[] = 'Recorded lecture coverage is currently ' . $videoCoveragePct . '%; completing remaining videos is recommended to reinforce understanding.';
+        $recommendationLinesAr[] = 'نسبة مشاهدة المحاضرات المسجلة ' . $videoCoveragePct . '%؛ يُوصى باستكمال الدروس المتبقية.';
+        $recommendationLinesEn[] = 'Recorded lecture coverage is ' . $videoCoveragePct . '%; completing remaining videos is recommended.';
     }
 
     if ($weakestUnit && $weakestUnit['pct'] < 75) {
-        $recommendationsAr[] = 'يُوصى بمراجعة وحدة «' . $weakestUnit['unit_name'] . '» (دقة الإجابات ' . $weakestUnit['pct'] . '%).';
-        $recommendationsEn[] = 'Targeted review is recommended for unit "' . $weakestUnit['unit_name'] . '" (accuracy ' . $weakestUnit['pct'] . '%).';
+        $recommendationLinesAr[] = 'يُوصى بمراجعة وحدة ' . $weakestUnit['unit_name'] . ' (دقة الإجابات ' . $weakestUnit['pct'] . '%).';
+        $recommendationLinesEn[] = 'Targeted review is recommended for unit "' . $weakestUnit['unit_name'] . '" (accuracy ' . $weakestUnit['pct'] . '%).';
     } elseif ($weakestQuiz && $weakestQuizPct < 75) {
-        $recommendationsAr[] = 'يُوصى بمراجعة موضوع اختبار «' . $weakestQuiz->title . '» وحضور جلسات الدعم.';
-        $recommendationsEn[] = 'Reviewing the "' . $weakestQuiz->title . '" topic and attending support sessions is recommended.';
+        $recommendationLinesAr[] = 'يُوصى بمراجعة درس ' . $weakestQuiz->title . ' وحضور جلسات الدعم.';
+        $recommendationLinesEn[] = 'Reviewing the "' . $weakestQuiz->title . '" lesson and attending support sessions is recommended.';
     }
 
-    $recommendationText = $shape($isAr ? implode(' ', $recommendationsAr) : implode(' ', $recommendationsEn));
+    $recommendationItems = $isAr ? $recommendationLinesAr : $recommendationLinesEn;
     $donutChartUri = \App\Services\ReportChartService::donutChartDataUri($subjectOverallPct, $ringColor);
     $align = $isAr ? 'right' : 'left';
     $alignOpp = $isAr ? 'left' : 'right';
@@ -227,28 +237,30 @@
             line-height: 1.45;
         }
 
-        /* Header Banner */
+        /* Header Banner — NO explicit width:100% + padding so DomPDF never clips the logo! */
         .hero {
-            width: 100%;
             background: #14375c;
             color: #ffffff;
-            padding: 14px 24px 12px 24px;
+            padding: 13px 22px 11px 22px;
             border-bottom: 4px solid #c9a24b;
         }
         .hero-table { width: 100%; border-collapse: collapse; }
+        .brand-logo-cell { width: 42px; vertical-align: middle; text-align: center; }
         .brand-badge {
             display: inline-block;
+            width: 34px;
+            height: 34px;
+            line-height: 30px;
+            text-align: center;
             background: #c9a24b;
             color: #14375c;
             font-weight: bold;
-            font-size: 16px;
-            padding: 5px 11px;
-            border-radius: 6px;
-            margin-{{ $alignOpp }}: 8px;
+            font-size: 18px;
+            border-radius: 7px;
         }
-        .brand-title { font-size: 17px; font-weight: bold; color: #ffffff; line-height: 1.1; }
+        .brand-title { font-size: 17px; font-weight: bold; color: #ffffff; line-height: 1.15; }
         .brand-sub { font-size: 8.5px; color: #cbd5e1; margin-top: 2px; }
-        .doc-meta { font-size: 8.5px; color: #e2e8f0; line-height: 1.55; }
+        .doc-meta { font-size: 8.3px; color: #e2e8f0; line-height: 1.6; }
 
         /* Body Container */
         .container { padding: 14px 22px 10px 22px; }
@@ -361,11 +373,10 @@
         .rec-text { font-size: 8.5px; color: #334155; line-height: 1.55; }
 
         .footer-bar {
-            width: 100%;
             background: #14375c;
             border-top: 3px solid #c9a24b;
             color: #cbd5e1;
-            padding: 7px 24px;
+            padding: 7px 22px;
             font-size: 7.8px;
             position: fixed;
             bottom: 0;
@@ -393,24 +404,28 @@
         <table class="hero-table">
             <tr>
                 @if($isAr)
-                    <td style="text-align: left; vertical-align: middle; width: 45%;">
+                    <td style="text-align: left; vertical-align: middle; width: 42%;">
                         <div class="doc-meta">
-                            {{ $t('Document No.:', 'وثيقة رقم:') }} {{ $reportRef }}<br>
-                            {{ $t('Issue Date:', 'تاريخ الإصدار:') }} {{ $issueDate }}
+                            {{ $reportRef }} :{{ $shape('وثيقة رقم') }}<br>
+                            {{ $issueDate }} :{{ $shape('تاريخ الإصدار') }}
                         </div>
                     </td>
-                    <td style="text-align: right; vertical-align: middle; width: 55%;">
-                        <span class="brand-title">{{ $shape('علمني') }}</span>
-                        <span class="brand-badge">3</span>
-                        <div class="brand-sub">{{ $shape('منصة علمني التعليمية الذكية — 3lemne') }}</div>
+                    <td style="text-align: right; vertical-align: middle; padding-right: 10px;">
+                        <div class="brand-title">{{ $shape('علمني') }}</div>
+                        <div class="brand-sub">{{ $shape('منصة علمني التعليمية الذكية') }}</div>
+                    </td>
+                    <td class="brand-logo-cell">
+                        <div class="brand-badge">3</div>
                     </td>
                 @else
-                    <td style="text-align: left; vertical-align: middle; width: 55%;">
-                        <span class="brand-badge">3</span>
-                        <span class="brand-title">3lemne</span>
-                        <div class="brand-sub">Educational Smart Platform</div>
+                    <td class="brand-logo-cell">
+                        <div class="brand-badge">3</div>
                     </td>
-                    <td style="text-align: right; vertical-align: middle; width: 45%;">
+                    <td style="text-align: left; vertical-align: middle; padding-left: 10px;">
+                        <div class="brand-title">3lemne</div>
+                        <div class="brand-sub">Smart Educational Platform</div>
+                    </td>
+                    <td style="text-align: right; vertical-align: middle; width: 42%;">
                         <div class="doc-meta">
                             Document No.: {{ $reportRef }}<br>
                             Issued Date: {{ $issueDate }}
@@ -435,9 +450,9 @@
             <table class="info-grid">
                 <tr>
                     @if($isAr)
-                        <td class="info-pill"><span class="pill-lbl">{{ $t('Subject:', 'المادة:') }}</span> <span class="pill-val">{{ $shape($subject->name) }}</span></td>
-                        <td class="info-pill"><span class="pill-lbl">{{ $t('Student ID:', 'رقم الطالب:') }}</span> <span class="pill-val">{{ $studentCode }}</span></td>
-                        <td class="info-pill"><span class="pill-lbl">{{ $t('Student:', 'الطالب:') }}</span> <span class="pill-val">{{ $shape($displayName) }}</span></td>
+                        <td class="info-pill"><span class="pill-val">{{ $shape($subject->name) }}</span> <span class="pill-lbl">:{{ $shape('المادة') }}</span></td>
+                        <td class="info-pill"><span class="pill-val">{{ $studentCode }}</span> <span class="pill-lbl">:{{ $shape('رقم الطالب') }}</span></td>
+                        <td class="info-pill"><span class="pill-val">{{ $shape($displayName) }}</span> <span class="pill-lbl">:{{ $shape('الطالب') }}</span></td>
                     @else
                         <td class="info-pill"><span class="pill-lbl">Student:</span> <span class="pill-val">{{ $shape($displayName) }}</span></td>
                         <td class="info-pill"><span class="pill-lbl">Student ID:</span> <span class="pill-val">{{ $studentCode }}</span></td>
@@ -446,9 +461,9 @@
                 </tr>
                 <tr>
                     @if($isAr)
-                        <td class="info-pill"><span class="pill-lbl">{{ $t('Parent Phone:', 'هاتف ولي الأمر:') }}</span> <span class="pill-val">{{ $displayParentsPhone ?: '—' }}</span></td>
-                        <td class="info-pill"><span class="pill-lbl">{{ $t('Status:', 'حالة التسجيل:') }}</span> <span class="pill-val">{{ $enrollmentStatus }}</span></td>
-                        <td class="info-pill"><span class="pill-lbl">{{ $t('Teacher:', 'المعلم:') }}</span> <span class="pill-val">{{ $shape($subject->teacher?->name) }}</span></td>
+                        <td class="info-pill"><span class="pill-val">{{ $displayParentsPhone ?: '—' }}</span> <span class="pill-lbl">:{{ $shape('هاتف ولي الأمر') }}</span></td>
+                        <td class="info-pill"><span class="pill-val">{{ $enrollmentStatus }}</span> <span class="pill-lbl">:{{ $shape('حالة التسجيل') }}</span></td>
+                        <td class="info-pill"><span class="pill-val">{{ $shape($subject->teacher?->name) }}</span> <span class="pill-lbl">:{{ $shape('المعلم') }}</span></td>
                     @else
                         <td class="info-pill"><span class="pill-lbl">Teacher:</span> <span class="pill-val">{{ $shape($subject->teacher?->name) }}</span></td>
                         <td class="info-pill"><span class="pill-lbl">Enrollment Status:</span> <span class="pill-val">{{ $enrollmentStatus }}</span></td>
@@ -875,12 +890,35 @@
         <div class="card">
             <div class="card-title">{{ $t('Behavioral Evaluation & Teacher Recommendations', 'التقييم السلوكي وتوصيات المعلم') }}</div>
             <div class="rec-box">
-                <div class="rec-head">
-                    {{ $t('Discipline & Participation:', 'الانضباط والمشاركة:') }} {{ $disciplineLabel }}
-                    &nbsp;|&nbsp;
-                    {{ $t('Task Commitment:', 'الالتزام بالمهام:') }} {{ $taskCommitmentLabel }}
-                </div>
-                <div class="rec-text">{{ $recommendationText }}</div>
+                <table style="width: 100%; border-collapse: collapse; margin-bottom: 5px; border-bottom: 1px solid #e7cf91;">
+                    <tr>
+                        @if($isAr)
+                            <td style="text-align: left; font-size: 8.8px; font-weight: bold; color: #14375c; padding-bottom: 4px;">
+                                {{ $taskCommitmentLabel }} <span style="color: #64748b; font-weight: normal;">:{{ $shape('الالتزام بالمهام') }}</span>
+                            </td>
+                            <td style="text-align: right; font-size: 8.8px; font-weight: bold; color: #14375c; padding-bottom: 4px;">
+                                {{ $disciplineLabel }} <span style="color: #64748b; font-weight: normal;">:{{ $shape('الانضباط والمشاركة') }}</span>
+                            </td>
+                        @else
+                            <td style="text-align: left; font-size: 8.8px; font-weight: bold; color: #14375c; padding-bottom: 4px;">
+                                <span style="color: #64748b; font-weight: normal;">Discipline &amp; Participation:</span> {{ $disciplineLabel }}
+                            </td>
+                            <td style="text-align: right; font-size: 8.8px; font-weight: bold; color: #14375c; padding-bottom: 4px;">
+                                <span style="color: #64748b; font-weight: normal;">Task Commitment:</span> {{ $taskCommitmentLabel }}
+                            </td>
+                        @endif
+                    </tr>
+                </table>
+
+                @foreach($recommendationItems as $recLine)
+                    <div class="rec-text" style="text-align: {{ $align }}; margin-bottom: 2px;">
+                        @if($isAr)
+                            {{ $shape($recLine) }} •
+                        @else
+                            • {{ $recLine }}
+                        @endif
+                    </div>
+                @endforeach
             </div>
         </div>
     </div>
