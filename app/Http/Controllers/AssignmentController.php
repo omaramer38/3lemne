@@ -7,11 +7,40 @@ use App\Models\Assignment;
 use App\Models\AssignmentSubmission;
 use App\Models\Subject;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class AssignmentController extends Controller
 {
+    private const ALLOWED_STUDENT_EXTENSIONS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'webp'];
+
+    /**
+     * Normalize and strictly whitelist student upload file extensions (blocks php/exe/js/html).
+     */
+    private function sanitizeAllowedFileTypes(mixed $input): string
+    {
+        if (is_array($input)) {
+            $raw = $input;
+        } else {
+            $raw = explode(',', (string) ($input ?? ''));
+        }
+
+        $safe = [];
+        foreach ($raw as $ext) {
+            $cleaned = ltrim(strtolower(trim((string) $ext)), '.');
+            if ($cleaned !== '' && in_array($cleaned, self::ALLOWED_STUDENT_EXTENSIONS, true)) {
+                $safe[] = $cleaned;
+            }
+        }
+
+        $safe = array_values(array_unique($safe));
+
+        return !empty($safe)
+            ? implode(',', $safe)
+            : 'pdf,doc,docx,jpg,jpeg,png';
+    }
     /**
      * Display a listing of assignments for the subject.
      */
@@ -51,45 +80,57 @@ class AssignmentController extends Controller
 
         $validated = $request->validate([
             'title'              => 'required|string|max:255',
-            'description'        => 'nullable|string',
-            'instructions'       => 'nullable|string',
+            'description'        => 'nullable|string|max:5000',
+            'instructions'       => 'nullable|string|max:5000',
             'start_time'         => 'required|date',
             'due_time'           => 'required|date|after:start_time',
             'total_points'       => 'required|numeric|min:0.5|max:1000',
-            'model_answer'       => 'nullable|string',
-            'allowed_file_types' => 'nullable|string',
-            'max_file_size_mb'   => 'required|integer|min:1|max:50',
-            'groups'             => 'nullable|array',
+            'model_answer'       => 'nullable|string|max:10000',
+            'allowed_file_types' => 'nullable',
+            'max_file_size_mb'   => 'required|integer|min:1|max:20',
+            'groups'             => 'nullable|array|max:50',
             'groups.*'           => [
                 'integer',
                 Rule::exists('groups', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
             ],
-            'attachment'         => 'nullable|file|mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar|max:20480', // Max 20MB teacher attachment
+            'attachment'         => 'nullable|file|mimes:pdf,doc,docx,png,jpg,jpeg,webp|max:20480',
         ]);
 
+        $allowedTypes = $this->sanitizeAllowedFileTypes($request->input('allowed_file_types'));
         $attachmentPath = null;
         if ($request->hasFile('attachment')) {
             $attachmentPath = $request->file('attachment')->store("assignments/{$subject->id}/attachments", 'public');
         }
 
-        $assignment = $subject->assignments()->create([
-            'user_id'                  => auth()->id(),
-            'title'                    => $validated['title'],
-            'description'              => $validated['description'] ?? null,
-            'instructions'             => $validated['instructions'] ?? null,
-            'start_time'               => $validated['start_time'],
-            'due_time'                 => $validated['due_time'],
-            'total_points'             => $validated['total_points'],
-            'model_answer'             => $validated['model_answer'] ?? null,
-            'allowed_file_types'       => $validated['allowed_file_types'] ?? 'pdf,doc,docx,jpg,jpeg,png',
-            'max_file_size_mb'         => $validated['max_file_size_mb'],
-            'requires_monthly_payment' => $request->boolean('requires_monthly_payment', true),
-            'attachment_path'          => $attachmentPath,
-            'is_active'                => true,
-        ]);
+        try {
+            $assignment = DB::transaction(function () use ($subject, $validated, $request, $allowedTypes, $attachmentPath) {
+                $assignment = $subject->assignments()->create([
+                    'user_id'                  => auth()->id(),
+                    'title'                    => $validated['title'],
+                    'description'              => $validated['description'] ?? null,
+                    'instructions'             => $validated['instructions'] ?? null,
+                    'start_time'               => $validated['start_time'],
+                    'due_time'                 => $validated['due_time'],
+                    'total_points'             => $validated['total_points'],
+                    'model_answer'             => $validated['model_answer'] ?? null,
+                    'allowed_file_types'       => $allowedTypes,
+                    'max_file_size_mb'         => $validated['max_file_size_mb'],
+                    'requires_monthly_payment' => $request->boolean('requires_monthly_payment', true),
+                    'attachment_path'          => $attachmentPath,
+                    'is_active'                => true,
+                ]);
 
-        if (!empty($validated['groups'])) {
-            $assignment->groups()->sync($validated['groups']);
+                if (!empty($validated['groups'])) {
+                    $assignment->groups()->sync($validated['groups']);
+                }
+
+                return $assignment;
+            });
+        } catch (\Throwable $e) {
+            if ($attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
+                Storage::disk('public')->delete($attachmentPath);
+            }
+            throw $e;
         }
 
         return redirect()->route('assignments.show', [$subject, $assignment])
@@ -104,17 +145,17 @@ class AssignmentController extends Controller
         $this->authorize('view', $subject);
         abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
-        $assignment->load(['groups', 'teacher']);
+        $assignment->load(['groups:id,name', 'teacher:id,name']);
 
-        // Determine eligible students (from targeted groups or whole subject)
-        if ($assignment->groups->isNotEmpty()) {
-            $eligibleStudents = $assignment->groups->flatMap->students->unique('id');
-        } else {
-            $eligibleStudents = $subject->students;
-        }
+        // Single query for eligible students with per-teacher pivot name override (eliminates N+1)
+        $targetGroupIds = $assignment->groups->pluck('id')->all();
+        $eligibleStudents = $subject->students()
+            ->when(!empty($targetGroupIds), fn ($q) => $q->wherePivotIn('group_id', $targetGroupIds))
+            ->orderBy('full_name')
+            ->get();
 
         $submissions = $assignment->submissions()
-            ->with('student')
+            ->with('student:id,full_name,phone')
             ->latest('submitted_at')
             ->get()
             ->keyBy('student_id');
@@ -146,61 +187,88 @@ class AssignmentController extends Controller
 
         $validated = $request->validate([
             'title'              => 'required|string|max:255',
-            'description'        => 'nullable|string',
-            'instructions'       => 'nullable|string',
+            'description'        => 'nullable|string|max:5000',
+            'instructions'       => 'nullable|string|max:5000',
             'start_time'         => 'required|date',
             'due_time'           => 'required|date|after:start_time',
             'total_points'       => 'required|numeric|min:0.5|max:1000',
-            'model_answer'       => 'nullable|string',
-            'allowed_file_types' => 'nullable|string',
-            'max_file_size_mb'   => 'required|integer|min:1|max:50',
-            'groups'             => 'nullable|array',
+            'model_answer'       => 'nullable|string|max:10000',
+            'allowed_file_types' => 'nullable',
+            'max_file_size_mb'   => 'required|integer|min:1|max:20',
+            'groups'             => 'nullable|array|max:50',
             'groups.*'           => [
                 'integer',
                 Rule::exists('groups', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
             ],
             'is_active'          => 'nullable|boolean',
-            'attachment'         => 'nullable|file|mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar|max:20480',
+            'attachment'         => 'nullable|file|mimes:pdf,doc,docx,png,jpg,jpeg,webp|max:20480',
         ]);
 
+        $allowedTypes = $this->sanitizeAllowedFileTypes($request->input('allowed_file_types'));
         $attachmentPath = $assignment->attachment_path;
+        $oldAttachmentPath = null;
         if ($request->hasFile('attachment')) {
-            if ($attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
-                Storage::disk('public')->delete($attachmentPath);
-            }
+            $oldAttachmentPath = $attachmentPath;
             $attachmentPath = $request->file('attachment')->store("assignments/{$subject->id}/attachments", 'public');
         }
 
-        $assignment->update([
-            'title'                    => $validated['title'],
-            'description'              => $validated['description'] ?? null,
-            'instructions'             => $validated['instructions'] ?? null,
-            'start_time'               => $validated['start_time'],
-            'due_time'                 => $validated['due_time'],
-            'total_points'             => $validated['total_points'],
-            'model_answer'             => $validated['model_answer'] ?? null,
-            'allowed_file_types'       => $validated['allowed_file_types'] ?? 'pdf,doc,docx,jpg,jpeg,png',
-            'max_file_size_mb'         => $validated['max_file_size_mb'],
-            'requires_monthly_payment' => $request->boolean('requires_monthly_payment', true),
-            'attachment_path'          => $attachmentPath,
-            'is_active'                => $request->boolean('is_active', true),
-        ]);
+        try {
+            DB::transaction(function () use ($assignment, $validated, $request, $allowedTypes, $attachmentPath) {
+                $assignment->update([
+                    'title'                    => $validated['title'],
+                    'description'              => $validated['description'] ?? null,
+                    'instructions'             => $validated['instructions'] ?? null,
+                    'start_time'               => $validated['start_time'],
+                    'due_time'                 => $validated['due_time'],
+                    'total_points'             => $validated['total_points'],
+                    'model_answer'             => $validated['model_answer'] ?? null,
+                    'allowed_file_types'       => $allowedTypes,
+                    'max_file_size_mb'         => $validated['max_file_size_mb'],
+                    'requires_monthly_payment' => $request->boolean('requires_monthly_payment', true),
+                    'attachment_path'          => $attachmentPath,
+                    'is_active'                => $request->boolean('is_active', true),
+                ]);
 
-        $assignment->groups()->sync($validated['groups'] ?? []);
+                $assignment->groups()->sync($validated['groups'] ?? []);
+            });
+        } catch (\Throwable $e) {
+            if ($request->hasFile('attachment') && $attachmentPath && Storage::disk('public')->exists($attachmentPath)) {
+                Storage::disk('public')->delete($attachmentPath);
+            }
+            throw $e;
+        }
+
+        if ($oldAttachmentPath && Storage::disk('public')->exists($oldAttachmentPath)) {
+            Storage::disk('public')->delete($oldAttachmentPath);
+        }
 
         return redirect()->route('assignments.show', [$subject, $assignment])
             ->with('success', __('تم تحديث بيانات الواجب بنجاح.'));
     }
 
     /**
-     * Remove the specified assignment.
+     * Remove the specified assignment and batch-delete all associated files (no orphan storage bloat).
      */
     public function destroy(Subject $subject, Assignment $assignment)
     {
         $this->authorize('update', $subject);
         abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
+        $pathsToDelete = $assignment->submissions()
+            ->whereNotNull('file_path')
+            ->pluck('file_path')
+            ->all();
+
+        if ($assignment->attachment_path) {
+            $pathsToDelete[] = $assignment->attachment_path;
+        }
+
         $assignment->delete();
+
+        $pathsToDelete = array_values(array_unique(array_filter($pathsToDelete)));
+        if (!empty($pathsToDelete)) {
+            Storage::disk('public')->delete($pathsToDelete);
+        }
 
         return redirect()->route('subjects.show', $subject)
             ->with('success', __('تم حذف الواجب بنجاح.'));
@@ -217,7 +285,7 @@ class AssignmentController extends Controller
 
         $validated = $request->validate([
             'score'            => 'required|numeric|min:0|max:' . $assignment->total_points,
-            'teacher_feedback' => 'nullable|string',
+            'teacher_feedback' => 'nullable|string|max:2000',
         ]);
 
         $submission->update([
@@ -232,7 +300,7 @@ class AssignmentController extends Controller
     }
 
     /**
-     * Re-trigger AI grading for a submission.
+     * Re-trigger AI grading for a submission (with per-submission cooldown to protect AI quota).
      */
     public function regradeAi(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
@@ -242,6 +310,11 @@ class AssignmentController extends Controller
 
         if (!$submission->hasFile()) {
             return back()->with('error', __('لا يوجد ملف متاح لإعادة التصحيح بالذكاء الاصطناعي.'));
+        }
+
+        $cooldownKey = "assignment_regrade_cooldown:{$submission->id}";
+        if (!Cache::add($cooldownKey, true, 60)) {
+            return back()->with('error', __('يرجى الانتظار دقيقة قبل إعادة إرسال نفس التسليم للتصحيح الذكي.'));
         }
 
         GradeAssignmentSubmissionJob::dispatch($submission);
