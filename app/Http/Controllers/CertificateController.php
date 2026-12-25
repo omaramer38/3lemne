@@ -405,25 +405,53 @@ class CertificateController extends Controller
         $displayName = $studentWithPivot->pivot->student_name ?: $student->full_name;
         $displayParentsPhone = $studentWithPivot->pivot->parents_phone ?: $student->parents_phone;
         $studentGroupId = $studentWithPivot->pivot->group_id;
+        $enrolledAt = $studentWithPivot->pivot->created_at;
 
         $groupName = $studentGroupId
             ? DB::table('groups')->where('id', $studentGroupId)->value('name')
             : null;
 
-        $quizzes = $subject->quizzes()
+        // Check monthly payment status (1 lightweight EXISTS query)
+        $hasPaidThisMonth = DB::table('student_payments')
+            ->where('student_id', $student->id)
+            ->where('subject_id', $subject->id)
+            ->where('type', 'monthly')
+            ->whereNotNull('paid_at')
+            ->whereBetween('paid_at', [now()->startOfMonth()->toDateTimeString(), now()->endOfMonth()->toDateTimeString()])
+            ->exists();
+
+        // Only include active quizzes assigned to THIS student's group (or all groups)
+        $allActiveQuizzes = $subject->quizzes()
             ->where('is_active', true)
+            ->with('groups:id')
             ->orderByDesc('start_time')
             ->get(['id', 'title', 'start_time', 'end_time', 'total_score']);
 
-        $quizIds = $quizzes->pluck('id');
+        $allActiveQuizIds = $allActiveQuizzes->pluck('id');
 
-        $attemptsByQuiz = $quizIds->isNotEmpty()
+        $attemptsByQuiz = $allActiveQuizIds->isNotEmpty()
             ? QuizAttempt::where('student_id', $student->id)
-                ->whereIn('quiz_id', $quizIds)
+                ->whereIn('quiz_id', $allActiveQuizIds)
                 ->get(['id', 'quiz_id', 'student_id', 'score', 'status', 'is_completed', 'started_at', 'submitted_at'])
                 ->keyBy('quiz_id')
             : collect();
 
+        $quizzes = $allActiveQuizzes->filter(function ($quiz) use ($studentGroupId, $enrolledAt, $attemptsByQuiz) {
+            if ($attemptsByQuiz->has($quiz->id)) {
+                return true;
+            }
+            if ($enrolledAt && $quiz->end_time && $quiz->end_time->lt($enrolledAt)) {
+                return false;
+            }
+            if ($quiz->groups->isEmpty()) {
+                return true;
+            }
+            return $studentGroupId && $quiz->groups->contains('id', $studentGroupId);
+        })->values();
+
+        $quizIds = $quizzes->pluck('id');
+
+        // Only include active assignments assigned to THIS student's group (or all groups)
         $submissions = AssignmentSubmission::where('student_id', $student->id)
             ->whereHas('assignment', fn ($q) => $q->where('subject_id', $subject->id))
             ->with('assignment:id,title,due_time,total_points')
@@ -433,12 +461,23 @@ class CertificateController extends Controller
         $submissionsByAssignment = $submissions->keyBy('assignment_id');
         $allAssignments = $subject->assignments()
             ->where('is_active', true)
+            ->with('groups:id')
             ->orderByDesc('due_time')
-            ->get(['id', 'title', 'due_time', 'total_points']);
+            ->get(['id', 'title', 'due_time', 'total_points'])
+            ->filter(function ($assignment) use ($studentGroupId, $submissionsByAssignment) {
+                if ($submissionsByAssignment->has($assignment->id)) {
+                    return true;
+                }
+                if ($assignment->groups->isEmpty()) {
+                    return true;
+                }
+                return $studentGroupId && $assignment->groups->contains('id', $studentGroupId);
+            })
+            ->values();
 
         // Cache subject-wide quiz benchmarks for 5 min (works on database/file cache & Redis)
-        $subjectBenchmarks = Cache::remember("subject_report_benchmarks:{$subject->id}", now()->addMinutes(5), function () use ($subject, $quizIds) {
-            if ($quizIds->isEmpty()) {
+        $subjectBenchmarks = Cache::remember("subject_report_benchmarks:{$subject->id}", now()->addMinutes(5), function () use ($subject, $allActiveQuizIds) {
+            if ($allActiveQuizIds->isEmpty()) {
                 return [
                     'per_quiz_avg' => [],
                     'class_avg_pct' => null,
@@ -448,7 +487,7 @@ class CertificateController extends Controller
             }
 
             $perQuizAvg = DB::table('quiz_attempts')
-                ->whereIn('quiz_id', $quizIds)
+                ->whereIn('quiz_id', $allActiveQuizIds)
                 ->where('is_completed', true)
                 ->whereNotNull('score')
                 ->groupBy('quiz_id')
@@ -493,44 +532,58 @@ class CertificateController extends Controller
             $studentRankPercentile = (int) max(1, min(100, ceil(($betterOrEqual / $rankedCount) * 100)));
         }
 
-        // Fast SQL aggregates for video watch coverage & total sessions (0 raw rows loaded!)
-        $totalActiveMaterials = (int) DB::table('materiales')
-            ->where('subject_id', $subject->id)
+        // Only count materials/videos THIS student is actually subscribed to / eligible for (0 N+1!)
+        $eligibleMaterialIds = \App\Models\Material::where('subject_id', $subject->id)
             ->where('is_active', true)
-            ->count();
+            ->with(['playlist:id,is_active,access_scope,requires_payment', 'playlist.groups:id', 'playlist.students:id'])
+            ->get(['id', 'playlist_id', 'is_active'])
+            ->filter(function ($material) use ($student, $studentGroupId, $hasPaidThisMonth) {
+                $playlist = $material->playlist;
+                if (! $playlist) {
+                    return $hasPaidThisMonth;
+                }
+                if (! $playlist->is_active) {
+                    return false;
+                }
+                if ($playlist->access_scope === 'groups') {
+                    if (! $studentGroupId || ! $playlist->groups->contains('id', $studentGroupId)) {
+                        return false;
+                    }
+                } elseif ($playlist->access_scope === 'students' && ! $playlist->students->contains('id', $student->id)) {
+                    return false;
+                }
+                if ($playlist->requires_payment) {
+                    $enrolled = $playlist->students->firstWhere('id', $student->id);
+                    return (bool) ($enrolled?->pivot?->has_paid ?? false);
+                }
+                return $hasPaidThisMonth;
+            })
+            ->pluck('id');
+
+        $totalActiveMaterials = $eligibleMaterialIds->count();
 
         $watchedMaterialsCount = $totalActiveMaterials > 0
             ? (int) DB::table('video_views')
-                ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
-                ->where('video_views.student_id', $student->id)
-                ->where('materiales.subject_id', $subject->id)
-                ->where('materiales.is_active', true)
-                ->distinct('video_views.material_id')
-                ->count('video_views.material_id')
+                ->where('student_id', $student->id)
+                ->whereIn('material_id', $eligibleMaterialIds)
+                ->distinct('material_id')
+                ->count('material_id')
             : 0;
 
         $totalSessionsCount = (int) DB::table('user_sessions')
             ->where('subject_id', $subject->id)
             ->count();
 
-        $totalVideoViewsCount = (int) DB::table('video_views')
-            ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
-            ->where('video_views.student_id', $student->id)
-            ->where('materiales.subject_id', $subject->id)
-            ->count();
+        $totalVideoViewsCount = $totalActiveMaterials > 0
+            ? (int) DB::table('video_views')
+                ->where('student_id', $student->id)
+                ->whereIn('material_id', $eligibleMaterialIds)
+                ->count()
+            : 0;
 
         $videoCoveragePct = $totalActiveMaterials > 0
             ? (int) min(100, round(($watchedMaterialsCount / $totalActiveMaterials) * 100))
             : null;
-
-        // Check monthly payment status (1 lightweight EXISTS query)
-        $hasPaidThisMonth = DB::table('student_payments')
-            ->where('student_id', $student->id)
-            ->where('subject_id', $subject->id)
-            ->where('type', 'monthly')
-            ->whereNotNull('paid_at')
-            ->whereBetween('paid_at', [now()->startOfMonth()->toDateTimeString(), now()->endOfMonth()->toDateTimeString()])
-            ->exists();
 
         $unitEvaluations = DB::table('quiz_responses')
             ->join('quiz_attempts', 'quiz_responses.quiz_attempt_id', '=', 'quiz_attempts.id')
