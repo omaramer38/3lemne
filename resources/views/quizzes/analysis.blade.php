@@ -175,13 +175,6 @@
                                 </p>
                             </div>
                         </div>
-                        <button type="button" id="toggleAnalysisSortBtn"
-                                onclick="toggleAnalysisSort()"
-                                data-mode="default"
-                                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition whitespace-nowrap">
-                            <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
-                            <span id="toggleAnalysisSortLabel">{{ $isAr ? 'ترتيب: الأصعب أولاً' : __('Sort: Hardest First') }}</span>
-                        </button>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                         @foreach ($hardestQuestions as $hq)
@@ -199,6 +192,21 @@
                     </div>
                 </div>
             @endif
+
+            <!-- Sort Toolbar directly above the full questions list -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm sm:text-base font-black text-slate-800">
+                    {{ $isAr ? 'تفاصيل جميع الأسئلة' : __('All Questions Breakdown') }}
+                    <span class="text-xs font-bold text-slate-400">({{ $questionsWithMeta->count() }})</span>
+                </h2>
+                <button type="button" id="toggleAnalysisSortBtn"
+                        onclick="toggleAnalysisSort()"
+                        data-mode="default"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 shadow-sm transition whitespace-nowrap">
+                    <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
+                    <span id="toggleAnalysisSortLabel">{{ $isAr ? 'مرتب: ترتيب الاختبار (اضغط للأصعب أولاً)' : __('Order: Default (Click for Hardest First)') }}</span>
+                </button>
+            </div>
 
             <div id="analysisQuestionsList" class="space-y-5">
                 @foreach ($questionsWithMeta as $data)
@@ -320,15 +328,23 @@
 
             cards.sort((a, b) => {
                 if (nextMode === 'hardest') {
-                    return parseFloat(a.dataset.rate) - parseFloat(b.dataset.rate);
+                    const diff = parseFloat(a.dataset.rate) - parseFloat(b.dataset.rate);
+                    return diff !== 0 ? diff : parseInt(a.dataset.order, 10) - parseInt(b.dataset.order, 10);
                 }
                 return parseInt(a.dataset.order, 10) - parseInt(b.dataset.order, 10);
             });
 
             cards.forEach(card => list.appendChild(card));
-            label.textContent = nextMode === 'hardest'
-                ? @json($isAr ? 'ترتيب: الطبيعي للاختبار' : __('Sort: Default Order'))
-                : @json($isAr ? 'ترتيب: الأصعب أولاً' : __('Sort: Hardest First'));
+
+            if (nextMode === 'hardest') {
+                btn.classList.remove('bg-white', 'border-slate-200', 'text-slate-700', 'hover:bg-slate-50');
+                btn.classList.add('bg-indigo-600', 'border-indigo-600', 'text-white', 'hover:bg-indigo-700');
+                label.textContent = @json($isAr ? 'مرتب: الأصعب أولاً (اضغط للترتيب الطبيعي)' : __('Order: Hardest First (Click for Default)'));
+            } else {
+                btn.classList.remove('bg-indigo-600', 'border-indigo-600', 'text-white', 'hover:bg-indigo-700');
+                btn.classList.add('bg-white', 'border-slate-200', 'text-slate-700', 'hover:bg-slate-50');
+                label.textContent = @json($isAr ? 'مرتب: ترتيب الاختبار (اضغط للأصعب أولاً)' : __('Order: Default (Click for Hardest First)'));
+            }
         }
     </script>
 @endsection
