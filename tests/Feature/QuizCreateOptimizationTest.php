@@ -164,3 +164,80 @@ it('stores quiz atomically with bank question image and group timing overrides',
     expect($quiz->questions->first()->image_path)->toBe("questions/{$subject->id}/sample.png");
     $response->assertRedirect(route('quizzes.show', [$subject, $quiz]));
 });
+
+it('filters quizzes by search and status on index with safe links and RTL arrow', function () {
+    app()->setLocale('ar');
+    $teacher = makeQuizTeacher('index-q@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Arabic']);
+
+    Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Live Grammar Quiz',
+        'start_time' => now()->subMinutes(10),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'total_score' => 10,
+    ]);
+
+    Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Ended Poetry Quiz',
+        'start_time' => now()->subDays(2),
+        'end_time' => now()->subDay(),
+        'duration_minutes' => 30,
+        'total_score' => 10,
+    ]);
+
+    $response = $this->actingAs($teacher)->get(route('quizzes.index', [
+        'subject' => $subject->id,
+        'q' => 'Grammar',
+        'status' => 'live',
+    ]));
+
+    $response->assertOk();
+    $response->assertSee('Live Grammar Quiz');
+    $response->assertDontSee('Ended Poetry Quiz');
+    $response->assertSee('rel="noopener noreferrer"', false);
+    $response->assertSee('arrow-right', false);
+    $response->assertDontSee('lucide@latest', false);
+});
+
+it('blocks editing or updating a quiz that already has student attempts', function () {
+    $teacher = makeQuizTeacher('lock-q@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Science']);
+    $quiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Attempted Quiz',
+        'start_time' => now()->addHour(),
+        'end_time' => now()->addHours(3),
+        'duration_minutes' => 30,
+        'total_score' => 5,
+    ]);
+
+    $student = \App\Models\Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'Ali Hassan',
+        'phone' => '01099887766',
+    ]);
+
+    \App\Models\QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student->id,
+        'started_at' => now(),
+        'is_completed' => true,
+        'status' => 'submitted',
+        'score' => 4,
+    ]);
+
+    $editResponse = $this->actingAs($teacher)->get(route('quizzes.edit', [$subject, $quiz]));
+    expect(in_array($editResponse->status(), [302, 403], true))->toBeTrue();
+
+    $updateResponse = $this->actingAs($teacher)->patch(route('quizzes.update', [$subject, $quiz]), [
+        'title' => 'Modified Title',
+    ]);
+    expect(in_array($updateResponse->status(), [302, 403], true))->toBeTrue();
+    expect($quiz->fresh()->title)->toBe('Attempted Quiz');
+});

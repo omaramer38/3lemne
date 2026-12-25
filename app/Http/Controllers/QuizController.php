@@ -308,19 +308,42 @@ class QuizController extends Controller
         $this->middleware('role:teacher');
     }
 
-    public function index(Subject $subject)
+    public function index(Request $request, Subject $subject)
     {
         $this->authorize('view', $subject);
-        $quizzes = $subject->quizzes()
+
+        $search = trim((string) $request->query('q', ''));
+        $status = (string) $request->query('status', 'all');
+        $now = Carbon::now();
+
+        $quizzesQuery = $subject->quizzes()
             ->with('groups:id,name')
             ->withCount([
                 'questions',
                 'attempts',
                 'attempts as completed_attempts_count' => fn ($q) => $q->where('is_completed', true),
-            ])
-            ->latest()
-            ->paginate(10);
-        return view('quizzes.index', compact('subject', 'quizzes'));
+            ]);
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $quizzesQuery->where(function ($q) use ($safe) {
+                $q->where('title', 'like', "%{$safe}%")
+                    ->orWhere('description', 'like', "%{$safe}%");
+            });
+        }
+
+        if ($status === 'upcoming') {
+            $quizzesQuery->where('start_time', '>', $now);
+        } elseif ($status === 'live') {
+            $quizzesQuery->where('start_time', '<=', $now)
+                ->where('end_time', '>=', $now);
+        } elseif ($status === 'ended') {
+            $quizzesQuery->where('end_time', '<', $now);
+        }
+
+        $quizzes = $quizzesQuery->latest()->paginate(10)->withQueryString();
+
+        return view('quizzes.index', compact('subject', 'quizzes', 'search', 'status'));
     }
 
     public function create(Subject $subject)
@@ -398,6 +421,14 @@ class QuizController extends Controller
         $this->authorize('update', $quiz);
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
+        if ($quiz->attempts()->exists()) {
+            return redirect()
+                ->route('quizzes.index', $subject)
+                ->with('error', app()->getLocale() === 'ar'
+                    ? 'لا يمكن تعديل هذا الاختبار بعد وجود محاولات للطلاب حفاظًا على دقة الدرجات.'
+                    : __('This quiz cannot be edited because students have already attempted it.'));
+        }
+
         $subject->loadMissing(['units:id,subject_id,name', 'groups:id,subject_id,name']);
         $quiz->load(['questions.options', 'groups']);
         return view('quizzes.edit', compact('subject', 'quiz'));
@@ -407,6 +438,14 @@ class QuizController extends Controller
     {
         $this->authorize('update', $quiz);
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
+
+        if ($quiz->attempts()->exists()) {
+            return redirect()
+                ->route('quizzes.index', $subject)
+                ->with('error', app()->getLocale() === 'ar'
+                    ? 'لا يمكن تعديل هذا الاختبار بعد وجود محاولات للطلاب حفاظًا على دقة الدرجات.'
+                    : __('This quiz cannot be edited because students have already attempted it.'));
+        }
 
         $validated = $this->validateQuiz($request, $subject);
         $this->validateConcurrencyLimit($validated, $subject, $quiz);

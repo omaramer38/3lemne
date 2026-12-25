@@ -1,116 +1,172 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="space-y-10 pb-40">
+    @php
+        $isAr = app()->getLocale() === 'ar';
+        $now = now();
+    @endphp
+
+    <div class="space-y-6 pb-12">
         <!-- Header -->
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
+                <a href="{{ route('subjects.show', $subject) }}"
+                   class="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 mb-2">
+                    <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
+                    <span>{{ __('Back to Subject') }}</span>
+                </a>
                 <h1 class="text-3xl font-bold text-gray-800">{{ $subject->name }} - {{ __('Quizzes') }}</h1>
-                <p class="text-gray-500 mt-2">{{ __('Manage quizzes for this subject') }}</p>
+                <p class="text-gray-500 mt-1">{{ __('Manage quizzes for this subject') }}</p>
             </div>
             <div class="flex flex-wrap gap-3">
-                <a href="{{ route('question-bank.index', $subject) }}" class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl
-                                bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition shadow-sm w-full sm:w-auto">
+                <a href="{{ route('question-bank.index', $subject) }}"
+                   class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition shadow-sm w-full sm:w-auto">
                     <i data-lucide="library" class="w-5 h-5"></i>
-                    {{ __('Question Bank') }}
+                    <span>{{ __('Question Bank') }}</span>
                 </a>
-                <a href="{{ route('quizzes.create', $subject) }}" class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl
-                                bg-blue-600 text-white font-medium hover:bg-blue-700 transition shadow-sm w-full sm:w-auto">
+                <a href="{{ route('quizzes.create', $subject) }}"
+                   class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-medium hover:bg-blue-700 transition shadow-sm w-full sm:w-auto">
                     <i data-lucide="plus" class="w-5 h-5"></i>
-                    {{ __('Create Quiz') }}
+                    <span>{{ __('Create Quiz') }}</span>
                 </a>
             </div>
         </div>
 
-        <!-- Back to Subject -->
-        <a href="{{ route('subjects.show', $subject) }}" class="text-blue-600 hover:text-blue-700">
-            <i data-lucide="arrow-left" class="w-4 h-4 inline"></i> {{ __('Back to Subject') }}
-        </a>
+        <!-- Search & Status Filter -->
+        <form method="GET" action="{{ route('quizzes.index', $subject) }}"
+              class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row gap-3">
+            <div class="relative flex-1">
+                <input type="text" name="q" value="{{ $search ?? '' }}"
+                       placeholder="{{ $isAr ? 'ابحث باسم الاختبار أو الوصف...' : __('Search quizzes...') }}"
+                       class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+            </div>
+            <select name="status"
+                    class="px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                <option value="all" @selected(($status ?? 'all') === 'all')>{{ $isAr ? 'كل الحالات' : __('All Statuses') }}</option>
+                <option value="live" @selected(($status ?? 'all') === 'live')>{{ $isAr ? 'نشط الآن' : __('Live') }}</option>
+                <option value="upcoming" @selected(($status ?? 'all') === 'upcoming')>{{ $isAr ? 'قادم' : __('Upcoming') }}</option>
+                <option value="ended" @selected(($status ?? 'all') === 'ended')>{{ $isAr ? 'منتهي' : __('Ended') }}</option>
+            </select>
+            <div class="flex gap-2">
+                <button type="submit"
+                        class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
+                    {{ $isAr ? 'بحث' : __('Search') }}
+                </button>
+                @if (!empty($search) || (($status ?? 'all') !== 'all'))
+                    <a href="{{ route('quizzes.index', $subject) }}"
+                       class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition whitespace-nowrap">
+                        {{ $isAr ? 'إعادة' : __('Reset') }}
+                    </a>
+                @endif
+            </div>
+        </form>
 
         <!-- Quizzes Table -->
         @if ($quizzes->count() > 0)
-            <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-x-auto">
-                <table class="w-full">
+            <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-x-auto">
+                <table class="w-full min-w-[920px]">
                     <thead class="bg-gray-50 border-b border-gray-200">
-                        <tr>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Title') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Public Link') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Groups') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Start Time') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('End Time') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Questions') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Total Score') }}</th>
-                            <th class="px-6 py-3 text-start text-sm font-medium text-gray-700">{{ __('Attempts') }}</th>
-                            <th class="px-6 py-3 text-end text-sm font-medium text-gray-700">{{ __('Actions') }}</th>
+                        <tr class="whitespace-nowrap">
+                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Title') }}</th>
+                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ $isAr ? 'الحالة' : __('Status') }}</th>
+                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Public Link') }}</th>
+                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Groups') }}</th>
+                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('Start Time') }}</th>
+                            <th class="px-5 py-3.5 text-start text-xs font-bold text-gray-600">{{ __('End Time') }}</th>
+                            <th class="px-5 py-3.5 text-center text-xs font-bold text-gray-600">{{ __('Questions') }}</th>
+                            <th class="px-5 py-3.5 text-center text-xs font-bold text-gray-600">{{ __('Total Score') }}</th>
+                            <th class="px-5 py-3.5 text-center text-xs font-bold text-gray-600">{{ __('Attempts') }}</th>
+                            <th class="px-5 py-3.5 text-end text-xs font-bold text-gray-600">{{ __('Actions') }}</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-200">
+                    <tbody class="divide-y divide-gray-100">
                         @foreach ($quizzes as $quiz)
-                            <tr class="hover:bg-gray-50 transition">
-                                <td class="px-6 py-4">
-                                    <p class="font-medium text-gray-900">{{ $quiz->title }}</p>
-                                    <p class="text-sm text-gray-500">{{ Str::limit($quiz->description, 50) ?? __('No description') }}
+                            @php
+                                if ($quiz->start_time && $quiz->start_time->gt($now)) {
+                                    $badgeText = $isAr ? 'قادم' : __('Upcoming');
+                                    $badgeClass = 'bg-amber-50 text-amber-700 border-amber-200';
+                                } elseif ($quiz->end_time && $quiz->end_time->lt($now)) {
+                                    $badgeText = $isAr ? 'منتهي' : __('Ended');
+                                    $badgeClass = 'bg-slate-100 text-slate-600 border-slate-200';
+                                } else {
+                                    $badgeText = $isAr ? 'نشط الآن' : __('Live');
+                                    $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                                }
+                            @endphp
+                            <tr class="hover:bg-gray-50/70 transition">
+                                <td class="px-5 py-4 max-w-[240px]">
+                                    <p class="font-bold text-gray-900 truncate" title="{{ $quiz->title }}">{{ $quiz->title }}</p>
+                                    <p class="text-xs text-gray-500 truncate mt-0.5">
+                                        {{ filled($quiz->description) ? Str::limit($quiz->description, 50) : __('No description') }}
                                     </p>
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
+                                <td class="px-5 py-4 whitespace-nowrap">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full border text-[11px] font-bold {{ $badgeClass }}">
+                                        {{ $badgeText }}
+                                    </span>
+                                </td>
+                                <td class="px-5 py-4 text-sm text-gray-600 whitespace-nowrap">
                                     <div class="flex items-center gap-2">
-                                        <a href="{{ $quiz->public_url }}" target="_blank" class="text-sky-600 hover:text-sky-700">
+                                        <a href="{{ $quiz->public_url }}" target="_blank" rel="noopener noreferrer"
+                                           class="text-sky-600 hover:text-sky-700 font-medium">
                                             {{ __('Open') }}
                                         </a>
-                                        <button type="button" onclick="copyQuizLink('{{ $quiz->public_url }}')"
-                                            class="text-xs px-2 py-1 rounded bg-sky-100 text-sky-700 hover:bg-sky-200">
+                                        <button type="button"
+                                                data-link="{{ $quiz->public_url }}"
+                                                onclick="copyQuizLink(this.dataset.link)"
+                                                class="text-xs font-bold px-2.5 py-1 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition">
                                             {{ __('Copy') }}
                                         </button>
                                     </div>
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
+                                <td class="px-5 py-4 text-sm text-gray-600">
                                     @if ($quiz->groups->isNotEmpty())
-                                        {{ $quiz->groups->pluck('name')->join(', ') }}
+                                        <span class="line-clamp-2">{{ $quiz->groups->pluck('name')->join(', ') }}</span>
                                     @else
                                         {{ __('All groups') }}
                                     @endif
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
-                                    {{ $quiz->start_time->format('d/m/Y H:i') }}
+                                <td class="px-5 py-4 text-sm text-gray-600 whitespace-nowrap" dir="ltr">
+                                    {{ $quiz->start_time?->format('d/m/Y H:i') ?? '—' }}
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
-                                    {{ $quiz->end_time->format('d/m/Y H:i') }}
+                                <td class="px-5 py-4 text-sm text-gray-600 whitespace-nowrap" dir="ltr">
+                                    {{ $quiz->end_time?->format('d/m/Y H:i') ?? '—' }}
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
+                                <td class="px-5 py-4 text-sm font-bold text-gray-700 text-center whitespace-nowrap">
                                     {{ $quiz->questions_count }}
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
-                                    {{ number_format($quiz->total_score, 1) }}
+                                <td class="px-5 py-4 text-sm font-bold text-gray-700 text-center whitespace-nowrap">
+                                    {{ number_format((float) $quiz->total_score, 1) }}
                                 </td>
-                                <td class="px-6 py-4 text-sm text-gray-600">
+                                <td class="px-5 py-4 text-sm font-bold text-indigo-700 text-center whitespace-nowrap">
                                     {{ $quiz->completed_attempts_count }}
                                 </td>
-                                <td class="px-6 py-4 text-end">
-                                    <div class="flex justify-end gap-2">
+                                <td class="px-5 py-4 text-end whitespace-nowrap">
+                                    <div class="flex justify-end items-center gap-2">
                                         <a href="{{ route('quizzes.show', [$subject, $quiz]) }}"
-                                            class="text-blue-600 hover:text-blue-700 text-sm" title="{{ __('View') }}">
+                                           class="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition" title="{{ __('View') }}">
                                             <i data-lucide="eye" class="w-4 h-4"></i>
                                         </a>
                                         @if ($quiz->attempts_count === 0)
                                             <a href="{{ route('quizzes.edit', [$subject, $quiz]) }}"
-                                                class="text-amber-600 hover:text-amber-700 text-sm" title="{{ __('Edit') }}">
+                                               class="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 transition" title="{{ __('Edit') }}">
                                                 <i data-lucide="edit" class="w-4 h-4"></i>
                                             </a>
                                         @endif
                                         <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
-                                            class="text-green-600 hover:text-green-700 text-sm" title="{{ __('Student Results') }}">
+                                           class="p-1.5 rounded-lg text-green-600 hover:bg-green-50 transition" title="{{ __('Student Results') }}">
                                             <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
                                         </a>
                                         <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
-                                            class="text-indigo-600 hover:text-indigo-700 text-sm" title="{{ __('Question Analysis') }}">
+                                           class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 transition" title="{{ __('Question Analysis') }}">
                                             <i data-lucide="pie-chart" class="w-4 h-4"></i>
                                         </a>
                                         <form action="{{ route('quizzes.destroy', [$subject, $quiz]) }}" method="POST"
-                                            class="inline">
+                                              class="inline" onsubmit="return confirm(@json(__('Are you sure?')))">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" onclick="return confirm('{{ __('Are you sure?') }}')"
-                                                class="text-red-600 hover:text-red-700 text-sm" title="{{ __('Delete') }}">
+                                            <button type="submit"
+                                                    class="p-1.5 rounded-lg text-red-600 hover:bg-red-50 transition" title="{{ __('Delete') }}">
                                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
                                             </button>
                                         </form>
@@ -127,26 +183,37 @@
                 {{ $quizzes->links() }}
             </div>
         @else
-            <div class="bg-white rounded-lg p-8 border border-dashed border-gray-300 text-center">
-                <p class="text-gray-500 text-lg">{{ __('No quizzes yet. Create your first quiz!') }}</p>
+            <div class="bg-white rounded-2xl p-10 border border-dashed border-gray-300 text-center">
+                <p class="text-gray-500 text-lg">
+                    {{ (!empty($search) || (($status ?? 'all') !== 'all'))
+                        ? ($isAr ? 'لا توجد اختبارات مطابقة لبحثك.' : __('No quizzes match your filter.'))
+                        : __('No quizzes yet. Create your first quiz!') }}
+                </p>
                 <a href="{{ route('quizzes.create', $subject) }}"
-                    class="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition">
+                   class="mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 transition">
                     <i data-lucide="plus" class="w-4 h-4"></i>
-                    {{ __('Create Quiz') }}
+                    <span>{{ __('Create Quiz') }}</span>
                 </a>
             </div>
         @endif
     </div>
-    
-    <!-- Additional Mobile Spacer -->
-    <div class="h-40 md:hidden"></div>
 
-    <script src="https://cdn.jsdelivr.net/npm/lucide@latest"></script>
+    <!-- Inline Toast -->
+    <div id="quizCopyToast"
+         class="hidden fixed bottom-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-50 bg-slate-900 text-white text-sm font-bold px-5 py-2.5 rounded-full shadow-xl">
+        {{ __('Quiz link copied') }}
+    </div>
+
     <script>
         function copyQuizLink(link) {
-            navigator.clipboard.writeText(link).then(() => alert('{{ __('Quiz link copied') }}'));
+            if (!link) return;
+            navigator.clipboard.writeText(link).then(() => {
+                const toast = document.getElementById('quizCopyToast');
+                if (!toast) return;
+                toast.classList.remove('hidden');
+                clearTimeout(window.__quizCopyToastTimer);
+                window.__quizCopyToastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
+            });
         }
-
-        lucide.createIcons();
     </script>
 @endsection
