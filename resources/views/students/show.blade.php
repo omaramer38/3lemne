@@ -881,7 +881,7 @@
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('المبلغ') }}</label>
-                            <input type="number" name="amount" min="1" value="{{ old('amount') }}"
+                            <input type="number" name="amount" min="1" max="1000000" value="{{ old('amount') }}"
                                    class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none" required>
                             @error('amount')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                         </div>
@@ -893,26 +893,30 @@
                                 <option value="previous_month" {{ old('type') === 'previous_month' ? 'selected' : '' }}>{{ __('شهر سابق / دين') }}</option>
                                 <option value="other"   {{ old('type') === 'other'   ? 'selected' : '' }}>{{ __('أخرى') }}</option>
                             </select>
+                            @error('type')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                         </div>
                         <div>
                             <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('طريقة الدفع') }}</label>
                             <select name="method" class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:outline-none">
-                                <option value="cash">{{ __('كاش') }}</option>
-                                <option value="card">{{ __('كارت') }}</option>
-                                <option value="others">{{ __('أخرى') }}</option>
+                                <option value="cash" {{ old('method') === 'cash' ? 'selected' : '' }}>{{ __('كاش') }}</option>
+                                <option value="card" {{ old('method') === 'card' ? 'selected' : '' }}>{{ __('كارت') }}</option>
+                                <option value="others" {{ old('method') === 'others' ? 'selected' : '' }}>{{ __('أخرى') }}</option>
                             </select>
+                            @error('method')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                         </div>
                         <div>
                             <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('تاريخ الدفع') }}</label>
                             <input type="date" name="paid_at" value="{{ old('paid_at', now()->toDateString()) }}"
                                    class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none" required>
+                            @error('paid_at')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                         </div>
                     </div>
                     <div>
                         <label class="mb-1.5 block text-xs font-bold app-muted">{{ __('ملاحظة (اختياري)') }}</label>
-                        <textarea name="notes" rows="2"
+                        <textarea name="notes" rows="2" maxlength="1000"
                                   class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none resize-none"
                                   placeholder="{{ __('مثال: دفع مايو + مذكرة') }}">{{ old('notes') }}</textarea>
+                        @error('notes')<p class="mt-1 text-xs text-red-600">{{ $message }}</p>@enderror
                     </div>
                     <button type="submit" class="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 transition">
                         {{ __('تسجيل الدفعة') }}
@@ -930,6 +934,9 @@
                         $typeLabel = match($payment->type) {
                             'monthly' => __('شهري'), 'notes' => __('كتب'), 'previous_month' => __('دين'), default => __('أخرى'),
                         };
+                        $methodLabel = match($payment->method) {
+                            'cash' => __('كاش'), 'card' => __('كارت'), default => __('أخرى'),
+                        };
                         $typeColor = match($payment->type) {
                             'monthly' => 'bg-emerald-100 text-emerald-700', 'notes' => 'bg-blue-100 text-blue-700',
                             'previous_month' => 'bg-amber-100 text-amber-700', default => 'bg-gray-100 text-gray-600',
@@ -944,7 +951,7 @@
                                 <p class="font-bold app-title text-sm">{{ $payment->amount }} {{ __('EGP') }}</p>
                                 <span class="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold {{ $typeColor }}">{{ $typeLabel }}</span>
                             </div>
-                            <p class="text-xs app-muted mt-0.5">{{ ucfirst($payment->method) }} · {{ $payment->paid_at?->format('d M Y') }}</p>
+                            <p class="text-xs app-muted mt-0.5">{{ $methodLabel }} · {{ $payment->paid_at?->translatedFormat('d M Y') }}</p>
                             @if($payment->notes)
                                 <p class="text-xs app-muted mt-1 bg-gray-50 dark:bg-slate-700 px-2 py-1 rounded-lg">{{ $payment->notes }}</p>
                             @endif
