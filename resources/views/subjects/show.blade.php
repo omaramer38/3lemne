@@ -620,9 +620,12 @@
                 </div>
             </div>
 
-            <div id="analyticsSummaryGrid" class="grid gap-4 xl:grid-cols-2">
+            <div id="analyticsSummaryGrid" class="grid gap-4 {{ $subject->playlists->count() === 1 ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2' }}">
                 @foreach($subject->playlists as $playlist)
-                    @php $stats = $playlistAnalytics[$playlist->id] ?? null; @endphp
+                    @php
+                        $stats = $playlistAnalytics[$playlist->id] ?? null;
+                        $isSinglePlaylist = $subject->playlists->count() === 1;
+                    @endphp
                     <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm" data-playlist-id="{{ $playlist->id }}">
                         <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                             <div>
@@ -630,53 +633,63 @@
                                 <p class="text-sm text-gray-500">{{ __('Playlist Title') }} · {{ $stats->material_count ?? 0 }} {{ __('Videos') }}</p>
                                 <p class="text-xs text-slate-500 mt-2">{{ $stats->audience_penetration ?? 0 }}% {{ __('of target audience watched at least one video') }}</p>
                             </div>
-                            <span class="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-indigo-700">
-                                {{ __('Target Audience') }} {{ $stats->target_count ?? 0 }}
+                            <span class="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 shrink-0 self-start">
+                                {{ __('Target Audience') }}: {{ $stats->target_count ?? 0 }}
                             </span>
                         </div>
 
-                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-5">
-                            <div class="bg-slate-50 rounded-2xl p-4">
-                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Unique Students') }}</p>
-                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->unique_viewers_count ?? 0 }}</p>
-                                <p class="text-xs text-gray-500">{{ __('Watched at least one video') }}</p>
-                            </div>
-                            <div class="bg-slate-50 rounded-2xl p-4">
-                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Completed all videos') }}</p>
-                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->completed_count ?? 0 }}</p>
-                                <p class="text-xs text-gray-500">{{ __('Watched a section of each video') }}</p>
-                            </div>
-                            <div class="bg-slate-50 rounded-2xl p-4">
-                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Partial progress') }}</p>
-                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->partial_count ?? 0 }}</p>
-                                <p class="text-xs text-gray-500">{{ __('Did not finish all videos') }}</p>
-                            </div>
-                            <div class="bg-slate-50 rounded-2xl p-4">
-                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Did not watch') }}</p>
-                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->not_started_count ?? 0 }}</p>
-                                <p class="text-xs text-gray-500">{{ __('Out of target audience') }}</p>
-                            </div>
-                            <div class="bg-slate-50 rounded-2xl p-4 col-span-2 sm:col-span-1">
-                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ app()->getLocale() === 'ar' ? 'إجمالي المشاهدات' : __('Total Views') }}</p>
-                                <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->total_views ?? 0 }}</p>
-                                <p class="text-xs text-gray-500">{{ __('All videos combined') }}</p>
-                            </div>
-                            <div class="bg-slate-50 rounded-2xl p-4 col-span-2 flex flex-col justify-between">
+                        <div class="grid grid-cols-2 sm:grid-cols-3 {{ $isSinglePlaylist ? 'lg:grid-cols-6' : '' }} gap-3 mt-5">
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex flex-col justify-between h-full">
                                 <div>
-                                    <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Average video coverage') }}</p>
-                                    <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->average_coverage ?? 0 }}%</p>
+                                    <p class="text-[11px] font-bold text-slate-500">{{ __('Unique Students') }}</p>
+                                    <p class="mt-2 text-2xl font-black text-gray-900">{{ $stats->unique_viewers_count ?? 0 }}</p>
                                 </div>
-                                <p class="text-xs text-gray-500">{{ __('Percent of target audience who watched videos') }}</p>
+                                <p class="mt-1.5 text-xs text-gray-500">{{ __('Watched at least one video') }}</p>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex flex-col justify-between h-full">
+                                <div>
+                                    <p class="text-[11px] font-bold text-slate-500">{{ __('Completed all videos') }}</p>
+                                    <p class="mt-2 text-2xl font-black text-emerald-600">{{ $stats->completed_count ?? 0 }}</p>
+                                </div>
+                                <p class="mt-1.5 text-xs text-gray-500">{{ __('Watched a section of each video') }}</p>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex flex-col justify-between h-full">
+                                <div>
+                                    <p class="text-[11px] font-bold text-slate-500">{{ __('Partial progress') }}</p>
+                                    <p class="mt-2 text-2xl font-black text-amber-600">{{ $stats->partial_count ?? 0 }}</p>
+                                </div>
+                                <p class="mt-1.5 text-xs text-gray-500">{{ app()->getLocale() === 'ar' ? 'لم يُكمل جميع الفيديوهات' : __('Did not finish all videos') }}</p>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex flex-col justify-between h-full">
+                                <div>
+                                    <p class="text-[11px] font-bold text-slate-500">{{ __('Did not watch') }}</p>
+                                    <p class="mt-2 text-2xl font-black text-slate-700">{{ $stats->not_started_count ?? 0 }}</p>
+                                </div>
+                                <p class="mt-1.5 text-xs text-gray-500">{{ __('Out of target audience') }}</p>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex flex-col justify-between h-full">
+                                <div>
+                                    <p class="text-[11px] font-bold text-slate-500">{{ app()->getLocale() === 'ar' ? 'إجمالي المشاهدات' : __('Total Views') }}</p>
+                                    <p class="mt-2 text-2xl font-black text-indigo-600">{{ $stats->total_views ?? 0 }}</p>
+                                </div>
+                                <p class="mt-1.5 text-xs text-gray-500">{{ __('All videos combined') }}</p>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-100 rounded-2xl p-4 flex flex-col justify-between h-full">
+                                <div>
+                                    <p class="text-[11px] font-bold text-slate-500">{{ __('Average video coverage') }}</p>
+                                    <p class="mt-2 text-2xl font-black text-blue-600">{{ $stats->average_coverage ?? 0 }}%</p>
+                                </div>
+                                <p class="mt-1.5 text-xs text-gray-500">{{ __('Percent of target audience who watched videos') }}</p>
                             </div>
                         </div>
 
                         <div class="mt-5 text-sm text-gray-500">
                             <div class="flex items-center justify-between gap-2">
-                                <span class="font-semibold text-slate-700">{{ __('Completion Rate') }}</span>
+                                <span class="font-semibold text-slate-700">{{ app()->getLocale() === 'ar' ? 'نسبة الإكمال' : __('Completion Rate') }}</span>
                                 <span class="font-bold text-slate-900">{{ $stats->completion_rate ?? 0 }}%</span>
                             </div>
-                            <div class="h-2 mt-2 rounded-full bg-slate-100 overflow-hidden">
-                                <div class="h-full bg-emerald-500" style="width: {{ $stats->completion_rate ?? 0 }}%"></div>
+                            <div class="h-2.5 mt-2 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full bg-emerald-500 rounded-full transition-all" style="width: {{ $stats->completion_rate ?? 0 }}%"></div>
                             </div>
                         </div>
                     </div>
@@ -685,7 +698,7 @@
 
             <div class="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm">
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse min-w-[800px]">
+                    <table class="w-full text-start border-collapse min-w-[800px]">
                         <thead class="bg-gray-50 border-b border-gray-200">
                             <tr class="whitespace-nowrap">
                                 <th class="px-6 py-4 text-xs font-black uppercase tracking-widest text-gray-500">{{ __('Playlist') }}</th>
@@ -1485,7 +1498,15 @@ function generateAnalyticsRowHtml(row) {
     const progressLabel = escapeHtml(row.progress_label);
     const touched = Number(row.touched_materials) || 0;
     const totalVideos = Number(row.total_videos) || 0;
-    const lastViewed = row.last_viewed_at ? escapeHtml(new Date(row.last_viewed_at).toLocaleString()) : escapeHtml(@json(__('N/A')));
+    const lastViewed = row.last_viewed_at
+        ? escapeHtml(new Date(row.last_viewed_at).toLocaleString(@json(app()->getLocale() === 'ar' ? 'ar-EG' : 'en-US'), {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+        }))
+        : escapeHtml(@json(__('N/A')));
     const badgeClass = row.progress_label === analyticsTranslations.completedAll
         ? 'bg-emerald-50 text-emerald-700'
         : (row.progress_label === analyticsTranslations.noViews ? 'bg-slate-100 text-slate-700' : 'bg-yellow-50 text-amber-700');
