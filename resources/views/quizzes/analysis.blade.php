@@ -102,8 +102,8 @@
                     </select>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button type="submit" style="height: 44px;"
-                            class="flex-1 sm:flex-none rounded-xl bg-slate-900 px-5 text-xs font-bold text-white hover:bg-indigo-600 transition whitespace-nowrap">
+                    <button type="submit" style="height: 44px;background-color:#4f46e5;color:#ffffff;"
+                            class="flex-1 sm:flex-none rounded-xl bg-indigo-600 px-5 text-xs font-bold text-white hover:bg-indigo-700 transition whitespace-nowrap">
                         {{ __('Apply') }}
                     </button>
                     <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}" style="height: 44px;"

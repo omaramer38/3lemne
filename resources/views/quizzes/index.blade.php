@@ -18,48 +18,79 @@
                 <h1 class="text-3xl font-bold text-gray-800">{{ $subject->name }} - {{ __('Quizzes') }}</h1>
                 <p class="text-gray-500 mt-1">{{ __('Manage quizzes for this subject') }}</p>
             </div>
-            <div class="flex flex-wrap gap-3">
+            <div class="flex flex-wrap gap-2.5">
                 <a href="{{ route('question-bank.index', $subject) }}"
-                   class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 transition shadow-sm w-full sm:w-auto">
-                    <i data-lucide="library" class="w-5 h-5"></i>
+                   class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition shadow-sm w-full sm:w-auto">
+                    <i data-lucide="library" class="w-4 h-4"></i>
                     <span>{{ __('Question Bank') }}</span>
                 </a>
                 <a href="{{ route('quizzes.create', $subject) }}"
-                   class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-medium hover:bg-blue-700 transition shadow-sm w-full sm:w-auto">
-                    <i data-lucide="plus" class="w-5 h-5"></i>
+                   style="background-color:#4f46e5;color:#ffffff;"
+                   class="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 transition shadow-sm w-full sm:w-auto">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
                     <span>{{ __('Create Quiz') }}</span>
                 </a>
             </div>
         </div>
 
-        <!-- Search & Status Filter (uses standard compiled grid classes so no Vite rebuild is required) -->
+        <!-- Search & Status Filter (scoped CSS grid — immune to stale Vite build) -->
+        <style>
+            .quiz-index-filters {
+                display: grid;
+                grid-template-columns: 1fr;
+                gap: 10px;
+                align-items: center;
+            }
+            .quiz-index-filters .qi-ctrl {
+                height: 44px !important;
+                min-height: 44px !important;
+                width: 100%;
+                box-sizing: border-box;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+                line-height: 1.4 !important;
+            }
+            .quiz-index-filters select.qi-ctrl {
+                padding-inline-start: 12px !important;
+                padding-inline-end: 30px !important;
+            }
+            @media (min-width: 768px) {
+                .quiz-index-filters {
+                    grid-template-columns: minmax(200px, 1fr) 190px auto;
+                }
+            }
+        </style>
         <form method="GET" action="{{ route('quizzes.index', $subject) }}"
-              class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-            <div class="md:col-span-7 min-w-0">
-                <input type="text" name="q" value="{{ $search ?? '' }}" autocomplete="off"
-                       placeholder="{{ $isAr ? 'ابحث باسم الاختبار أو الوصف...' : __('Search quizzes...') }}"
-                       class="w-full min-w-0 px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
-            </div>
-            <div class="md:col-span-3 min-w-0">
-                <select name="status"
-                        class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
-                    <option value="all" @selected(($status ?? 'all') === 'all')>{{ $isAr ? 'كل الحالات' : __('All Statuses') }}</option>
-                    <option value="live" @selected(($status ?? 'all') === 'live')>{{ $isAr ? 'نشط الآن' : __('Live') }}</option>
-                    <option value="upcoming" @selected(($status ?? 'all') === 'upcoming')>{{ $isAr ? 'قادم' : __('Upcoming') }}</option>
-                    <option value="ended" @selected(($status ?? 'all') === 'ended')>{{ $isAr ? 'منتهي' : __('Ended') }}</option>
-                </select>
-            </div>
-            <div class="md:col-span-2 flex gap-2">
-                <button type="submit"
-                        class="w-full px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
-                    {{ $isAr ? 'بحث' : __('Search') }}
-                </button>
-                @if (!empty($search) || (($status ?? 'all') !== 'all'))
-                    <a href="{{ route('quizzes.index', $subject) }}"
-                       class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition whitespace-nowrap">
-                        {{ $isAr ? 'إعادة' : __('Reset') }}
-                    </a>
-                @endif
+              class="bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-sm">
+            <div class="quiz-index-filters">
+                <div class="min-w-0">
+                    <input type="text" name="q" value="{{ $search ?? '' }}" autocomplete="off"
+                           placeholder="{{ $isAr ? 'ابحث باسم الاختبار أو الوصف...' : __('Search quizzes...') }}"
+                           class="qi-ctrl px-4 border border-slate-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                </div>
+                <div class="min-w-0">
+                    <select name="status"
+                            class="qi-ctrl border border-slate-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option value="all" @selected(($status ?? 'all') === 'all')>{{ $isAr ? 'كل الحالات' : __('All Statuses') }}</option>
+                        <option value="live" @selected(($status ?? 'all') === 'live')>{{ $isAr ? 'نشط الآن' : __('Live') }}</option>
+                        <option value="upcoming" @selected(($status ?? 'all') === 'upcoming')>{{ $isAr ? 'قادم' : __('Upcoming') }}</option>
+                        <option value="ended" @selected(($status ?? 'all') === 'ended')>{{ $isAr ? 'منتهي' : __('Ended') }}</option>
+                    </select>
+                </div>
+                <div class="flex gap-2">
+                    <button type="submit"
+                            style="height:44px;background-color:#4f46e5;color:#ffffff;"
+                            class="flex-1 sm:flex-none px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
+                        {{ $isAr ? 'بحث' : __('Search') }}
+                    </button>
+                    @if (!empty($search) || (($status ?? 'all') !== 'all'))
+                        <a href="{{ route('quizzes.index', $subject) }}"
+                           style="height:44px;"
+                           class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition whitespace-nowrap inline-flex items-center justify-center">
+                            {{ $isAr ? 'إعادة' : __('Reset') }}
+                        </a>
+                    @endif
+                </div>
             </div>
         </form>
 

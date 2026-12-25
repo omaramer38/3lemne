@@ -190,8 +190,8 @@
                            class="qr-ctrl bg-slate-50 border border-slate-200 rounded-xl px-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-center">
                 </div>
                 <div class="qr-actions flex items-center gap-2">
-                    <button type="submit" style="height: 44px;"
-                            class="px-5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-indigo-600 transition whitespace-nowrap inline-flex items-center justify-center">
+                    <button type="submit" style="height: 44px;background-color:#4f46e5;color:#ffffff;"
+                            class="px-5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition whitespace-nowrap inline-flex items-center justify-center">
                         {{ $isAr ? 'تصفية' : __('Filter') }}
                     </button>
                     <a href="{{ route('quizzes.results', [$subject, $quiz]) }}" style="height: 44px;"

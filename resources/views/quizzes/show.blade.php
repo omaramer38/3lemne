@@ -19,18 +19,19 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold hover:bg-emerald-700 transition shadow-sm">
+                   style="background-color:#4f46e5;color:#ffffff;"
+                   class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 transition shadow-sm">
                     <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
                     <span>{{ __('Student Results') }}</span>
                 </a>
                 <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 transition shadow-sm">
+                   class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition shadow-sm">
                     <i data-lucide="pie-chart" class="w-4 h-4"></i>
                     <span>{{ __('Question Analysis') }}</span>
                 </a>
                 @if ($totalAttemptsCount === 0)
                     <a href="{{ route('quizzes.edit', [$subject, $quiz]) }}"
-                       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-bold hover:bg-amber-700 transition shadow-sm">
+                       class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-bold hover:bg-slate-50 transition shadow-sm">
                         <i data-lucide="edit" class="w-4 h-4"></i>
                         <span>{{ __('Edit Quiz') }}</span>
                     </a>
@@ -70,7 +71,8 @@
                     <p class="text-xs text-slate-600 mt-0.5">{{ __('Send this link to students to enter the quiz from their phones.') }}</p>
                 </div>
                 <button type="button" onclick="copyPublicLink()"
-                        class="px-4 py-2 rounded-xl bg-sky-600 text-white text-sm font-bold hover:bg-sky-700 transition whitespace-nowrap shrink-0">
+                        style="background-color:#4f46e5;color:#ffffff;"
+                        class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 transition whitespace-nowrap shrink-0">
                     {{ __('Copy Link') }}
                 </button>
             </div>
