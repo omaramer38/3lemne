@@ -14,12 +14,15 @@ class GradeAssignmentSubmissionJob implements ShouldQueue
 
     public AssignmentSubmission $submission;
 
+    public bool $force;
+
     /**
      * Create a new job instance.
      */
-    public function __construct(AssignmentSubmission $submission)
+    public function __construct(AssignmentSubmission $submission, bool $force = false)
     {
         $this->submission = $submission;
+        $this->force = $force;
     }
 
     /**
@@ -28,19 +31,24 @@ class GradeAssignmentSubmissionJob implements ShouldQueue
     public function handle(AssignmentAiGradingService $gradingService): void
     {
         try {
-            // If already manually graded by teacher, do not overwrite
-            if ($this->submission->is_manually_graded) {
+            // If already manually graded by teacher, do not overwrite unless explicitly forced
+            if ($this->submission->is_manually_graded && !$this->force) {
                 return;
             }
 
             $result = $gradingService->gradeSubmission($this->submission);
 
-            $this->submission->update([
+            $payload = [
                 'score'       => $result['score'],
                 'ai_feedback' => $result['feedback'],
                 'status'      => 'graded',
                 'graded_at'   => now(),
-            ]);
+            ];
+            if ($this->force) {
+                $payload['is_manually_graded'] = false;
+            }
+
+            $this->submission->update($payload);
 
             Log::info("AI graded assignment submission #{$this->submission->id} with score {$result['score']}.");
 

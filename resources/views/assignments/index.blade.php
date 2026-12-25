@@ -18,7 +18,7 @@
                     <i data-lucide="arrow-right" class="w-4 h-4"></i>
                     <span>{{ __('العودة للمادة') }}</span>
                 </a>
-                <a href="{{ route('assignments.create', $subject) }}" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition shadow-sm flex items-center gap-2">
+                <a href="{{ route('assignments.create', $subject) }}" style="background-color:#4f46e5;color:#ffffff;" class="px-5 py-2.5 rounded-xl font-bold transition shadow-sm flex items-center gap-2 hover:opacity-95">
                     <i data-lucide="plus" class="w-5 h-5"></i>
                     <span>{{ __('إنشاء واجب جديد') }}</span>
                 </a>
@@ -76,13 +76,19 @@
                                 </div>
                                 <div class="flex items-center justify-between">
                                     <span class="text-gray-400">{{ __('التسليمات المصححة:') }}</span>
-                                    <span class="font-bold text-blue-600">{{ $assignment->graded_submissions }} / {{ $assignment->total_submissions }}</span>
+                                    <span class="font-bold text-indigo-600" dir="ltr">{{ $assignment->graded_submissions }} / {{ $assignment->total_submissions }}</span>
                                 </div>
+                                @if ($assignment->avg_score !== null)
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-gray-400">{{ __('متوسط الدرجات:') }}</span>
+                                        <span class="font-bold text-emerald-700" dir="ltr">{{ number_format((float) $assignment->avg_score, 1) }} / {{ number_format($assignment->total_points, 1) }}</span>
+                                    </div>
+                                @endif
                             </div>
                         </div>
 
                         <div class="flex items-center gap-2 pt-2">
-                            <a href="{{ route('assignments.show', [$subject, $assignment]) }}" class="flex-1 py-2 px-3 text-center bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm transition">
+                            <a href="{{ route('assignments.show', [$subject, $assignment]) }}" style="background-color:#4f46e5;color:#ffffff;" class="flex-1 py-2 px-3 text-center font-bold rounded-xl text-sm transition hover:opacity-95">
                                 {{ __('عرض التسليمات والدرجات') }}
                             </a>
                             <a href="{{ route('assignments.edit', [$subject, $assignment]) }}" class="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="{{ __('تعديل') }}">
@@ -110,7 +116,7 @@
                 </div>
                 <h3 class="text-xl font-bold text-gray-800 mb-2">{{ __('لا توجد واجبات حالياً') }}</h3>
                 <p class="text-gray-500 text-sm mb-6">{{ __('يمكنك إنشاء أول واجب للطلاب وتحديد وقت البداية والنهاية والتصحيح التلقائي بالذكاء الاصطناعي.') }}</p>
-                <a href="{{ route('assignments.create', $subject) }}" class="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition shadow-sm">
+                <a href="{{ route('assignments.create', $subject) }}" style="background-color:#4f46e5;color:#ffffff;" class="inline-flex items-center gap-2 px-6 py-3 font-bold rounded-xl transition shadow-sm hover:opacity-95">
                     <i data-lucide="plus" class="w-5 h-5"></i>
                     <span>{{ __('إنشاء واجب جديد') }}</span>
                 </a>

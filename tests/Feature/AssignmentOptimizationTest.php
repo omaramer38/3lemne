@@ -310,6 +310,57 @@ it('paginates show eligible students, uses per-teacher name, and excludes missed
     expect($showResponse->viewData('eligibleStudents'))->toBeInstanceOf(\Illuminate\Contracts\Pagination\LengthAwarePaginator::class);
 });
 
+it('protects manually graded submissions on regradeAi unless force=1 is confirmed and renders grading guide', function () {
+    Queue::fake();
+    Storage::fake('public');
+    Cache::flush();
+
+    $teacher = makeAssignmentTeacher('manual-guard@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Geography']);
+    $student = Student::create(['user_id' => $teacher->id, 'full_name' => 'S1', 'phone' => '01099880055']);
+    $subject->students()->attach($student->id, ['student_name' => 'Student Guard']);
+
+    $assignment = $subject->assignments()->create([
+        'user_id' => $teacher->id,
+        'title' => 'Guarded HW',
+        'start_time' => now(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'max_file_size_mb' => 10,
+        'allowed_file_types' => 'pdf',
+    ]);
+
+    $subPath = "assignments/{$subject->id}/submissions/manual.pdf";
+    Storage::disk('public')->put($subPath, 'content');
+
+    $submission = AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $student->id,
+        'file_path' => $subPath,
+        'status' => 'graded',
+        'score' => 9,
+        'is_manually_graded' => true,
+    ]);
+
+    // Without force=1, must refuse instead of silently succeeding
+    $this->actingAs($teacher)
+        ->post(route('assignments.submissions.regrade', [$subject, $assignment, $submission]))
+        ->assertSessionHas('error');
+    Queue::assertNothingPushed();
+
+    // With explicit force=1 confirmation, must dispatch forced job
+    $this->actingAs($teacher)
+        ->post(route('assignments.submissions.regrade', [$subject, $assignment, $submission]), ['force' => 1])
+        ->assertSessionHas('success');
+    Queue::assertPushed(GradeAssignmentSubmissionJob::class, fn ($job) => $job->force === true);
+
+    // Show page displays the teacher grading guide
+    $this->actingAs($teacher)
+        ->get(route('assignments.show', [$subject, $assignment]))
+        ->assertOk()
+        ->assertSee('دليل سريع: كيف تتعامل مع تصحيح الواجب؟');
+});
+
 it('attaches throttle middleware to assignment download, preview, and attachment routes', function () {
     $routes = app('router')->getRoutes();
     foreach (['assignments.attachment.download', 'assignments.submissions.download', 'assignments.submissions.preview'] as $name) {

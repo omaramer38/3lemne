@@ -107,6 +107,30 @@
             @endif
         </div>
 
+        <!-- Teacher Grading Guide -->
+        <div class="bg-indigo-50/60 border border-indigo-200/80 rounded-2xl p-5">
+            <div class="flex items-center gap-2 mb-3">
+                <span class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background-color:#4f46e5;color:#ffffff;">
+                    <i data-lucide="help-circle" class="w-4 h-4"></i>
+                </span>
+                <h2 class="text-sm sm:text-base font-extrabold text-indigo-950">{{ __('دليل سريع: كيف تتعامل مع تصحيح الواجب؟') }}</h2>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-indigo-950/90 leading-relaxed">
+                <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
+                    <p class="font-bold text-indigo-900 mb-1">1) {{ __('التصحيح التلقائي') }}</p>
+                    <p class="text-gray-600">{{ __('عند رفع الطالب حله، يُصحّح تلقائياً بالذكاء الاصطناعي بناءً على الإجابة النموذجية وتظهر لك الدرجة والملاحظات هنا.') }}</p>
+                </div>
+                <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
+                    <p class="font-bold text-indigo-900 mb-1">2) {{ __('المعاينة والتعديل اليدوي') }}</p>
+                    <p class="text-gray-600">{{ __('اضغط «معاينة وتصحيح» لعرض ورقة الطالب وتعديل الدرجة أو إضافة توجيهاتك. تعديلك اليدوي يُعتمد كقرار نهائي ولا يستبدله الذكاء الاصطناعي تلقائياً.') }}</p>
+                </div>
+                <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
+                    <p class="font-bold text-indigo-900 mb-1">3) {{ __('توفير مساحة السيرفر') }}</p>
+                    <p class="text-gray-600">{{ __('بعد التصحيح يمكنك حذف ملف الطالب أو استخدام «تنظيف ملفات الواجب المصححة» — تبقى الدرجات والملاحظات محفوظة بالكامل.') }}</p>
+                </div>
+            </div>
+        </div>
+
         <!-- Submissions Table -->
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
             <div class="p-6 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -289,9 +313,13 @@
 
                                             @if ($sub->hasFile())
                                                 <!-- Re-grade AI Button -->
-                                                <form action="{{ route('assignments.submissions.regrade', [$subject, $assignment, $sub]) }}" method="POST">
+                                                <form action="{{ route('assignments.submissions.regrade', [$subject, $assignment, $sub]) }}" method="POST"
+                                                      @if($sub->is_manually_graded) onsubmit="return confirm('{{ __('تم تصحيح هذا التسليم يدوياً من قبل. هل تريد استبدال درجتك اليدوية وإعادة التصحيح بالذكاء الاصطناعي؟') }}')" @endif>
                                                     @csrf
-                                                    <button type="submit" class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="{{ __('إعادة التصحيح بالذكاء الاصطناعي') }}">
+                                                    @if ($sub->is_manually_graded)
+                                                        <input type="hidden" name="force" value="1">
+                                                    @endif
+                                                    <button type="submit" class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="{{ $sub->is_manually_graded ? __('إعادة التصحيح بالذكاء الاصطناعي (سيستبدل الدرجة اليدوية بعد التأكيد)') : __('إعادة التصحيح بالذكاء الاصطناعي') }}">
                                                         <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                                                     </button>
                                                 </form>
@@ -494,5 +522,17 @@
         function closeOverrideModal() {
             document.getElementById('overrideModal').classList.add('hidden');
         }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeOverrideModal();
+            }
+        });
+
+        document.getElementById('overrideModal')?.addEventListener('click', (e) => {
+            if (e.target.id === 'overrideModal') {
+                closeOverrideModal();
+            }
+        });
     </script>
 @endsection

@@ -350,7 +350,7 @@ class AssignmentController extends Controller
     /**
      * Re-trigger AI grading for a submission (with per-submission cooldown to protect AI quota).
      */
-    public function regradeAi(Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
+    public function regradeAi(Request $request, Subject $subject, Assignment $assignment, AssignmentSubmission $submission)
     {
         $this->authorize('update', $subject);
         abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
@@ -360,12 +360,17 @@ class AssignmentController extends Controller
             return back()->with('error', __('لا يوجد ملف متاح لإعادة التصحيح بالذكاء الاصطناعي.'));
         }
 
+        $force = $request->boolean('force');
+        if ($submission->is_manually_graded && !$force) {
+            return back()->with('error', __('تم تصحيح هذا التسليم يدوياً من قبل، لذلك لم يتم استبدال درجتك تلقائياً.'));
+        }
+
         $cooldownKey = "assignment_regrade_cooldown:{$submission->id}";
         if (!Cache::add($cooldownKey, true, 60)) {
             return back()->with('error', __('يرجى الانتظار دقيقة قبل إعادة إرسال نفس التسليم للتصحيح الذكي.'));
         }
 
-        GradeAssignmentSubmissionJob::dispatch($submission);
+        GradeAssignmentSubmissionJob::dispatch($submission, $force);
 
         return back()->with('success', __('تم إرسال الواجب لإعادة التصحيح التلقائي بالذكاء الاصطناعي في الخلفية.'));
     }
