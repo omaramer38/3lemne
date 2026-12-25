@@ -1,7 +1,17 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="space-y-6 pb-40">
+<div class="space-y-6 pb-16">
+    @if ($errors->any())
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 shadow-sm">
+            <p class="font-bold mb-1">{{ app()->getLocale() === 'ar' ? 'يرجى مراجعة الأخطاء التالية:' : __('Please fix the following errors:') }}</p>
+            <ul class="list-disc list-inside space-y-0.5 text-xs">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
     <!-- Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -112,28 +122,29 @@
                     });
                 @endphp
 
-                <div class="student-card bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center"
+                <div class="student-card bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center gap-2"
                     data-payment-status="{{ $paidThisMonth ? 'paid' : 'unpaid' }}"
-                    data-group-id="{{ $student->pivot->group_id ?? 'none' }}">
+                    data-group-id="{{ $student->pivot->group_id ?? 'none' }}"
+                    data-search="{{ mb_strtolower(($student->pivot->student_name ?: $student->full_name) . ' ' . ($student->phone ?? ''), 'UTF-8') }}">
 
                     <!-- Left Side -->
-                    <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
 
                         @php
                             $studentDisplayName = $student->pivot->student_name ?: $student->full_name;
                         @endphp
 
                         <!-- Avatar -->
-                        <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-full flex items-center justify-center font-bold shadow-sm">
+                        <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-full flex items-center justify-center font-bold shadow-sm shrink-0">
                             {{ mb_strtoupper(mb_substr($studentDisplayName, 0, 1, 'UTF-8'), 'UTF-8') }}
                         </div>
 
                         <!-- Info -->
-                        <div>
-                            <h4 class="font-bold text-gray-800">{{ $studentDisplayName }}</h4>
+                        <div class="min-w-0">
+                            <h4 class="font-bold text-gray-800 truncate">{{ $studentDisplayName }}</h4>
 
                             <!-- Group -->
-                            <p class="text-xs text-gray-500">
+                            <p class="text-xs text-gray-500 truncate">
                                 {{ ($groupsById ?? $subject->groups->keyBy('id'))->get($student->pivot->group_id)?->name ?? __('No Group') }}
                             </p>
 
@@ -145,7 +156,7 @@
                     </div>
 
                     <!-- Actions -->
-                    <div class="flex gap-2">
+                    <div class="flex gap-2 shrink-0">
                         <a href="{{ route('subject.students.show', [$subject, $student]) }}"
                         class="p-2 text-gray-400 hover:text-blue-600 transition">
                             <i data-lucide="eye" class="w-4 h-4"></i>
@@ -153,7 +164,7 @@
 
                         <form action="{{ route('subjects.removeStudent', [$subject, $student]) }}"
                             method="POST"
-                            onsubmit="return confirm('{{ __('Remove student?') }}')">
+                            onsubmit="return confirm(@json(__('Remove student?')))">
                             @csrf @method('DELETE')
 
                             <button type="submit"
@@ -184,7 +195,7 @@
                                 <h3 class="text-lg font-bold text-gray-800">{{ $playlist->name }}</h3>
                                 <div class="mt-2 text-sm text-gray-500 space-y-1">
                                     <p>{{ $playlist->materials_count }} {{ __('Videos') }} · {{ __('Subscribers') }}: {{ $playlist->students_count }} · {{ __('Views') }}: {{ $playlist->views_count }}</p>
-                                    <p>{{ __('Scope') }}: {{ __(['all' => 'All Students', 'groups' => 'Groups', 'students' => 'Students'][$playlist->access_scope] ?? $playlist->access_scope) }} · {{ __('Created') }}: {{ $playlist->created_at->format('d M Y') }}</p>
+                                    <p>{{ __('Scope') }}: {{ __(['all' => 'All Students', 'groups' => 'Groups', 'students' => 'Students'][$playlist->access_scope] ?? $playlist->access_scope) }} · {{ __('Created') }}: {{ $playlist->created_at->translatedFormat('d M Y') }}</p>
                                     <p>{{ __('Price') }}: {{ number_format($playlist->price ?? 0) }} {{ __('EGP') }} · {{ __('Target') }}: {{ $playlist->groups->isNotEmpty() ? $playlist->groups->pluck('name')->join(', ') : __('All groups') }}</p>
                                 </div>
                             </div>
@@ -207,18 +218,18 @@
                         </div>
                         <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
                             @foreach($playlist->materials as $material)
-                                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                                    <div class="flex items-center gap-3">
-                                        <i data-lucide="{{ $material->isVideo() ? 'play' : 'file' }}" class="w-5 h-5 {{ $material->isBunnyVideo() ? 'text-emerald-600' : 'text-gray-400' }}"></i>
-                                        <span class="text-sm font-medium text-gray-700">{{ $material->name }}</span>
+                                <div class="flex items-center justify-between gap-2 p-3 bg-gray-50 rounded-xl min-w-0">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <i data-lucide="{{ $material->isVideo() ? 'play' : 'file' }}" class="w-5 h-5 shrink-0 {{ $material->isBunnyVideo() ? 'text-emerald-600' : 'text-gray-400' }}"></i>
+                                        <span class="text-sm font-medium text-gray-700 truncate">{{ $material->name }}</span>
                                         @if ($material->isBunnyVideo())
-                                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 shrink-0">
                                                 <i data-lucide="shield-check" class="w-3 h-3"></i>
                                                 {{ __('محمي') }}
                                             </span>
                                         @endif
                                     </div>
-                                    <div class="flex items-center gap-1">
+                                    <div class="flex items-center gap-1 shrink-0">
                                         @if(!$material->isVideo())
                                             {{-- Open in new tab --}}
                                             <a href="{{ route('materials.serve', $material) }}"
@@ -261,27 +272,27 @@
                     <h3 class="font-bold mb-4">{{ __('Upload File') }}</h3>
                     <form action="{{ route('materials.store', $subject) }}" method="POST" enctype="multipart/form-data" class="space-y-4">
                         @csrf
-                        <input type="text" name="name" placeholder="{{ __('File Title') }}" required class="w-full px-3 py-2 border rounded-lg">
-                        <input type="file" name="file" required class="w-full text-sm">
+                        <input type="text" name="name" placeholder="{{ __('File Title') }}" required maxlength="255" class="w-full px-3 py-2 border rounded-lg">
+                        <input type="file" name="file" required accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.zip" class="w-full text-sm">
                         <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700">{{ __('Upload') }}</button>
                     </form>
                 </div>
                 <div class="md:col-span-2 space-y-3">
                     @foreach($subject->materials as $material)
-                        <div class="bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center">
-                            <div class="flex items-center gap-3">
-                                <i data-lucide="{{ $material->isVideo() ? 'play' : 'file' }}" class="w-5 h-5 {{ $material->isBunnyVideo() ? 'text-emerald-600' : 'text-gray-400' }}"></i>
-                                <span class="font-medium">{{ $material->name }}</span>
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 flex justify-between items-center gap-2 min-w-0">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <i data-lucide="{{ $material->isVideo() ? 'play' : 'file' }}" class="w-5 h-5 shrink-0 {{ $material->isBunnyVideo() ? 'text-emerald-600' : 'text-gray-400' }}"></i>
+                                <span class="font-medium truncate">{{ $material->name }}</span>
                                 @if ($material->isBunnyVideo())
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 shrink-0">
                                         <i data-lucide="shield-check" class="w-3 h-3"></i>
                                         {{ __('محمي') }}
                                     </span>
                                 @elseif(!$material->isVideo())
-                                    <span class="text-xs text-gray-400 uppercase font-bold">{{ $material->file_type }}</span>
+                                    <span class="text-xs text-gray-400 uppercase font-bold shrink-0">{{ $material->file_type }}</span>
                                 @endif
                             </div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-2 shrink-0">
                                 @if(!$material->isVideo())
                                     {{-- Open in new tab --}}
                                     <a href="{{ route('materials.serve', $material) }}"
@@ -298,7 +309,7 @@
                                         <i data-lucide="download" class="w-4 h-4"></i>
                                     </a>
                                 @endif
-                                <form action="{{ route('materials.destroy', $material) }}" method="POST">
+                                <form action="{{ route('materials.destroy', $material) }}" method="POST" onsubmit="return confirm(@json(__('Are you sure you want to delete this material?')))">
                                     @csrf @method('DELETE')
                                     <button type="submit"
                                             title="{{ __('Delete') }}"
@@ -333,7 +344,7 @@
                         <div class="flex justify-between items-center mb-4">
                             <h3 class="font-bold text-lg text-gray-800">{{ $group->name }}</h3>
 
-                            <form action="{{ route('groups.destroy', $group) }}" method="POST">
+                            <form action="{{ route('groups.destroy', $group) }}" method="POST" onsubmit="return confirm(@json(app()->getLocale() === 'ar' ? 'هل أنت متأكد من حذف هذه المجموعة؟' : __('Are you sure you want to delete this group?')))">
                                 @csrf @method('DELETE')
                                 <button type="submit" class="text-red-500 hover:text-red-700 transition">
                                     <i data-lucide="trash-2" class="w-5 h-5"></i>
@@ -409,14 +420,14 @@
                             <h3 class="font-bold text-lg">{{ $quiz->title }}</h3>
                             <div class="flex gap-2">
                                 <a href="{{ route('quizzes.show', [$subject, $quiz]) }}" class="text-gray-400 hover:text-blue-600"><i data-lucide="eye" class="w-4 h-4"></i></a>
-                                <form action="{{ route('quizzes.destroy', [$subject, $quiz]) }}" method="POST">
+                                <form action="{{ route('quizzes.destroy', [$subject, $quiz]) }}" method="POST" onsubmit="return confirm(@json(app()->getLocale() === 'ar' ? 'هل أنت متأكد من حذف هذا الاختبار وجميع محاولات الطلاب؟' : __('Are you sure you want to delete this quiz?')))">
                                     @csrf @method('DELETE')
                                     <button type="submit" class="text-gray-400 hover:text-red-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                                 </form>
                             </div>
                         </div>
                         <div class="text-sm text-gray-500">
-                            <p>{{ $quiz->duration_minutes }} mins • {{ $quiz->start_time->format('d M, H:i') }}</p>
+                            <p>{{ $quiz->duration_minutes }} {{ app()->getLocale() === 'ar' ? 'دقيقة' : __('mins') }} • {{ $quiz->start_time->translatedFormat('d M, H:i') }}</p>
                         </div>
                     </div>
                 @endforeach
@@ -468,7 +479,7 @@
                             <div class="space-y-1.5 text-xs text-gray-600 border-t border-b border-gray-100 py-2.5 mb-3">
                                 <div class="flex justify-between">
                                     <span class="text-gray-400">{{ __('Due Date:') }}</span>
-                                    <span class="font-bold text-red-600">{{ $assignment->due_time->format('d M, H:i') }}</span>
+                                    <span class="font-bold text-red-600">{{ $assignment->due_time->translatedFormat('d M, H:i') }}</span>
                                 </div>
                                 <div class="flex justify-between">
                                     <span class="text-gray-400">{{ __('Max Points:') }}</span>
@@ -488,7 +499,7 @@
                             <a href="{{ route('assignments.edit', [$subject, $assignment]) }}" class="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="{{ __('Edit') }}">
                                 <i data-lucide="edit-3" class="w-4 h-4"></i>
                             </a>
-                            <form action="{{ route('assignments.destroy', [$subject, $assignment]) }}" method="POST" onsubmit="return confirm('{{ __('Are you sure you want to delete this assignment?') }}');">
+                            <form action="{{ route('assignments.destroy', [$subject, $assignment]) }}" method="POST" onsubmit="return confirm(@json(__('Are you sure you want to delete this assignment?')))">
                                 @csrf @method('DELETE')
                                 <button type="submit" class="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition" title="{{ __('Delete') }}">
                                     <i data-lucide="trash-2" class="w-4 h-4"></i>
@@ -711,7 +722,7 @@
                         <tbody id="analyticsTableBody" class="divide-y divide-gray-100">
                             @forelse($videoViewStats as $stat)
                                 @php
-                                    $playlist = $subject->playlists->find($stat->playlist_id);
+                                    $playlist = ($playlistsById ?? $subject->playlists->keyBy('id'))->get($stat->playlist_id);
                                     $playlistMaterialCount = $playlistAnalytics[$stat->playlist_id]->material_count ?? 0;
                                     $progressLabel = __('Partial progress');
                                     if ($stat->touched_materials === 0) {
@@ -808,8 +819,8 @@
             @csrf
             <input type="hidden" name="upload_type" value="video">
             <input type="hidden" name="playlist_id" id="modal_playlist_id">
-            <input type="text" name="name" placeholder="{{ __('Video Title') }}" required class="w-full px-3 py-2 border rounded-lg">
-            <input type="text" name="video_url" placeholder="{{ __('YouTube URL') }}" required class="w-full px-3 py-2 border rounded-lg">
+            <input type="text" name="name" placeholder="{{ __('Video Title') }}" required maxlength="255" class="w-full px-3 py-2 border rounded-lg">
+            <input type="url" name="video_url" placeholder="{{ __('YouTube URL') }}" required maxlength="2048" class="w-full px-3 py-2 border rounded-lg">
             <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold">{{ __('Add Video') }}</button>
             <button type="button" onclick="closeAddVideoModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
         </form>
@@ -888,7 +899,7 @@
                         });
                         const initData = await initRes.json();
                         if (!initRes.ok) {
-                            throw new Error(initData.message || 'Upload initialization failed.');
+                            throw new Error(initData.message || @json(app()->getLocale() === 'ar' ? 'تعذر بدء رفع الفيديو.' : 'Upload initialization failed.'));
                         }
 
                         statusEl.textContent = '{{ __('جاري الرفع المباشر المشفّر...') }}';
@@ -903,7 +914,7 @@
                             },
                             metadata: { filetype: file.type, title: name },
                             onError(err) {
-                                errEl.textContent = err.message || 'Upload failed.';
+                                errEl.textContent = err.message || @json(app()->getLocale() === 'ar' ? 'فشل رفع الفيديو.' : 'Upload failed.');
                                 errEl.classList.remove('hidden');
                                 btn.disabled = false;
                             },
@@ -914,11 +925,21 @@
                             },
                             async onSuccess() {
                                 statusEl.textContent = '{{ __('جاري التفعيل...') }}';
-                                await fetch('/materials/' + initData.material_id + '/bunny/complete', {
-                                    method: 'POST',
-                                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
-                                });
-                                window.location.reload();
+                                try {
+                                    const completeRes = await fetch('/materials/' + encodeURIComponent(initData.material_id) + '/bunny/complete', {
+                                        method: 'POST',
+                                        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                                    });
+                                    if (!completeRes.ok) {
+                                        const errBody = await completeRes.json().catch(() => ({}));
+                                        throw new Error(errBody.message || @json(app()->getLocale() === 'ar' ? 'تم رفع الملف لكن تعذر تفعيله.' : 'Upload completed, but activation failed.'));
+                                    }
+                                    window.location.reload();
+                                } catch (completeErr) {
+                                    errEl.textContent = completeErr.message;
+                                    errEl.classList.remove('hidden');
+                                    btn.disabled = false;
+                                }
                             },
                         });
                         upload.start();
@@ -1003,7 +1024,7 @@
 
             <div id="add_playlist_price_wrap" class="hidden space-y-1">
                 <label for="add_playlist_price" class="text-sm text-gray-500">{{ __('Default Course Price') }}</label>
-                <input type="number" name="price" id="add_playlist_price" min="0" value="0"
+                <input type="number" name="price" id="add_playlist_price" min="0" max="1000000" step="0.01" value="0"
                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-100"
                        placeholder="{{ __('Default price in EGP') }}">
             </div>
@@ -1083,7 +1104,7 @@
 
             <div id="edit_playlist_price_wrap" class="hidden space-y-1">
                 <label for="edit_price" class="text-sm text-gray-500">{{ __('Default Course Price') }}</label>
-                <input type="number" name="price" id="edit_price" min="0"
+                <input type="number" name="price" id="edit_price" min="0" max="1000000" step="0.01"
                        class="w-full px-3 py-2 border rounded-lg"
                        placeholder="{{ __('Default price in EGP') }}">
             </div>
@@ -1135,22 +1156,29 @@
     const playlistEditDataUrlTemplate = @json(url('/playlists/__PLAYLIST_ID__/edit-data'));
     const playlistUpdateUrlTemplate = @json(url('/playlists/__PLAYLIST_ID__'));
 
+    const subjectTabStorageKey = @json('active_subject_tab_' . $subject->id);
+
     function switchTab(id) {
+        const panel = document.getElementById(id);
+        const btn = document.querySelector(`[data-tab="${id}"]`);
+        if (!panel || !btn) {
+            id = 'sessions';
+        }
         document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
         document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('border-blue-600', 'text-blue-600'));
-        
-        document.getElementById(id).classList.remove('hidden');
-        document.querySelector(`[data-tab="${id}"]`).classList.add('border-blue-600', 'text-blue-600');
-        sessionStorage.setItem('active_subject_tab', id);
+
+        document.getElementById(id)?.classList.remove('hidden');
+        document.querySelector(`[data-tab="${id}"]`)?.classList.add('border-blue-600', 'text-blue-600');
+        sessionStorage.setItem(subjectTabStorageKey, id);
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-        switchTab(sessionStorage.getItem('active_subject_tab') || 'sessions');
+        switchTab(sessionStorage.getItem(subjectTabStorageKey) || 'sessions');
         lucide.createIcons();
     });
 
     function deleteSubject() {
-        if (confirm('{{ __('Are you sure you want to delete this subject? This will delete all its sessions, materials, and quizzes.') }}')) {
+        if (confirm(@json(__('Are you sure you want to delete this subject? This will delete all its sessions, materials, and quizzes.')))) {
             document.getElementById('delete-subject-form').submit();
         }
     }
@@ -1184,25 +1212,32 @@
             document.getElementById('add_playlist_price_wrap')?.classList.toggle('hidden', !requiresPayment);
         }
 
-    // close on ESC
+    // close all modals on ESC
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
             closeAddPlaylistModal();
             closeEditPlaylistModal();
+            closeAddStudentModal();
+            closeAddVideoModal();
+            closeEditModal();
+            closeAddGroupModal();
         }
     });
 
-    // close on background click
-    document.getElementById('addPlaylistModal')?.addEventListener('click', function (e) {
-        if (e.target === this) {
-            closeAddPlaylistModal();
-        }
-    });
-
-    document.getElementById('editPlaylistModal')?.addEventListener('click', function (e) {
-        if (e.target === this) {
-            closeEditPlaylistModal();
-        }
+    // close all modals on background click
+    [
+        ['addPlaylistModal', closeAddPlaylistModal],
+        ['editPlaylistModal', closeEditPlaylistModal],
+        ['addStudentModal', closeAddStudentModal],
+        ['addVideoModal', closeAddVideoModal],
+        ['editSubjectModal', closeEditModal],
+        ['addGroupModal', closeAddGroupModal],
+    ].forEach(([modalId, closer]) => {
+        document.getElementById(modalId)?.addEventListener('click', function (e) {
+            if (e.target === this) {
+                closer();
+            }
+        });
     });
 
 
@@ -1217,7 +1252,7 @@
         })
             .then(res => {
                 if (!res.ok) {
-                    throw new Error('Unable to load playlist data.');
+                    throw new Error(@json(app()->getLocale() === 'ar' ? 'تعذر تحميل بيانات قائمة التشغيل.' : 'Unable to load playlist data.'));
                 }
 
                 return res.json();
@@ -1269,7 +1304,7 @@
 
 
     function copyToClipboard(text) {
-        navigator.clipboard.writeText(text).then(() => alert('Link copied!'));
+        navigator.clipboard.writeText(text).then(() => alert(@json(app()->getLocale() === 'ar' ? 'تم نسخ الرابط!' : 'Link copied!')));
     }
 
     function openAddGroupModal() { document.getElementById('addGroupModal').classList.remove('hidden'); }
@@ -1277,14 +1312,14 @@
 
 
     function applyStudentFilters() {
-    const query = (document.getElementById('studentsSearch')?.value || '').toLowerCase();
+    const query = (document.getElementById('studentsSearch')?.value || '').trim().toLowerCase();
     const payment = document.getElementById('studentsPaymentFilter')?.value || 'all';
     const group = document.getElementById('studentsGroupFilter')?.value || 'all';
 
     document.querySelectorAll('.student-card').forEach(card => {
-        const text = card.textContent.toLowerCase();
+        const searchText = (card.dataset.search || '').toLowerCase();
 
-        const matchesSearch = !query || text.includes(query);
+        const matchesSearch = !query || searchText.includes(query);
         const matchesPayment = payment === 'all' || card.dataset.paymentStatus === payment;
         const matchesGroup = group === 'all' || card.dataset.groupId == group;
 
@@ -1360,6 +1395,27 @@ function buildAnalyticsTableRows() {
                 progress_label: analyticsTranslations.watchedAnyVideos,
                 last_viewed_at: null,
             }));
+    } else if (watchFilter === 'watched_playlist') {
+        if (playlistFilter) {
+            const totalVideos = getPlaylistMaterialCount(playlistFilter);
+            rows = analyticsVideoViewStats
+                .filter(stat => String(stat.playlist_id) === playlistFilter && stat.touched_materials > 0)
+                .map(stat => ({
+                    student: {
+                        id: stat.student_id,
+                        full_name: stat.student_name,
+                        group_name: stat.group_name,
+                    },
+                    playlist_name: getPlaylistName(playlistFilter),
+                    playlist_id: playlistFilter,
+                    touched_materials: stat.touched_materials,
+                    total_videos: totalVideos,
+                    progress_label: totalVideos > 0 && stat.touched_materials >= totalVideos
+                        ? analyticsTranslations.completedAll
+                        : analyticsTranslations.partialProgress,
+                    last_viewed_at: stat.last_viewed_at,
+                }));
+        }
     } else if (watchFilter === 'not_watched_playlist') {
         if (playlistFilter) {
             const eligibleIds = new Set(playlistEligibleStudents[playlistFilter] || []);
@@ -1591,15 +1647,17 @@ function resetAnalyticsFilters() {
     renderAnalyticsTable();
 }
 
+const showingAnalysisForLabel = @json(__('Showing analysis for'));
+
 function openPlaylistAnalytics(playlistId) {
     const playlistFilter = document.getElementById('analyticsPlaylistFilter');
     const label = document.getElementById('analyticsSelectedPlaylistLabel');
     if (playlistFilter) {
-        playlistFilter.value = playlistId;
+        playlistFilter.value = String(playlistId);
         updateAnalyticsMaterialOptions();
-        const selectedOption = document.querySelector(`#analyticsPlaylistFilter option[value="${playlistId}"]`);
-        if (selectedOption && label) {
-            label.textContent = `{{ __('Showing analysis for') }} ${selectedOption.textContent}`;
+        const selectedOption = playlistFilter.options[playlistFilter.selectedIndex];
+        if (selectedOption && selectedOption.value && label) {
+            label.textContent = `${showingAnalysisForLabel} ${selectedOption.textContent}`;
         }
     }
     renderAnalyticsTable();
@@ -1622,9 +1680,9 @@ document.getElementById('analyticsPlaylistFilter')
     ?.addEventListener('change', function () {
         const selected = this.value;
         const label = document.getElementById('analyticsSelectedPlaylistLabel');
-        const selectedOption = document.querySelector(`#analyticsPlaylistFilter option[value="${selected}"]`);
+        const selectedOption = this.options[this.selectedIndex];
         if (selected && label) {
-            label.textContent = selectedOption ? `{{ __('Showing analysis for') }} ${selectedOption.textContent}` : '';
+            label.textContent = selectedOption ? `${showingAnalysisForLabel} ${selectedOption.textContent}` : '';
         } else if (label) {
             label.textContent = '';
         }

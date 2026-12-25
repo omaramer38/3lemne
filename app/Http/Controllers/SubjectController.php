@@ -237,7 +237,7 @@ class SubjectController extends Controller
                     },
                 ])->with([
                     'groups:id,name',
-                    'students:id,full_name,phone',
+                    'students:id',
                     // Only load materials metadata — NEVER eager-load materials.views.student (RAM bomb at scale!)
                     'materials' => fn ($materialQuery) => $materialQuery->orderBy('created_at'),
                 ])->orderBy('created_at');
@@ -350,27 +350,43 @@ class SubjectController extends Controller
             };
         }
 
+        $playlistsById = $subject->playlists->keyBy('id');
+
         $playlistAnalytics = $subject->playlists->mapWithKeys(function ($playlist) use ($playlistMaterialCounts, $playlistEligibleStudents, $videoViewsByPlaylist) {
             $playlistId = $playlist->id;
             $materialCount = $playlistMaterialCounts[$playlistId] ?? 0;
-            $targetAudience = count($playlistEligibleStudents[$playlistId] ?? []);
-            $playlistViews = $videoViewsByPlaylist->get($playlistId, collect());
+            $eligibleIds = $playlistEligibleStudents[$playlistId] ?? [];
+            $targetAudience = count($eligibleIds);
+            $eligibleLookup = array_flip($eligibleIds);
 
-            $uniqueViewers = $playlistViews->count();
-            $completedCount = $materialCount > 0 ? $playlistViews->where('touched_materials', $materialCount)->count() : 0;
-            $partialCount = $playlistViews->filter(fn ($row) => $row->touched_materials > 0 && $row->touched_materials < $materialCount)->count();
-            $notStarted = max($targetAudience - $uniqueViewers, 0);
-            $completionRate = $targetAudience ? round($completedCount / $targetAudience * 100) : 0;
-            $averageCoverage = $materialCount && $targetAudience
-                ? round($playlistViews->sum('touched_materials') / ($materialCount * $targetAudience) * 100)
+            $allPlaylistViews = $videoViewsByPlaylist->get($playlistId, collect());
+            // Scope audience metrics strictly to currently eligible students so removed students cannot skew rates above 100%
+            $eligibleViews = $targetAudience > 0
+                ? $allPlaylistViews->filter(fn ($row) => isset($eligibleLookup[$row->student_id]))
+                : collect();
+
+            $uniqueViewers = $eligibleViews->count();
+            $completedCount = $materialCount > 0
+                ? $eligibleViews->filter(fn ($row) => (int) $row->touched_materials >= $materialCount)->count()
                 : 0;
-            $audiencePenetration = $targetAudience ? round($uniqueViewers / $targetAudience * 100) : 0;
+            $partialCount = $materialCount > 0
+                ? $eligibleViews->filter(fn ($row) => (int) $row->touched_materials > 0 && (int) $row->touched_materials < $materialCount)->count()
+                : 0;
+            $notStarted = max($targetAudience - $uniqueViewers, 0);
+            $completionRate = $targetAudience ? min(100, (int) round($completedCount / $targetAudience * 100)) : 0;
+            $cappedTouchedSum = $materialCount > 0
+                ? $eligibleViews->sum(fn ($row) => min((int) $row->touched_materials, $materialCount))
+                : 0;
+            $averageCoverage = $materialCount && $targetAudience
+                ? min(100, (int) round($cappedTouchedSum / ($materialCount * $targetAudience) * 100))
+                : 0;
+            $audiencePenetration = $targetAudience ? min(100, (int) round($uniqueViewers / $targetAudience * 100)) : 0;
 
             return [$playlistId => (object) [
                 'target_count' => $targetAudience,
                 'subscribers_count' => $playlist->students_count,
                 'unique_viewers_count' => $uniqueViewers,
-                'total_views' => $playlistViews->sum('total_views'),
+                'total_views' => $allPlaylistViews->sum('total_views'),
                 'completed_count' => $completedCount,
                 'partial_count' => $partialCount,
                 'not_started_count' => $notStarted,
@@ -381,9 +397,14 @@ class SubjectController extends Controller
             ]];
         });
 
+        $uniqueTargetStudents = collect($playlistEligibleStudents)
+            ->flatten()
+            ->unique()
+            ->count();
+
         $playlistTotals = (object) [
             'playlists' => $playlistAnalytics->count(),
-            'target_students' => $playlistAnalytics->sum('target_count'),
+            'target_students' => $uniqueTargetStudents,
             'total_views' => $playlistAnalytics->sum('total_views'),
             'total_completed' => $playlistAnalytics->sum('completed_count'),
             'average_completion_rate' => $playlistAnalytics->count()
@@ -434,6 +455,7 @@ class SubjectController extends Controller
             'subject',
             'students',
             'groupsById',
+            'playlistsById',
             'videoViewStats',
             'playlistAnalytics',
             'playlistTotals',
@@ -463,11 +485,26 @@ class SubjectController extends Controller
             ],
         ]);
 
-        $phone = trim($request->phone);
-        $phone = strtr($phone, [
+        $phone = strtr(trim((string) $request->phone), [
             '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
             '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9'
         ]);
+        $phone = preg_replace('/[\s\-\(\)]+/', '', $phone) ?? $phone;
+        if (preg_match('/^(?:\+20|0020)(1[0125]\d{8})$/', $phone, $matches)) {
+            $phone = '0' . $matches[1];
+        }
+
+        $parentsPhone = $request->parents_phone;
+        if ($parentsPhone !== null && trim((string) $parentsPhone) !== '') {
+            $parentsPhone = strtr(trim((string) $parentsPhone), [
+                '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+                '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9'
+            ]);
+            $parentsPhone = preg_replace('/[\s\-\(\)]+/', '', $parentsPhone) ?? $parentsPhone;
+            if (preg_match('/^(?:\+20|0020)(1[0125]\d{8})$/', $parentsPhone, $matches)) {
+                $parentsPhone = '0' . $matches[1];
+            }
+        }
 
         $teacher = $subject->user;
 
@@ -509,7 +546,7 @@ class SubjectController extends Controller
             if (!$isSharedWithOtherTeacher && (int) $student->user_id === (int) $teacher->id) {
                 $updates = array_filter([
                     'full_name' => $request->full_name,
-                    'parents_phone' => $request->parents_phone,
+                    'parents_phone' => $parentsPhone,
                 ]);
                 if (!empty($updates)) {
                     $student->update($updates);
@@ -523,13 +560,13 @@ class SubjectController extends Controller
                 'user_id' => $teacher->id,
                 'full_name' => $request->full_name,
                 'phone' => $phone,
-                'parents_phone' => $request->parents_phone,
+                'parents_phone' => $parentsPhone,
             ]);
         }
 
         $pivotData = [
             'student_name' => $request->full_name,
-            'parents_phone' => $request->parents_phone,
+            'parents_phone' => $parentsPhone,
         ];
         if ($request->filled('group_id')) {
             $pivotData['group_id'] = $request->group_id;
