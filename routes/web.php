@@ -217,6 +217,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/subjects/{subject}/question-bank/units', [QuestionBankController::class, 'storeUnit'])->name('question-bank.units.store')->middleware('throttle:20,1');
             Route::get('/subjects/{subject}/question-bank-search', [QuestionBankController::class, 'apiSearch'])->name('question-bank.api-search')->middleware('throttle:60,1');
             Route::get('/subjects/{subject}/question-bank/export-pdf', [QuestionBankController::class, 'exportPdf'])->name('question-bank.export-pdf')->middleware('throttle:10,1');
+            Route::get('/subjects/{subject}/question-bank/word-template', [QuestionBankController::class, 'downloadWordTemplate'])->name('question-bank.word-template')->middleware('throttle:20,1');
             Route::post('/subjects/{subject}/question-bank/import-word', [QuestionBankController::class, 'importWord'])->name('question-bank.import-word')->middleware('throttle:10,1');
 
             // Quiz routes for teachers

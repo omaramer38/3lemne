@@ -32,11 +32,11 @@
                         <i data-lucide="layers" class="w-5 h-5"></i>
                         {{ __('Add Unit') }}
                     </button>
-                    <a href="{{ route('question-bank.export-pdf', $subject) }}"
-                       class="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition shadow-sm shadow-rose-500/20">
+                    <button type="button" onclick="document.getElementById('exportPdfModal').classList.remove('hidden')"
+                            class="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition shadow-sm shadow-rose-500/20">
                         <i data-lucide="file-text" class="w-5 h-5"></i>
                         {{ __('Export PDF') }}
-                    </a>
+                    </button>
                 </div>
             </div>
         </section>
@@ -519,7 +519,7 @@
                     <input type="checkbox" name="answers[${index}][is_correct]" value="1" ${isCorrect ? 'checked' : ''}
                            class="premium-checkbox">
                 </div>
-                <input type="text" name="answers[${index}][text]" value="${text.replace(/"/g, '&quot;')}" required maxlength="500"
+                <input type="text" name="answers[${index}][text]" value="${escapeHtml(text)}" required maxlength="500"
                        class="flex-1 bg-transparent border-none px-4 py-4 text-base font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-0"
                        placeholder="{{ __('Answer text...') }}">
                 <button type="button" onclick="removeBankAnswer(this)" class="flex-shrink-0 p-3 text-slate-300 hover:text-rose-500 transition-premium">
@@ -540,9 +540,22 @@
             lucide.createIcons();
         }
 
-        // Re-show modal if there were validation errors
-        @if ($errors->any())
-            document.getElementById('addQuestionModal').classList.remove('hidden');
+        // Close any open modal on ESC
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                ['addQuestionModal', 'editQuestionModal', 'addUnitModal', 'importWordModal', 'exportPdfModal'].forEach((id) => {
+                    document.getElementById(id)?.classList.add('hidden');
+                });
+            }
+        });
+
+        // Re-show the exact modal where validation errors occurred
+        @if ($errors->has('word_file') || $errors->has('default_points'))
+            document.addEventListener('DOMContentLoaded', () => document.getElementById('importWordModal')?.classList.remove('hidden'));
+        @elseif ($errors->has('name') && ! $errors->has('question_text'))
+            document.addEventListener('DOMContentLoaded', () => document.getElementById('addUnitModal')?.classList.remove('hidden'));
+        @elseif ($errors->any())
+            document.addEventListener('DOMContentLoaded', () => document.getElementById('addQuestionModal')?.classList.remove('hidden'));
         @endif
 
         lucide.createIcons();
@@ -620,11 +633,65 @@
             </form>
         </div>
     </div>
+    {{-- Export PDF Modal --}}
+    <div id="exportPdfModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onclick="document.getElementById('exportPdfModal').classList.add('hidden')"></div>
+        <div class="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-800 w-full max-w-md">
+            <div class="px-6 py-4 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between">
+                <h2 class="text-lg font-bold text-gray-800 dark:text-white">{{ app()->getLocale() === 'ar' ? 'تصدير بنك الأسئلة كـ PDF' : __('Export Question Bank PDF') }}</h2>
+                <button type="button" onclick="document.getElementById('exportPdfModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-600 dark:hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form action="{{ route('question-bank.export-pdf', $subject) }}" method="GET" class="p-6 space-y-5">
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 dark:text-slate-300 mb-2">{{ app()->getLocale() === 'ar' ? 'الوحدة' : __('Unit') }}</label>
+                    <select name="unit_id" class="w-full px-4 py-3 border border-gray-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-gray-800 dark:text-white">
+                        <option value="">{{ __('All Units') }}</option>
+                        <option value="general">{{ app()->getLocale() === 'ar' ? 'أسئلة عامة' : __('General') }}</option>
+                        @foreach($units as $unit)
+                            <option value="{{ $unit->id }}">{{ $unit->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 dark:text-slate-300 mb-2">{{ app()->getLocale() === 'ar' ? 'نوع النسخة' : __('PDF Version') }}</label>
+                    <div class="grid grid-cols-1 gap-2.5">
+                        <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-emerald-400 transition">
+                            <input type="radio" name="include_answers" value="1" checked class="mt-1 text-emerald-600 focus:ring-emerald-500">
+                            <div>
+                                <p class="text-sm font-bold text-slate-800 dark:text-white">{{ app()->getLocale() === 'ar' ? 'نسخة المدرس (بنموذج الإجابة)' : __('Teacher Copy (Answer Key)') }}</p>
+                                <p class="text-xs text-slate-500">{{ app()->getLocale() === 'ar' ? 'توضح الإجابات الصحيحة باللون الأخضر' : __('Highlights correct answers in green') }}</p>
+                            </div>
+                        </label>
+                        <label class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-blue-400 transition">
+                            <input type="radio" name="include_answers" value="0" class="mt-1 text-blue-600 focus:ring-blue-500">
+                            <div>
+                                <p class="text-sm font-bold text-slate-800 dark:text-white">{{ app()->getLocale() === 'ar' ? 'نسخة الطالب (بدون إجابات)' : __('Student Copy (Worksheet)') }}</p>
+                                <p class="text-xs text-slate-500">{{ app()->getLocale() === 'ar' ? 'ورقة أسئلة جاهزة للطباعة أو الإرسال للطلاب' : __('Clean worksheet ready to print or share') }}</p>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-400">{{ app()->getLocale() === 'ar' ? 'الحد الأقصى للتصدير في المرة الواحدة: 500 سؤال (يمكنك التصفية حسب الوحدة للبنوك الكبيرة).' : __('Up to 500 questions per export. Filter by unit for larger banks.') }}</p>
+                <div class="flex gap-3">
+                    <button type="button" onclick="document.getElementById('exportPdfModal').classList.add('hidden')" class="flex-1 px-4 py-3 border border-gray-300 dark:border-slate-700 rounded-xl text-gray-600 dark:text-slate-300 font-bold hover:bg-gray-50 transition">
+                        {{ __('Cancel') }}
+                    </button>
+                    <button type="submit" class="flex-1 px-4 py-3 bg-rose-600 text-white rounded-xl font-bold hover:bg-rose-700 shadow-lg shadow-rose-500/20 transition inline-flex items-center justify-center gap-2">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>{{ app()->getLocale() === 'ar' ? 'تحميل PDF' : __('Download PDF') }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     {{-- Import Word Modal --}}
     <div id="importWordModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
         <div class="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onclick="document.getElementById('importWordModal').classList.add('hidden')"></div>
-        <div class="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-800 w-full max-w-lg">
-            <div class="px-6 py-4 border-b border-gray-200 dark:border-slate-800">
+        <div class="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-800 w-full max-w-xl max-h-[90vh] overflow-y-auto">
+            <div class="sticky top-0 bg-white dark:bg-slate-900 px-6 py-4 border-b border-gray-200 dark:border-slate-800 rounded-t-2xl z-10">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-gray-800 dark:text-white">{{ __('Import Questions from Word') }}</h2>
                     <button type="button" onclick="document.getElementById('importWordModal').classList.add('hidden')"
@@ -634,23 +701,70 @@
                 </div>
             </div>
 
-            <form action="{{ route('question-bank.import-word', $subject) }}" method="POST" enctype="multipart/form-data" class="p-6 space-y-6">
+            <form action="{{ route('question-bank.import-word', $subject) }}" method="POST" enctype="multipart/form-data" class="p-6 space-y-5">
                 @csrf
-                <div class="bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-xl p-4 text-xs">
-                    <p class="font-bold text-blue-700 dark:text-blue-400 mb-2">{{ __('Required Word Format:') }}</p>
-                    <div class="space-y-1 font-mono text-blue-600 dark:text-blue-300">
-                        <p>{{ __('Question text here') }}</p>
-                        <p>- {{ __('Answer 1') }}</p>
-                        <p>- {{ __('Answer 2 (correct)') }}</p>
-                        <p>- {{ __('Answer 3') }}</p>
+
+                <div class="bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-2xl p-4 space-y-3 text-xs">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <p class="font-bold text-blue-800 dark:text-blue-300 text-sm">{{ app()->getLocale() === 'ar' ? 'طريقة تجهيز ملف Word بسهولة:' : __('Easy Word Formatting Guide:') }}</p>
+                        <a href="{{ route('question-bank.word-template', $subject) }}"
+                           class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] transition shrink-0">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>{{ app()->getLocale() === 'ar' ? 'تحميل قالب Word جاهز' : __('Download Word Template') }}</span>
+                        </a>
                     </div>
-                    <p class="mt-2 text-blue-500">{{ __('Note: Mark correct answers with (correct) or (صح).') }}</p>
+
+                    <div class="grid sm:grid-cols-2 gap-3" dir="{{ app()->getLocale() === 'ar' ? 'rtl' : 'ltr' }}">
+                        <div class="bg-white/80 dark:bg-slate-900/60 border border-blue-100 dark:border-slate-700 rounded-xl p-3 space-y-1 text-slate-700 dark:text-slate-200">
+                            <p class="font-bold text-blue-700 dark:text-blue-300 mb-1">{{ app()->getLocale() === 'ar' ? 'مثال 1 (باستخدام شرطة -)' : 'Example 1 (Bullets)' }}</p>
+                            <p class="font-bold">س1: ما هو ناتج 5 + 7؟</p>
+                            <p>- 10</p>
+                            <p class="text-emerald-700 dark:text-emerald-400 font-bold">- 12 (صح)</p>
+                            <p>- 14</p>
+                        </div>
+                        <div class="bg-white/80 dark:bg-slate-900/60 border border-blue-100 dark:border-slate-700 rounded-xl p-3 space-y-1 text-slate-700 dark:text-slate-200">
+                            <p class="font-bold text-blue-700 dark:text-blue-300 mb-1">{{ app()->getLocale() === 'ar' ? 'مثال 2 (باستخدام أ) ب) ج))' : 'Example 2 (Letters)' }}</p>
+                            <p class="font-bold">س2: ما هي عاصمة مصر؟</p>
+                            <p>أ) الإسكندرية</p>
+                            <p class="text-emerald-700 dark:text-emerald-400 font-bold">ب) القاهرة (correct)</p>
+                            <p>ج) الجيزة</p>
+                        </div>
+                    </div>
+
+                    <ul class="list-disc list-inside space-y-1 text-blue-700 dark:text-blue-300 text-[11px]">
+                        <li>{{ app()->getLocale() === 'ar' ? 'لتمييز الإجابة الصحيحة اكتب بجانبها: (صح) أو (correct) أو * في آخر السطر.' : 'Mark correct answers with (صح), (correct), (✓), or a trailing *.' }}</li>
+                        <li>{{ app()->getLocale() === 'ar' ? 'كل سؤال يجب أن يحتوي على إجابتين على الأقل (الأسئلة المكررة يتم تخطيها تلقائيًا).' : 'Each question needs at least 2 answers (duplicates are skipped automatically).' }}</li>
+                    </ul>
+                </div>
+
+                <div class="grid sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 dark:text-slate-300 mb-2">{{ app()->getLocale() === 'ar' ? 'إضافة الأسئلة إلى وحدة (اختياري)' : __('Assign to Unit (Optional)') }}</label>
+                        <select name="unit_id" class="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-gray-800 dark:text-white text-sm">
+                            <option value="">{{ app()->getLocale() === 'ar' ? 'أسئلة عامة' : __('General') }}</option>
+                            @foreach($units as $unit)
+                                <option value="{{ $unit->id }}" @selected(old('unit_id') == $unit->id)>{{ $unit->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 dark:text-slate-300 mb-2">{{ app()->getLocale() === 'ar' ? 'الدرجة الافتراضية (اختياري)' : __('Default Points (Optional)') }}</label>
+                        <input type="number" name="default_points" min="0" max="1000" step="0.5" value="{{ old('default_points') }}"
+                               placeholder="{{ app()->getLocale() === 'ar' ? 'مثال: 1' : 'e.g., 1' }}"
+                               class="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-gray-800 dark:text-white text-sm">
+                        @error('default_points')
+                            <p class="text-rose-600 text-xs mt-1">{{ $message }}</p>
+                        @enderror
+                    </div>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-bold text-gray-700 dark:text-slate-300 mb-2">{{ __('Select .docx File') }}</label>
-                    <input type="file" name="word_file" required accept=".docx"
-                           class="w-full px-4 py-3 border border-gray-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-gray-800 dark:text-white">
+                    <label class="block text-sm font-bold text-gray-700 dark:text-slate-300 mb-2">{{ __('Select .docx File') }} <span class="text-xs font-normal text-slate-400">({{ app()->getLocale() === 'ar' ? 'الحد الأقصى 5MB' : 'Max 5MB' }})</span></label>
+                    <input type="file" name="word_file" required accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                           class="w-full px-4 py-3 border border-gray-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 text-gray-800 dark:text-white text-sm">
+                    @error('word_file')
+                        <p class="text-rose-600 text-xs mt-1">{{ $message }}</p>
+                    @enderror
                 </div>
 
                 <div class="flex gap-3">
@@ -659,8 +773,9 @@
                         {{ __('Cancel') }}
                     </button>
                     <button type="submit"
-                            class="flex-1 px-4 py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-500/20 transition">
-                        {{ __('Upload & Import') }}
+                            class="flex-1 px-4 py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-500/20 transition inline-flex items-center justify-center gap-2">
+                        <i data-lucide="file-up" class="w-4 h-4"></i>
+                        <span>{{ __('Upload & Import') }}</span>
                     </button>
                 </div>
             </form>

@@ -278,24 +278,23 @@ class QuestionBankService
     }
 
     /**
-     * Get all questions for a subject for PDF export (chunked for large datasets).
+     * Get questions for a subject for PDF export (bounded + optionally filtered by unit).
      *
-     * @param  int $subjectId
+     * @param  int             $subjectId
+     * @param  int|string|null $unitId
+     * @param  int             $limit
      * @return \Illuminate\Support\Collection
      */
-    public function getAllQuestionsForExport(int $subjectId)
+    public function getAllQuestionsForExport(int $subjectId, int|string|null $unitId = null, int $limit = 500)
     {
-        $questions = collect();
-
-        Question::where('subject_id', $subjectId)
+        $query = Question::where('subject_id', $subjectId)
             ->with(['answers', 'unit:id,name'])
+            ->when($unitId === 'general', fn ($q) => $q->whereNull('unit_id'))
+            ->when(is_int($unitId), fn ($q) => $q->where('unit_id', $unitId))
             ->orderBy('unit_id')
-            ->orderBy('created_at', 'asc')
-            ->chunkById(200, function ($chunk) use ($questions) {
-                $chunk->each(fn (Question $question) => $questions->push($question));
-            });
+            ->orderBy('created_at', 'asc');
 
-        return $questions;
+        return $query->limit(max(1, min($limit, 500)))->get();
     }
 
     /**
