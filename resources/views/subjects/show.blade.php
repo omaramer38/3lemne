@@ -508,62 +508,102 @@
             </div>
         </div>
         <div id="analytics" class="tab-content hidden space-y-6">
-            <h2 class="text-xl font-bold text-gray-800">{{ __('Video Views Analytics') }}</h2>
-            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                <div>
-                    <p class="text-sm text-gray-500">{{ __('Video analytics for all playlists and target audiences in this subject.') }}</p>
-                    <p id="analyticsSelectedPlaylistLabel" class="text-sm font-semibold text-gray-700 mt-2"></p>
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                        <h2 class="text-xl font-black text-slate-900 flex items-center gap-2">
+                            <i data-lucide="bar-chart-3" class="w-5 h-5 text-indigo-600"></i>
+                            <span>{{ __('Video Views Analytics') }}</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-1">{{ __('Video analytics for all playlists and target audiences in this subject.') }}</p>
+                    </div>
+                    <p id="analyticsSelectedPlaylistLabel" class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full empty:hidden"></p>
                 </div>
-                <div class="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
-                    <select id="analyticsPlaylistFilter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
-                        <option value="">{{ __('All Playlists') }}</option>
-                        @foreach($subject->playlists as $playlist)
-                            <option value="{{ $playlist->id }}">{{ $playlist->name }}</option>
-                        @endforeach
-                    </select>
-                    <select id="analyticsMaterialFilter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
-                        <option value="">{{ __('All Videos') }}</option>
-                        @foreach($subject->playlists as $playlist)
-                            <optgroup label="{{ $playlist->name }}">
-                                @foreach($playlist->materials as $material)
-                                    <option value="{{ $material->id }}">{{ $material->name }}</option>
-                                @endforeach
-                            </optgroup>
-                        @endforeach
-                    </select>
-                    <select id="analyticsWatchFilter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
-                        <option value="all">{{ __('All students') }}</option>
-                        <option value="not_watched_any">{{ __('Not watched any videos') }}</option>
-                        <option value="watched_any">{{ __('Watched any videos') }}</option>
-                        <option value="not_watched_playlist">{{ __('Not watched selected playlist') }}</option>
-                        <option value="watched_playlist">{{ __('Watched selected playlist') }}</option>
-                        <option value="not_watched_video">{{ __('Not watched selected video') }}</option>
-                        <option value="watched_video">{{ __('Watched selected video') }}</option>
-                    </select>
-                    <button type="button" onclick="resetAnalyticsFilters()" class="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm hover:bg-slate-200 whitespace-nowrap shrink-0">{{ __('Reset Filters') }}</button>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] gap-3 pt-3 border-t border-slate-100">
+                    <div>
+                        <label for="analyticsPlaylistFilter" class="block text-[11px] font-bold text-slate-500 mb-1">{{ app()->getLocale() === 'ar' ? 'قائمة التشغيل' : __('Playlist') }}</label>
+                        <select id="analyticsPlaylistFilter" class="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            <option value="">{{ __('All Playlists') }}</option>
+                            @foreach($subject->playlists as $playlist)
+                                <option value="{{ $playlist->id }}">{{ $playlist->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label for="analyticsMaterialFilter" class="block text-[11px] font-bold text-slate-500 mb-1">{{ app()->getLocale() === 'ar' ? 'الفيديو / المحتوى' : __('Video') }}</label>
+                        <select id="analyticsMaterialFilter" class="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            <option value="">{{ app()->getLocale() === 'ar' ? 'كل الفيديوهات' : __('All Videos') }}</option>
+                            @foreach($subject->playlists as $playlist)
+                                <optgroup label="{{ $playlist->name }}">
+                                    @foreach($playlist->materials as $material)
+                                        <option value="{{ $material->id }}">{{ $material->name }}</option>
+                                    @endforeach
+                                </optgroup>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label for="analyticsWatchFilter" class="block text-[11px] font-bold text-slate-500 mb-1">{{ app()->getLocale() === 'ar' ? 'حالة المشاهدة' : __('Watch Status') }}</label>
+                        <select id="analyticsWatchFilter" class="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            <option value="all">{{ __('All students') }}</option>
+                            <option value="not_watched_any">{{ __('Not watched any videos') }}</option>
+                            <option value="watched_any">{{ __('Watched any videos') }}</option>
+                            <option value="not_watched_playlist">{{ __('Not watched selected playlist') }}</option>
+                            <option value="watched_playlist">{{ __('Watched selected playlist') }}</option>
+                            <option value="not_watched_video">{{ __('Not watched selected video') }}</option>
+                            <option value="watched_video">{{ __('Watched selected video') }}</option>
+                        </select>
+                    </div>
+                    <div class="flex items-end">
+                        <button type="button" onclick="resetAnalyticsFilters()" class="w-full lg:w-auto min-h-[42px] px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs hover:bg-slate-200 transition whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            <span>{{ __('Reset Filters') }}</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Playlists') }}</span>
-                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->playlists }}</p>
-                    <p class="mt-2 text-sm text-gray-500">{{ __('Total playlists in this subject') }}</p>
+                <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex items-start justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500">{{ __('Playlists') }}</span>
+                        <p class="mt-2 text-3xl font-black text-slate-900">{{ $playlistTotals->playlists }}</p>
+                        <p class="mt-1.5 text-[11px] text-slate-400">{{ __('Total playlists in this subject') }}</p>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-indigo-50 text-indigo-600 shrink-0">
+                        <i data-lucide="list-video" class="w-5 h-5"></i>
+                    </div>
                 </div>
-                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Target Audience') }}</span>
-                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->target_students }}</p>
-                    <p class="mt-2 text-sm text-gray-500">{{ __('Total eligible students across all playlists') }}</p>
+                <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex items-start justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500">{{ __('Target Audience') }}</span>
+                        <p class="mt-2 text-3xl font-black text-blue-600">{{ $playlistTotals->target_students }}</p>
+                        <p class="mt-1.5 text-[11px] text-slate-400">{{ __('Total eligible students across all playlists') }}</p>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-blue-50 text-blue-600 shrink-0">
+                        <i data-lucide="users" class="w-5 h-5"></i>
+                    </div>
                 </div>
-                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ app()->getLocale() === 'ar' ? 'إجمالي المشاهدات' : __('Total Views') }}</span>
-                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->total_views }}</p>
-                    <p class="mt-2 text-sm text-gray-500">{{ __('All videos combined') }}</p>
+                <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex items-start justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500">{{ app()->getLocale() === 'ar' ? 'إجمالي المشاهدات' : __('Total Views') }}</span>
+                        <p class="mt-2 text-3xl font-black text-amber-600">{{ $playlistTotals->total_views }}</p>
+                        <p class="mt-1.5 text-[11px] text-slate-400">{{ __('All videos combined') }}</p>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-amber-50 text-amber-600 shrink-0">
+                        <i data-lucide="eye" class="w-5 h-5"></i>
+                    </div>
                 </div>
-                <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Overall Completion Rate') }}</span>
-                    <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->average_completion_rate }}%</p>
-                    <p class="mt-2 text-sm text-gray-500">{{ __('Average completion across playlists') }}</p>
+                <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex items-start justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500">{{ __('Overall Completion Rate') }}</span>
+                        <p class="mt-2 text-3xl font-black text-emerald-600">{{ $playlistTotals->average_completion_rate }}%</p>
+                        <p class="mt-1.5 text-[11px] text-slate-400">{{ __('Average completion across playlists') }}</p>
+                    </div>
+                    <div class="p-3 rounded-2xl bg-emerald-50 text-emerald-600 shrink-0">
+                        <i data-lucide="trending-up" class="w-5 h-5"></i>
+                    </div>
                 </div>
             </div>
 
