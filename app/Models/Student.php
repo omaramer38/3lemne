@@ -130,9 +130,13 @@ class Student extends Authenticatable
         }
 
         if ($playlist->access_scope === 'groups') {
-            $studentGroup = $this->subjects()
-                ->whereKey($playlist->subject_id)
-                ->first()?->pivot?->group_id;
+            if ($this->relationLoaded('subjects')) {
+                $studentGroup = $this->subjects->firstWhere('id', $playlist->subject_id)?->pivot?->group_id;
+            } else {
+                $studentGroup = $this->subjects()
+                    ->whereKey($playlist->subject_id)
+                    ->first()?->pivot?->group_id;
+            }
 
             if (!$studentGroup || !$playlist->groups->contains('id', $studentGroup)) {
                 return false;
@@ -142,6 +146,11 @@ class Student extends Authenticatable
         }
 
         if ($playlist->requires_payment) {
+            if ($playlist->relationLoaded('students')) {
+                $enrolled = $playlist->students->firstWhere('id', $this->id);
+                return (bool) ($enrolled?->pivot?->has_paid ?? false);
+            }
+
             return $playlist->students()
                 ->where('student_id', $this->id)
                 ->wherePivot('has_paid', true)

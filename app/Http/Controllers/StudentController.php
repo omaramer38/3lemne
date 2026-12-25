@@ -10,6 +10,7 @@ use App\Models\PlaylistPayment;
 use App\Models\Student;
 use App\Models\StudentPayment;
 use App\Models\Subject;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -192,21 +193,29 @@ class StudentController extends Controller
         $this->authorize('view', $subject);
         $studentWithPivot = $subject->students()->whereKey($student->id)->first();
         abort_unless($studentWithPivot, 404);
+
+        $now = Carbon::now();
         $enrolledAt = $studentWithPivot->pivot->created_at;
+        $studentGroupId = $studentWithPivot->pivot->group_id;
 
         $studentGroup = null;
-        if ($studentWithPivot->pivot->group_id) {
-            $studentGroup = $subject->groups()->find($studentWithPivot->pivot->group_id);
+        if ($studentGroupId) {
+            $studentGroup = $subject->groups()->find($studentGroupId);
         }
 
-        $student->loadMissing('subjects');
-        $isSharedStudent = $student->subjects->contains(fn ($s) => (int) $s->user_id !== (int) Auth::id());
+        // Check cross-teacher sharing with a lightweight EXISTS query instead of loading all subjects
+        $isSharedStudent = $student->subjects()
+            ->where('subjects.user_id', '!=', $subject->user_id)
+            ->exists();
+
+        // Bind only THIS subject pivot so Quiz::getStudentTiming() / Student::canAccessPlaylist() make 0 extra queries
+        $student->setRelation('subjects', collect([$subject->setRelation('pivot', $studentWithPivot->pivot)]));
 
         $subjectQuizzes = $subject->quizzes()
             ->with('groups')
             ->get()
             ->filter(function ($quiz) use ($studentGroup, $enrolledAt) {
-                if ($enrolledAt && $quiz->end_time->lt($enrolledAt)) {
+                if ($enrolledAt && $quiz->end_time && $quiz->end_time->lt($enrolledAt)) {
                     return false;
                 }
 
@@ -219,18 +228,20 @@ class StudentController extends Controller
             ->values();
 
         $subjectQuizIds = $subjectQuizzes->pluck('id');
-        $attempts = $student->quizAttempts()
-            ->whereIn('quiz_id', $subjectQuizIds)
-            ->with('quiz')
-            ->latest('started_at')
-            ->get();
+        $attempts = $subjectQuizIds->isNotEmpty()
+            ? $student->quizAttempts()
+                ->whereIn('quiz_id', $subjectQuizIds)
+                ->with('quiz')
+                ->latest('started_at')
+                ->get()
+            : collect();
+        $attemptsByQuiz = $attempts->keyBy('quiz_id');
 
         $payments = $student->payments()
             ->where('subject_id', $subject->id)
             ->latest('paid_at')
             ->get();
 
-        $studentGroupId = $studentWithPivot->pivot->group_id;
         $coursePlaylists = $subject->playlists()
             ->where('requires_payment', true)
             ->with(['groups:id', 'students:id'])
@@ -245,49 +256,84 @@ class StudentController extends Controller
             ->latest('paid_at')
             ->get();
 
+        $currentMonthPayments = $payments->filter(function ($payment) use ($now) {
+            return $payment->type === 'monthly'
+                && $payment->paid_at
+                && $payment->paid_at->year === $now->year
+                && $payment->paid_at->month === $now->month;
+        });
+
+        $currentMonthPlaylistPayments = $playlistPayments->filter(function ($payment) use ($now) {
+            return $payment->paid_at
+                && $payment->paid_at->year === $now->year
+                && $payment->paid_at->month === $now->month;
+        });
+
+        $hasPaidThisMonth = $currentMonthPayments->isNotEmpty();
+
+        // Filter watchable materials completely IN MEMORY (eliminates 150-250+ N+1 queries from canWatchMaterial!)
         $subjectMaterials = Material::where('subject_id', $subject->id)
-            ->with(['playlist', 'playlist.groups', 'playlist.students'])
+            ->where('is_active', true)
+            ->with([
+                'playlist',
+                'playlist.groups:id',
+                'playlist.students:id',
+            ])
             ->orderBy('name')
             ->get()
-            ->filter(fn ($material) => $student->canWatchMaterial($material));
+            ->filter(function (Material $material) use ($student, $studentGroupId, $hasPaidThisMonth) {
+                $playlist = $material->playlist;
+                if (! $playlist) {
+                    return $hasPaidThisMonth;
+                }
 
-        $materialViews = $student->videoViews()
-            ->whereHas('material', fn ($query) => $query->where('subject_id', $subject->id))
-            ->with('material')
+                if (! $playlist->is_active) {
+                    return false;
+                }
+
+                if ($playlist->access_scope === 'groups') {
+                    if (! $studentGroupId || ! $playlist->groups->contains('id', $studentGroupId)) {
+                        return false;
+                    }
+                } elseif ($playlist->access_scope === 'students' && ! $playlist->students->contains('id', $student->id)) {
+                    return false;
+                }
+
+                if ($playlist->requires_payment) {
+                    $enrolled = $playlist->students->firstWhere('id', $student->id);
+                    return (bool) ($enrolled?->pivot?->has_paid ?? false);
+                }
+
+                return $hasPaidThisMonth;
+            });
+
+        // 1 SQL aggregate query instead of loading all raw video_views + material models into RAM
+        $materialViewStats = DB::table('video_views')
+            ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
+            ->where('video_views.student_id', $student->id)
+            ->where('materiales.subject_id', $subject->id)
+            ->groupBy('video_views.material_id')
+            ->selectRaw('video_views.material_id, COUNT(*) as view_count, MAX(video_views.created_at) as last_viewed_at')
             ->get()
-            ->groupBy('material_id');
+            ->keyBy('material_id');
 
-        $studentMaterials = $subjectMaterials->map(function ($material) use ($materialViews) {
-            $views = $materialViews->get($material->id, collect());
-            $lastView = $views->sortByDesc('created_at')->first();
+        $studentMaterials = $subjectMaterials->map(function ($material) use ($materialViewStats) {
+            $stat = $materialViewStats->get($material->id);
 
             return (object) [
                 'id' => $material->id,
                 'name' => $material->name,
                 'playlist_name' => $material->playlist?->name,
                 'playlist_id' => $material->playlist_id,
-                'watched' => $views->isNotEmpty(),
-                'view_count' => $views->count(),
-                'last_viewed_at' => $lastView?->created_at,
+                'watched' => $stat !== null && (int) $stat->view_count > 0,
+                'view_count' => (int) ($stat->view_count ?? 0),
+                'last_viewed_at' => $stat?->last_viewed_at ? Carbon::parse($stat->last_viewed_at) : null,
             ];
-        });
+        })->values();
 
         $watchedMaterialsCount = $studentMaterials->where('watched', true)->count();
         $totalMaterialsCount = $studentMaterials->count();
         $watchPercentage = $totalMaterialsCount ? round($watchedMaterialsCount / $totalMaterialsCount * 100) : 0;
-
-        $currentMonthPayments = $payments->filter(function ($payment) {
-            return $payment->type === 'monthly'
-                && $payment->paid_at
-                && $payment->paid_at->year === now()->year
-                && $payment->paid_at->month === now()->month;
-        });
-
-        $currentMonthPlaylistPayments = $playlistPayments->filter(function ($payment) {
-            return $payment->paid_at
-                && $payment->paid_at->year === now()->year
-                && $payment->paid_at->month === now()->month;
-        });
 
         $recentAttempts = $attempts->take(5);
         $attemptPercentages = $attempts
@@ -329,15 +375,19 @@ class StudentController extends Controller
         }
 
         $enteredAttempts = $attempts->where('status', '!=', 'absent');
-        $endedQuizzes = $subjectQuizzes->filter(fn ($quiz) => $quiz->isEnded($student));
         $enteredQuizIds = $enteredAttempts->pluck('quiz_id')->unique();
-        $missedQuizIds = $endedQuizzes
-            ->pluck('id')
-            ->diff($enteredQuizIds);
 
-        $quizSummaries = $subjectQuizzes->map(function ($quiz) use ($attempts, $student) {
-            $attempt = $attempts->firstWhere('quiz_id', $quiz->id);
+        // Compute timing ONCE per quiz (0 extra DB queries thanks to bound subject pivot)
+        $endedQuizIds = collect();
+        $quizSummaries = $subjectQuizzes->map(function ($quiz) use ($attemptsByQuiz, $student, $now, $endedQuizIds) {
+            $attempt = $attemptsByQuiz->get($quiz->id);
             $timing = $quiz->getStudentTiming($student);
+            $isEnded = $timing->end_time && $now->gt($timing->end_time);
+            $isStarted = $timing->start_time && $now->gte($timing->start_time);
+
+            if ($isEnded) {
+                $endedQuizIds->push($quiz->id);
+            }
 
             if ($attempt) {
                 $statusLabel = match ($attempt->status) {
@@ -346,9 +396,9 @@ class StudentController extends Controller
                     'absent' => 'Did not enter',
                     default => str_replace('_', ' ', ucfirst($attempt->status)),
                 };
-            } elseif ($quiz->isEnded($student)) {
+            } elseif ($isEnded) {
                 $statusLabel = 'Did not enter';
-            } elseif ($quiz->isStarted($student)) {
+            } elseif ($isStarted) {
                 $statusLabel = 'Available now';
             } else {
                 $statusLabel = 'Not started yet';
@@ -362,9 +412,11 @@ class StudentController extends Controller
             ];
         })->sortByDesc(fn ($item) => $item->timing->start_time)->values();
 
+        $missedQuizIds = $endedQuizIds->diff($enteredQuizIds);
+
         $stats = [
-            'paid_this_month' => $currentMonthPayments->isNotEmpty(),
-            'paid_this_month_amount' => (int) $currentMonthPayments->sum('amount'),
+            'paid_this_month' => $hasPaidThisMonth,
+            'paid_this_month_amount' => (int) ($currentMonthPayments->sum('amount') + $currentMonthPlaylistPayments->sum('amount')),
             'total_paid' => (int) ($payments->sum('amount') + $playlistPayments->sum('amount')),
             'last_payment' => $payments->first(),
             'average_score' => $averageScore,
@@ -449,20 +501,26 @@ class StudentController extends Controller
 
     public function updateForSubject(Request $request, Subject $subject, Student $student)
     {
-        $this->authorize('update', $student);
+        $this->authorize('update', $subject);
         abort_unless($subject->students()->whereKey($student->id)->exists(), 404);
 
+        $groupRule = [
+            'nullable',
+            'integer',
+            Rule::exists('groups', 'id')->where(fn ($q) => $q->where('subject_id', $subject->id)),
+        ];
+
         $isSharedStudent = $student->subjects()
-            ->where('subjects.user_id', '!=', Auth::id())
+            ->where('subjects.user_id', '!=', $subject->user_id)
             ->exists();
 
         if ($isSharedStudent && !Auth::user()->isAdmin()) {
-            $request->validate([
-                'group_id' => ['nullable', 'integer'],
+            $validatedGroup = $request->validate([
+                'group_id' => $groupRule,
             ]);
 
             if ($request->has('group_id')) {
-                $groupId = $request->group_id ?: null;
+                $groupId = $validatedGroup['group_id'] ?? null;
                 $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
             }
 
@@ -472,10 +530,14 @@ class StudentController extends Controller
         }
 
         $validated = $this->validateStudent($request, $student);
+        $validatedGroup = $request->validate([
+            'group_id' => $groupRule,
+        ]);
+
         $student->update($validated);
 
         if ($request->has('group_id')) {
-            $groupId = $request->group_id ?: null;
+            $groupId = $validatedGroup['group_id'] ?? null;
             $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupId]);
         }
 
@@ -490,7 +552,7 @@ class StudentController extends Controller
         abort_unless($subject->students()->whereKey($student->id)->exists(), 404);
 
         $validated = $request->validate([
-            'amount' => 'required|integer|min:1',
+            'amount' => 'required|integer|min:1|max:1000000',
             'method' => ['required', Rule::in(['cash', 'card', 'others'])],
             'type' => ['required', Rule::in(['monthly', 'notes', 'previous_month', 'other'])],
             'paid_at' => 'required|date',

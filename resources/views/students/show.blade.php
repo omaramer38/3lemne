@@ -89,7 +89,7 @@
         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 shadow-sm">
             <p class="text-[11px] font-bold app-muted uppercase tracking-wide">{{ __('دفع الشهر') }}</p>
             <p class="mt-1.5 text-xl font-black {{ ($stats['paid_this_month'] ?? false) ? 'text-emerald-600' : 'text-red-600' }}">
-                {{ $stats['paid_this_month_amount'] ?? 0 }} <span class="text-sm font-bold app-muted">EGP</span>
+                {{ $stats['paid_this_month_amount'] ?? 0 }} <span class="text-sm font-bold app-muted">{{ __('EGP') }}</span>
             </p>
         </div>
         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 shadow-sm">
@@ -866,7 +866,7 @@
                 </div>
                 <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 text-center shadow-sm">
                     <p class="text-[10px] font-bold app-muted uppercase">{{ __('إجمالي الدفع') }}</p>
-                    <p class="mt-1.5 text-xl font-black app-title">{{ $stats['total_paid'] ?? 0 }} <span class="text-sm font-bold app-muted">EGP</span></p>
+                    <p class="mt-1.5 text-xl font-black app-title">{{ $stats['total_paid'] ?? 0 }} <span class="text-sm font-bold app-muted">{{ __('EGP') }}</span></p>
                 </div>
             </div>
 
@@ -941,7 +941,7 @@
                         </div>
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2 flex-wrap">
-                                <p class="font-bold app-title text-sm">{{ $payment->amount }} EGP</p>
+                                <p class="font-bold app-title text-sm">{{ $payment->amount }} {{ __('EGP') }}</p>
                                 <span class="inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold {{ $typeColor }}">{{ $typeLabel }}</span>
                             </div>
                             <p class="text-xs app-muted mt-0.5">{{ ucfirst($payment->method) }} · {{ $payment->paid_at?->format('d M Y') }}</p>
@@ -971,7 +971,7 @@
                                 <select id="playlist_id" name="playlist_id" class="w-full rounded-xl border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-700 px-3 py-2.5 text-sm app-title focus:border-blue-500 focus:outline-none">
                                     @foreach($coursePlaylists as $playlist)
                                         <option value="{{ $playlist->id }}" data-price="{{ $playlist->price }}" {{ old('playlist_id') == $playlist->id ? 'selected' : '' }}>
-                                            {{ $playlist->name }} — {{ $playlist->price }} EGP
+                                            {{ $playlist->name }} — {{ $playlist->price }} {{ __('EGP') }}
                                         </option>
                                     @endforeach
                                 </select>
@@ -1016,7 +1016,7 @@
                             <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
                                 <div>
                                     <p class="font-semibold app-title text-sm">{{ $pp->playlist?->name ?? __('كورس محذوف') }}</p>
-                                    <p class="text-xs app-muted">{{ $pp->amount }} EGP · {{ ucfirst($pp->method) }} · {{ $pp->paid_at?->format('d M Y') }}</p>
+                                    <p class="text-xs app-muted">{{ $pp->amount }} {{ __('EGP') }} · {{ ucfirst($pp->method) }} · {{ $pp->paid_at?->format('d M Y') }}</p>
                                 </div>
                                 <span class="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md">{{ __('مدفوع') }}</span>
                             </div>
@@ -1147,7 +1147,7 @@ document.addEventListener('DOMContentLoaded', function () {
         function syncPrice(force = false) {
             const opt = playlistSelect.options[playlistSelect.selectedIndex];
             const price = opt ? Number(opt.dataset.price || 0) : 0;
-            priceHint.textContent = `{{ __('السعر الافتراضي') }}: ${price} EGP`;
+            priceHint.textContent = `{{ __('السعر الافتراضي') }}: ${price} {{ __('EGP') }}`;
             if (force || amountInput.value === '') amountInput.value = String(price);
         }
         playlistSelect.addEventListener('change', () => syncPrice(true));
