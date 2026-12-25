@@ -41,20 +41,33 @@ class StudentController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         /** @var \App\Models\User $user */
         $user = Auth::user();
         $teacherSubjectIds = $user->subjects()->pluck('id');
+        $search = trim((string) $request->query('q', ''));
 
-        $students = Student::where('user_id', $user->id)
-            ->orWhereHas('subjects', function ($q) use ($teacherSubjectIds) {
-                $q->whereIn('subjects.id', $teacherSubjectIds);
-            })
-            ->with('subjects')
-            ->get();
+        $studentsQuery = Student::where(function ($query) use ($user, $teacherSubjectIds) {
+            $query->where('user_id', $user->id)
+                ->orWhereHas('subjects', function ($q) use ($teacherSubjectIds) {
+                    $q->whereIn('subjects.id', $teacherSubjectIds);
+                });
+        })
+            ->with(['subjects' => fn ($q) => $q->where('subjects.user_id', $user->id)])
+            ->orderBy('full_name');
 
-        return view('students.index', compact('students'));
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $studentsQuery->where(function ($q) use ($like) {
+                $q->where('full_name', 'like', $like)
+                    ->orWhere('phone', 'like', $like);
+            });
+        }
+
+        $students = $studentsQuery->paginate(25)->withQueryString();
+
+        return view('students.index', compact('students', 'search'));
     }
 
     /**
@@ -82,17 +95,23 @@ class StudentController extends Controller
         $phone = trim($validated['phone']);
         $phone = strtr($phone, [
             '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
-            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','٨'=>'8','٩'=>'9'
+            '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9'
         ]);
 
         $student = Student::withTrashed()->where('phone', $phone)->first();
 
         if ($student) {
+            // Security: only auto-restore a soft-deleted student owned by THIS teacher
             if ($student->trashed()) {
-                $student->restore();
+                if ((int) $student->user_id === (int) $user->id) {
+                    $student->restore();
+                } else {
+                    return redirect()->route('students.index')
+                        ->with('error', __('This phone number is currently unavailable. Please contact support.'));
+                }
             }
 
-            $alreadyTeacherStudent = $student->user_id === $user->id
+            $alreadyTeacherStudent = (int) $student->user_id === (int) $user->id
                 || $student->subjects()->where('subjects.user_id', $user->id)->exists();
 
             if ($alreadyTeacherStudent) {
@@ -101,10 +120,20 @@ class StudentController extends Controller
 
             $user->checkStudentLimit();
 
-            $student->update(array_filter([
-                'full_name' => $validated['full_name'],
-                'parents_phone' => $validated['parents_phone'],
-            ]));
+            // Security: never overwrite another teacher's student profile
+            $isSharedWithOtherTeacher = $student->subjects()
+                ->where('subjects.user_id', '!=', $user->id)
+                ->exists();
+
+            if (!$isSharedWithOtherTeacher && (int) $student->user_id === (int) $user->id) {
+                $updates = array_filter([
+                    'full_name' => $validated['full_name'],
+                    'parents_phone' => $validated['parents_phone'],
+                ]);
+                if (!empty($updates)) {
+                    $student->update($updates);
+                }
+            }
         } else {
             $user->checkStudentLimit();
 
@@ -126,7 +155,7 @@ class StudentController extends Controller
     public function show(Student $student)
     {
         $this->authorize('view', $student);
-        $subject = $student->subjects()->first();
+        $subject = $student->subjects()->where('subjects.user_id', Auth::id())->first();
 
         if ($subject) {
             return redirect()->route('subject.students.show', [$subject, $student]);
@@ -141,7 +170,7 @@ class StudentController extends Controller
     public function edit(Student $student)
     {
         $this->authorize('update', $student);
-        $subject = $student->subjects()->first();
+        $subject = $student->subjects()->where('subjects.user_id', Auth::id())->first();
 
         if ($subject) {
             return redirect()->route('subject.students.show', [$subject, $student]);
@@ -590,7 +619,7 @@ class StudentController extends Controller
                         ->where('requires_payment', true)
                 ),
             ],
-            'playlist_amount' => ['required', 'integer', 'min:0'],
+            'playlist_amount' => ['required', 'integer', 'min:0', 'max:1000000'],
             'playlist_method' => ['required', Rule::in(['cash', 'card', 'others'])],
             'playlist_paid_at' => ['required', 'date'],
             'playlist_notes' => ['nullable', 'string', 'max:1000'],
@@ -651,7 +680,7 @@ class StudentController extends Controller
         $this->authorizePlaylistPayment($subject, $student, $playlistPayment);
 
         $validated = $request->validate([
-            'playlist_amount' => ['required', 'integer', 'min:0'],
+            'playlist_amount' => ['required', 'integer', 'min:0', 'max:1000000'],
             'playlist_method' => ['required', Rule::in(['cash', 'card', 'others'])],
             'playlist_paid_at' => ['required', 'date'],
             'playlist_notes' => ['nullable', 'string', 'max:1000'],
