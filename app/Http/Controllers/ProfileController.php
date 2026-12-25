@@ -6,6 +6,7 @@ use App\Http\Requests\ProfileUpdateRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\View\View;
 
@@ -47,10 +48,14 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
+        $userId = $user->id;
 
         Auth::logout();
 
         $user->delete();
+
+        Cache::forget("user_subscription:{$userId}");
+        Cache::forget("teacher_live_quizzes:{$userId}");
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();
