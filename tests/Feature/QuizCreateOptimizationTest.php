@@ -241,3 +241,52 @@ it('blocks editing or updating a quiz that already has student attempts', functi
     expect(in_array($updateResponse->status(), [302, 403], true))->toBeTrue();
     expect($quiz->fresh()->title)->toBe('Attempted Quiz');
 });
+
+it('shows quiz details with paginated attempts, per-teacher student name, essay model answer, and absent badge', function () {
+    app()->setLocale('ar');
+    $teacher = makeQuizTeacher('show-q@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'History']);
+    $quiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'History Midterm',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 45,
+        'total_score' => 10,
+    ]);
+
+    $quiz->questions()->create([
+        'question_text' => 'Explain the revolution',
+        'type' => 'essay',
+        'model_answer' => 'Key causes include economic and social factors.',
+        'points' => 10,
+        'question_order' => 0,
+    ]);
+
+    $student = \App\Models\Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'Global Name',
+        'phone' => '01011223344',
+    ]);
+    $subject->students()->attach($student->id, ['student_name' => 'Teacher Custom Name']);
+
+    \App\Models\QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student->id,
+        'started_at' => now(),
+        'is_completed' => true,
+        'status' => 'absent',
+        'score' => 0,
+    ]);
+
+    $response = $this->actingAs($teacher)->get(route('quizzes.show', [$subject, $quiz]));
+
+    $response->assertOk();
+    $response->assertSee('Teacher Custom Name');
+    $response->assertDontSee('Global Name');
+    $response->assertSee('Key causes include economic and social factors.');
+    $response->assertSee('غائب');
+    $response->assertSee('arrow-right', false);
+    $response->assertDontSee('lucide@latest', false);
+});

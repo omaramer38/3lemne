@@ -434,8 +434,34 @@ class QuizController extends Controller
         $this->authorize('view', $quiz);
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
-        $quiz->load(['questions.options', 'attempts.student', 'groups']);
-        return view('quizzes.show', compact('subject', 'quiz'));
+        $quiz->load(['questions.options', 'groups']);
+        $questionsCount = $quiz->questions->count();
+        $totalAttemptsCount = $quiz->attempts()->count();
+
+        $attempts = $quiz->attempts()
+            ->with('student:id,full_name')
+            ->latest('started_at')
+            ->paginate(20)
+            ->withQueryString();
+
+        $studentIds = $attempts->pluck('student_id')->filter()->unique()->values()->all();
+        $studentNameOverrides = !empty($studentIds)
+            ? DB::table('student_subjects')
+                ->where('subject_id', $subject->id)
+                ->whereIn('student_id', $studentIds)
+                ->whereNotNull('student_name')
+                ->where('student_name', '!=', '')
+                ->pluck('student_name', 'student_id')
+            : collect();
+
+        return view('quizzes.show', compact(
+            'subject',
+            'quiz',
+            'questionsCount',
+            'totalAttemptsCount',
+            'attempts',
+            'studentNameOverrides'
+        ));
     }
 
     public function edit(Subject $subject, Quiz $quiz)
