@@ -121,9 +121,17 @@
                 grid-column: 1 / -1;
             }
             .quiz-results-filters .qr-ctrl {
-                height: 38px;
+                height: 44px !important;
+                min-height: 44px !important;
                 width: 100%;
                 box-sizing: border-box;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+                line-height: 1.4 !important;
+            }
+            .quiz-results-filters select.qr-ctrl {
+                padding-inline-start: 12px !important;
+                padding-inline-end: 30px !important;
             }
             @media (min-width: 900px) {
                 .quiz-results-filters {
@@ -180,11 +188,11 @@
                            class="qr-ctrl bg-slate-50 border border-slate-200 rounded-xl px-2 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-center">
                 </div>
                 <div class="qr-actions flex items-center gap-2">
-                    <button type="submit" style="height: 38px;"
+                    <button type="submit" style="height: 44px;"
                             class="px-5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-indigo-600 transition whitespace-nowrap inline-flex items-center justify-center">
                         {{ $isAr ? 'تصفية' : __('Filter') }}
                     </button>
-                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}" style="height: 38px;"
+                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}" style="height: 44px;"
                        class="px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition whitespace-nowrap inline-flex items-center justify-center">
                         {{ $isAr ? 'إعادة' : __('Reset') }}
                     </a>
