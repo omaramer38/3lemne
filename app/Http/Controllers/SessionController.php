@@ -12,13 +12,15 @@ use Illuminate\Validation\ValidationException;
 class SessionController extends Controller
 {
     private const RECURRENCE_VALIDATION_HORIZON_WEEKS = 12;
+    private const MAX_RECURRENCE_DAYS = 366;
+    private const MAX_SCHEDULE_ITEMS = 50;
 
     private function validateSession(Request $request, ?Session $currentSession = null): array
     {
         $subjectId = $request->integer('subject_id');
         $isRecurring = $request->boolean('is_recurring');
 
-        $scheduleRules = ['nullable', 'array'];
+        $scheduleRules = ['nullable', 'array', 'max:' . self::MAX_SCHEDULE_ITEMS];
         if (! $isRecurring) {
             $scheduleRules[] = 'required';
             $scheduleRules[] = 'min:1';
@@ -34,17 +36,30 @@ class SessionController extends Controller
                 Rule::exists('groups', 'id')->where(fn ($query) => $query->where('subject_id', $subjectId)),
             ],
             'title' => 'required|string|max:255',
-            'description' => 'nullable|string',
+            'description' => 'nullable|string|max:2000',
             'mode' => 'required|in:online,in_person',
             'location' => 'nullable|string|max:255',
-            'duration' => 'nullable|numeric|min:0.5',
-            'session_link' => 'nullable|url',
+            'duration' => 'nullable|numeric|min:0.5|max:24',
+            'session_link' => 'nullable|url:http,https|max:2048',
             'is_recurring' => 'boolean',
-            'recurrence_days' => ['nullable', 'array', Rule::requiredIf(fn () => $request->boolean('is_recurring'))],
+            'recurrence_days' => ['nullable', 'array', 'max:7', Rule::requiredIf(fn () => $request->boolean('is_recurring'))],
             'recurrence_days.*' => ['integer', 'between:0,6'],
             'recurrence_time' => ['nullable', 'date_format:H:i', Rule::requiredIf(fn () => $request->boolean('is_recurring'))],
             'recurrence_start_date' => ['nullable', 'date', Rule::requiredIf(fn () => $request->boolean('is_recurring'))],
-            'recurrence_end_date' => 'nullable|date|after_or_equal:recurrence_start_date',
+            'recurrence_end_date' => [
+                'nullable',
+                'date',
+                'after_or_equal:recurrence_start_date',
+                function ($attribute, $value, $fail) use ($request) {
+                    if ($value && $request->filled('recurrence_start_date')) {
+                        $start = Carbon::parse($request->input('recurrence_start_date'));
+                        $end = Carbon::parse($value);
+                        if ($start->diffInDays($end) > self::MAX_RECURRENCE_DAYS) {
+                            $fail(__('Recurring schedule cannot exceed 1 year.'));
+                        }
+                    }
+                },
+            ],
             'schedule' => $scheduleRules,
             'schedule.*.date' => ['required_with:schedule', 'date'],
             'schedule.*.time' => ['required_with:schedule', 'date_format:H:i'],
@@ -61,11 +76,25 @@ class SessionController extends Controller
 
         $this->ensureRangesDoNotOverlapEachOther($newRanges);
 
+        $earliestNewDate = collect($newRanges)
+            ->map(fn ($r) => $r['start_at'])
+            ->sort()
+            ->first();
+
         $existingRanges = Session::query()
             ->where('user_id', Auth::id())
             ->where('status', 'active')
             ->when($currentSession, fn ($query) => $query->whereKeyNot($currentSession->id))
-            ->with(['subject', 'group'])
+            ->when($earliestNewDate, function ($query) use ($earliestNewDate) {
+                $cutoffDate = $earliestNewDate->copy()->subDays(2)->toDateString();
+                $query->where(function ($q) use ($cutoffDate) {
+                    $q->where('is_recurring', true)
+                        ->orWhereNull('date')
+                        ->orWhere('date', '>=', $cutoffDate)
+                        ->orWhereNotNull('schedule');
+                });
+            })
+            ->with(['subject:id,name', 'group:id,name'])
             ->get()
             ->flatMap(fn (Session $session) => $this->buildRangesFromSession($session));
 
@@ -182,9 +211,14 @@ class SessionController extends Controller
     {
         $ranges = [];
         $currentDate = $startDate->copy()->startOfDay();
+        $maxEndDate = $startDate->copy()->addDays(self::MAX_RECURRENCE_DAYS)->endOfDay();
         $lastDate = $endDate->copy()->endOfDay();
+        if ($lastDate->gt($maxEndDate)) {
+            $lastDate = $maxEndDate;
+        }
 
-        while ($currentDate->lte($lastDate)) {
+        $iterations = 0;
+        while ($currentDate->lte($lastDate) && $iterations <= self::MAX_RECURRENCE_DAYS) {
             if (in_array($currentDate->dayOfWeek, $daysOfWeek)) {
                 $startAt = Carbon::parse($currentDate->toDateString() . ' ' . $time->format('H:i'));
 
@@ -196,6 +230,7 @@ class SessionController extends Controller
             }
 
             $currentDate->addDay();
+            $iterations++;
         }
 
         return $ranges;
@@ -214,14 +249,31 @@ class SessionController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         /** @var \App\Models\User $user */
         $user = Auth::user();
-        $user->load('subjects.groups');
-        $sessions = $user->sessions()->with(['subject', 'group'])->paginate(12);
+        $search = trim((string) $request->query('q', ''));
+        $teacherSubjects = $user->subjects()->with('groups:id,subject_id,name')->get(['id', 'user_id', 'name']);
 
-        return view('sessions.index', compact('sessions'));
+        $sessionsQuery = $user->sessions()
+            ->with(['subject:id,name', 'group:id,name'])
+            ->latest('date');
+
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $sessionsQuery->where(function ($query) use ($like) {
+                $query->where('title', 'like', $like)
+                    ->orWhere('description', 'like', $like)
+                    ->orWhere('location', 'like', $like)
+                    ->orWhereHas('subject', fn ($sq) => $sq->where('name', 'like', $like))
+                    ->orWhereHas('group', fn ($gq) => $gq->where('name', 'like', $like));
+            });
+        }
+
+        $sessions = $sessionsQuery->paginate(12)->withQueryString();
+
+        return view('sessions.index', compact('sessions', 'teacherSubjects', 'search'));
     }
 
     /**
@@ -270,13 +322,6 @@ class SessionController extends Controller
         }
 
         return redirect()->route('sessions.index')->with('success', 'Session created successfully.');
-    }
-
-    private function generateZoomLink(): string
-    {
-        // Generate a 9-11 digit Zoom meeting ID
-        $meetingId = rand(100000000, 999999999);
-        return 'https://zoom.us/j/' . $meetingId;
     }
 
     /**

@@ -2,7 +2,6 @@
 
 @section('content')
     @php
-        $teacherSubjects = auth()->user()->subjects()->with('groups')->get();
         $sessionPayload = $sessions->getCollection()
             ->mapWithKeys(fn($session) => [
                 $session->id => [
@@ -39,22 +38,29 @@
             </button>
         </div>
 
-        <div class="flex items-center gap-3">
+        <form method="GET" action="{{ route('sessions.index') }}" class="flex items-center gap-3">
             <div class="relative w-full md:max-w-md">
-                <div class="absolute inset-y-0 left-3 flex items-center text-gray-400">
+                <div class="absolute inset-y-0 left-3 flex items-center text-gray-400 pointer-events-none">
                     <i data-lucide="search" class="w-5 h-5"></i>
                 </div>
 
-                <input type="text" id="searchInput" placeholder="{{ __('Search sessions...') }}"
+                <input type="text" id="searchInput" name="q" value="{{ $search ?? '' }}" placeholder="{{ __('Search sessions...') }}"
                     class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition shadow-sm bg-white">
             </div>
 
-            <button onclick="focusSearch()"
+            <button type="submit"
                 class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white hover:bg-blue-700 active:scale-95 transition shadow-sm">
                 <i data-lucide="search" class="w-4 h-4"></i>
                 {{ __('Search') }}
             </button>
-        </div>
+
+            @if(!empty($search))
+                <a href="{{ route('sessions.index') }}"
+                    class="px-3 py-2.5 rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 text-sm font-medium transition">
+                    {{ __('Clear') }}
+                </a>
+            @endif
+        </form>
 
         <div id="sessionsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             @forelse ($sessions as $session)
@@ -81,19 +87,19 @@
                                 {{ __('at') }} {{ optional($session->recurrence_time)->format('H:i') ?? '—' }}
                             </p>
                             @if ($session->recurrence_end_date)
-                                <p class="text-sm text-slate-500">{{ __('Until') }} {{ $session->recurrence_end_date->format('d M Y') }}</p>
+                                <p class="text-sm text-slate-500">{{ __('Until') }} {{ $session->recurrence_end_date->translatedFormat('d M Y') }}</p>
                             @endif
                         @elseif (!empty($session->schedule) && is_array($session->schedule))
                             @foreach ($session->schedule as $item)
                                 <p class="flex items-center gap-2">
                                     <i data-lucide="clock" class="w-4 h-4"></i>
-                                    {{ \Carbon\Carbon::parse($item['date'])->format('D, d M Y') }} {{ __('at') }} {{ $item['time'] }}
+                                    {{ \Carbon\Carbon::parse($item['date'])->translatedFormat('D, d M Y') }} {{ __('at') }} {{ $item['time'] }}
                                 </p>
                             @endforeach
                         @else
                             <p class="flex items-center gap-2">
                                 <i data-lucide="clock" class="w-4 h-4"></i>
-                                {{ $session->date?->format('D, d M Y') ?? __('No date') }} {{ __('at') }} {{ $session->time?->format('H:i') ?? '' }}
+                                {{ $session->date?->translatedFormat('D, d M Y') ?? __('No date') }} {{ __('at') }} {{ $session->time?->format('H:i') ?? '' }}
                             </p>
                         @endif
 
@@ -105,7 +111,7 @@
                         @if ($session->session_link)
                             <div class="flex items-center justify-between gap-3 bg-slate-100 rounded-xl p-3">
                                 <div class="text-xs text-slate-600 break-words">{{ $session->session_link }}</div>
-                                <button type="button" onclick="copySessionLink('{{ $session->session_link }}')"
+                                <button type="button" data-link="{{ $session->session_link }}" onclick="copySessionLink(this.dataset.link)"
                                     class="px-3 py-1 bg-blue-600 text-white rounded-lg text-sm">{{ __('Copy') }}</button>
                             </div>
                         @endif
@@ -121,7 +127,8 @@
                                     class="px-3 py-1 rounded-lg text-sm bg-amber-100 text-amber-700 hover:bg-amber-200">
                                     {{ __('Edit') }}
                                 </a>
-                                <form action="{{ route('sessions.cancel', $session) }}" method="POST" class="m-0">
+                                <form action="{{ route('sessions.cancel', $session) }}" method="POST" class="m-0"
+                                    onsubmit="return confirm(@json($session->status === 'inactive' ? __('Restore this session?') : __('Are you sure you want to cancel this session?')))">
                                     @csrf
                                     @method('PATCH')
                                     <button type="submit"
@@ -198,7 +205,7 @@
 
                     <div>
                         <label for="description" class="block text-sm font-medium text-gray-700 mb-2">{{ __('Description') }}</label>
-                        <textarea id="description" name="description" rows="3"
+                        <textarea id="description" name="description" rows="3" maxlength="2000"
                             class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                             placeholder="{{ __('Enter session description') }}"></textarea>
                         <p id="description_error" class="text-red-500 text-sm mt-1 hidden"></p>
@@ -227,7 +234,7 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label for="duration" class="block text-sm font-medium text-gray-700 mb-2">{{ __('Duration (hours)') }}</label>
-                            <input type="number" id="duration" name="duration" step="0.5" min="0.5"
+                            <input type="number" id="duration" name="duration" step="0.5" min="0.5" max="24"
                                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                                 placeholder="2.0">
                             <p id="duration_error" class="text-red-500 text-sm mt-1 hidden"></p>
@@ -712,7 +719,7 @@
                         ${session.session_link ? `
                             <div class="flex items-center justify-between gap-3 bg-slate-100 rounded-xl p-3">
                                 <div class="text-xs text-slate-600 break-words">${escapeHtml(session.session_link)}</div>
-                                <button type="button" onclick="copySessionLink('${escapeHtml(session.session_link)}')" class="px-3 py-1 bg-blue-600 text-white rounded-lg text-sm">{{ __('Copy') }}</button>
+                                <button type="button" data-link="${escapeHtml(session.session_link)}" onclick="copySessionLink(this.dataset.link)" class="px-3 py-1 bg-blue-600 text-white rounded-lg text-sm">{{ __('Copy') }}</button>
                             </div>
                         ` : ''}
                         <div class="flex items-center justify-between gap-3 mt-3">
@@ -906,21 +913,9 @@
             }
         });
 
-        function focusSearch() {
-            document.getElementById('searchInput').focus();
-        }
-
-        document.getElementById('searchInput').addEventListener('keyup', function (e) {
-            const query = e.target.value.toLowerCase();
-            const cards = document.querySelectorAll('#sessionsGrid > div');
-
-            cards.forEach((card) => {
-                const text = card.textContent.toLowerCase();
-                card.style.display = text.includes(query) ? '' : 'none';
-            });
-        });
-
         updateLocationField();
-        lucide.createIcons();
+        if (typeof lucide !== 'undefined') {
+            lucide.createIcons();
+        }
     </script>
 @endsection

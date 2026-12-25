@@ -180,8 +180,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::resource('subjects', SubjectController::class)->except(['create', 'edit', 'store']);
         Route::post('/subjects', [SubjectController::class, 'store'])->name('subjects.store')->middleware('throttle:20,1');
             Route::post('/subjects/{subject}/students', [SubjectController::class, 'addStudent'])->name('subjects.addStudent');
-            Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel');
-            Route::resource('sessions', SessionController::class)->except(['create', 'show']);
+            Route::patch('/sessions/{session}/cancel', [SessionController::class, 'cancel'])->name('sessions.cancel')->middleware('throttle:30,1');
+            Route::resource('sessions', SessionController::class)->except(['create', 'show', 'store', 'update']);
+            Route::post('/sessions', [SessionController::class, 'store'])->name('sessions.store')->middleware('throttle:20,1');
+            Route::match(['put', 'patch'], '/sessions/{session}', [SessionController::class, 'update'])->name('sessions.update')->middleware('throttle:20,1');
             Route::resource('students', StudentController::class);
             Route::get('/subjects/{subject}/students/{student}', [StudentController::class, 'showForSubject'])->name('subject.students.show');
             Route::patch('/subjects/{subject}/students/{student}', [StudentController::class, 'updateForSubject'])->name('subject.students.update');
