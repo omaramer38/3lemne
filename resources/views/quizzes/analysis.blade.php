@@ -1,149 +1,252 @@
 @extends('layouts.app')
 
 @section('content')
-    <div class="space-y-6 max-w-5xl mx-auto">
-        <!-- Header -->
-        <div class="flex items-center justify-between">
-            <div>
-                <h1 class="text-3xl font-bold text-gray-800">{{ $quiz->title }} - {{ __('Analysis') }}</h1>
-                <p class="text-gray-500 mt-2">{{ __('Question performance and choice distribution') }}</p>
-            </div>
-            <div class="flex items-center gap-4">
-                <nav class="flex gap-1 bg-gray-100 p-1 rounded-xl">
-                    <a href="{{ route('quizzes.results', [$subject, $quiz]) }}" 
-                       class="px-4 py-2 rounded-lg text-sm font-medium transition {{ Route::is('quizzes.results') ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700' }}">
-                        {{ __('Student Results') }}
-                    </a>
-                    <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}" 
-                       class="px-4 py-2 rounded-lg text-sm font-medium transition {{ Route::is('quizzes.analysis') ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500 hover:text-gray-700' }}">
-                        {{ __('Question Analysis') }}
-                    </a>
-                </nav>
-                <a href="{{ route('quizzes.show', [$subject, $quiz]) }}" class="text-blue-600 hover:text-blue-700">
-                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+    @php $isAr = app()->getLocale() === 'ar'; @endphp
+
+    <style>
+        .qa-filter-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 10px;
+            align-items: end;
+        }
+        .qa-filter-grid .qa-ctrl {
+            height: 44px !important;
+            min-height: 44px !important;
+            width: 100%;
+            box-sizing: border-box;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+            line-height: 1.4 !important;
+        }
+        .qa-filter-grid select.qa-ctrl {
+            padding-inline-start: 12px !important;
+            padding-inline-end: 30px !important;
+        }
+        @media (min-width: 640px) {
+            .qa-filter-grid {
+                grid-template-columns: minmax(0, 1fr) auto;
+            }
+        }
+        .qa-kpi-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .qa-q-head {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        @media (min-width: 640px) {
+            .qa-q-head {
+                flex-direction: row;
+                align-items: flex-start;
+                justify-content: space-between;
+            }
+        }
+        .qa-bar-track {
+            height: 10px;
+            width: 100%;
+            background: #e2e8f0;
+            border-radius: 9999px;
+            overflow: hidden;
+        }
+        .qa-bar-fill {
+            height: 100%;
+            border-radius: 9999px;
+            transition: width 0.35s ease;
+        }
+    </style>
+
+    <div class="space-y-6 max-w-6xl mx-auto pb-12">
+        <!-- Header Card (Matches Results page) -->
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div class="min-w-0">
+                <a href="{{ route('quizzes.show', [$subject, $quiz]) }}"
+                   class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 mb-2">
+                    <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
+                    <span>{{ $isAr ? 'العودة للاختبار' : __('Back to Quiz') }}</span>
                 </a>
+                <h1 class="text-2xl sm:text-3xl font-black text-slate-900 truncate">{{ $quiz->title }}</h1>
+                <p class="text-sm text-slate-500 mt-1">{{ __('Question performance and choice distribution') }}</p>
             </div>
+            <nav class="inline-flex gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 self-start md:self-center shrink-0">
+                <a href="{{ route('quizzes.results', [$subject, $quiz]) }}"
+                   class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition {{ Route::is('quizzes.results') ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                    <span>{{ __('Student Results') }}</span>
+                </a>
+                <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
+                   class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition {{ Route::is('quizzes.analysis') ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                    <i data-lucide="pie-chart" class="w-4 h-4"></i>
+                    <span>{{ __('Question Analysis') }}</span>
+                </a>
+            </nav>
         </div>
 
-        <!-- Filter -->
-        <div class="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
-            <form method="GET" action="{{ route('quizzes.analysis', [$subject, $quiz]) }}" class="flex items-end gap-4">
-                <div class="flex-1">
-                    <label for="group_id" class="mb-2 block text-sm font-medium text-gray-700">{{ __('Filter by Group') }}</label>
+        <!-- Compact Filter Card -->
+        <form method="GET" action="{{ route('quizzes.analysis', [$subject, $quiz]) }}"
+              class="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm">
+            <div class="qa-filter-grid">
+                <div class="min-w-0">
+                    <label for="group_id" class="mb-1 block text-xs font-bold text-slate-500">{{ __('Filter by Group') }}</label>
                     <select id="group_id" name="group_id"
-                        class="w-full rounded-lg border border-gray-300 px-4 py-2.5 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20">
+                            class="qa-ctrl rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
                         <option value="">{{ __('All Groups') }}</option>
                         @foreach ($availableGroups as $group)
-                            <option value="{{ $group->id }}" {{ (string) request('group_id') === (string) $group->id ? 'selected' : '' }}>
+                            <option value="{{ $group->id }}" @selected(($groupId ?? null) === $group->id)>
                                 {{ $group->name }}
                             </option>
                         @endforeach
                     </select>
                 </div>
-                <button type="submit" class="rounded-lg bg-blue-600 px-6 py-2.5 font-medium text-white hover:bg-blue-700">
-                    {{ __('Apply') }}
-                </button>
-                <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}" class="rounded-lg bg-gray-100 px-6 py-2.5 font-medium text-gray-700 hover:bg-gray-200">
-                    {{ __('Reset') }}
-                </a>
-            </form>
-        </div>
-
-        <!-- Summary -->
-        <div class="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="bg-blue-100 p-2 rounded-lg">
-                    <i data-lucide="users" class="w-5 h-5 text-blue-600"></i>
-                </div>
-                <div>
-                    <p class="text-sm text-blue-600 font-medium">{{ __('Total Participants') }}</p>
-                    <p class="text-xl font-bold text-blue-900">{{ $totalParticipants }} {{ __('Students') }}</p>
+                <div class="flex items-center gap-2">
+                    <button type="submit" style="height: 44px;"
+                            class="flex-1 sm:flex-none rounded-xl bg-slate-900 px-5 text-xs font-bold text-white hover:bg-indigo-600 transition whitespace-nowrap">
+                        {{ __('Apply') }}
+                    </button>
+                    <a href="{{ route('quizzes.analysis', [$subject, $quiz]) }}" style="height: 44px;"
+                       class="flex-1 sm:flex-none rounded-xl bg-slate-100 px-4 text-xs font-bold text-slate-700 hover:bg-slate-200 transition inline-flex items-center justify-center whitespace-nowrap">
+                        {{ __('Reset') }}
+                    </a>
                 </div>
             </div>
-            <div class="text-end">
-                <p class="text-sm text-blue-600 font-medium">{{ __('Total Questions') }}</p>
-                <p class="text-xl font-bold text-blue-900">{{ $questionsData->count() }}</p>
+        </form>
+
+        <!-- Summary KPI Cards -->
+        <div class="qa-kpi-grid">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-500">{{ __('Total Participants') }}</p>
+                    <p class="text-2xl sm:text-3xl font-black text-blue-600 mt-1">{{ $totalParticipants }}</p>
+                </div>
+                <div class="p-2.5 sm:p-3 rounded-2xl bg-blue-50 text-blue-600 shrink-0">
+                    <i data-lucide="users" class="w-5 h-5"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-500">{{ __('Total Questions') }}</p>
+                    <p class="text-2xl sm:text-3xl font-black text-indigo-600 mt-1">{{ $questionsData->count() }}</p>
+                </div>
+                <div class="p-2.5 sm:p-3 rounded-2xl bg-indigo-50 text-indigo-600 shrink-0">
+                    <i data-lucide="help-circle" class="w-5 h-5"></i>
+                </div>
             </div>
         </div>
 
         <!-- Questions Analysis -->
-        <div class="space-y-6">
-            @foreach ($questionsData as $index => $data)
-                <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
-                    <div class="p-6 border-b border-gray-100 bg-gray-50/50">
-                        <div class="flex items-start justify-between gap-4">
-                            <div class="flex-1">
-                                <span class="text-xs font-bold text-blue-600 uppercase tracking-wider">{{ __('Question #') }}{{ $index + 1 }}</span>
-                                <h3 class="text-lg font-semibold text-gray-800 mt-1">{{ $data->text }}</h3>
-                            </div>
-                            <div class="flex gap-4 text-center">
-                                <div class="px-3 py-1 bg-green-50 text-green-700 rounded-lg border border-green-100">
-                                    <p class="text-[10px] uppercase font-bold">{{ __('Correct') }}</p>
-                                    <p class="text-lg font-bold">{{ $data->correct_count }}</p>
+        @if ($totalParticipants === 0)
+            <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+                <i data-lucide="pie-chart" class="w-10 h-10 mx-auto text-slate-300 mb-3"></i>
+                <p class="text-sm sm:text-base font-bold text-slate-600">
+                    {{ $isAr ? 'لا توجد محاولات مكتملة لتحليلها بعد.' : __('No completed attempts to analyze yet.') }}
+                </p>
+            </div>
+        @else
+            <div class="space-y-5">
+                @foreach ($questionsData as $index => $data)
+                    @php
+                        $isEssay = ($data->type ?? 'multiple_choice') === 'essay';
+                        $denominator = max($totalParticipants, 1);
+                        $successRate = min(($data->correct_count / $denominator) * 100, 100);
+                    @endphp
+                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                        <div class="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70">
+                            <div class="qa-q-head">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                                        <span class="text-xs font-black text-indigo-600">{{ __('Question #') }}{{ $index + 1 }}</span>
+                                        <span class="text-xs font-bold px-2 py-0.5 rounded-full {{ $isEssay ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700' }}">
+                                            {{ $isEssay ? ($isAr ? 'مقالي' : 'Essay') : ($isAr ? 'اختيار من متعدد' : 'MCQ') }}
+                                        </span>
+                                    </div>
+                                    <h3 class="text-base sm:text-lg font-bold text-slate-900 leading-relaxed">{{ $data->text }}</h3>
                                 </div>
-                                <div class="px-3 py-1 bg-red-50 text-red-700 rounded-lg border border-red-100">
-                                    <p class="text-[10px] uppercase font-bold">{{ __('Incorrect') }}</p>
-                                    <p class="text-lg font-bold">{{ $data->incorrect_count }}</p>
+                                <div class="flex items-center gap-2 text-center shrink-0">
+                                    <div class="px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-200">
+                                        <p class="text-xs font-bold">{{ __('Correct') }}</p>
+                                        <p class="text-lg font-black">{{ $data->correct_count }}</p>
+                                    </div>
+                                    <div class="px-3 py-1.5 bg-rose-50 text-rose-700 rounded-xl border border-rose-200">
+                                        <p class="text-xs font-bold">{{ __('Incorrect') }}</p>
+                                        <p class="text-lg font-black">{{ $data->incorrect_count }}</p>
+                                    </div>
+                                    <div class="px-3 py-1.5 bg-slate-100 text-slate-600 rounded-xl border border-slate-200">
+                                        <p class="text-xs font-bold">{{ $isAr ? 'لم يُجب' : __('Skipped') }}</p>
+                                        <p class="text-lg font-black">{{ $data->unanswered_count }}</p>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        
-                        @if($data->image_path)
-                            <div class="mt-4">
-                                <img src="{{ url('img/' . $data->image_path) }}" alt="Question image" class="max-h-64 rounded-xl border border-gray-200">
-                            </div>
-                        @endif
-                    </div>
 
-                    <div class="p-6">
-                        <h4 class="text-sm font-bold text-gray-700 mb-4 uppercase tracking-wider">{{ __('Choice Distribution') }}</h4>
-                        <div class="space-y-4">
-                            @foreach ($data->options_stats as $option)
-                                @php
-                                    $percentage = $data->total_responses > 0 ? ($option->count / $data->total_responses) * 100 : 0;
-                                    $isCorrect = $option->is_correct;
-                                @endphp
-                                <div class="relative">
-                                    <div class="flex items-center justify-between mb-1 relative z-10 px-1">
-                                        <div class="flex items-center gap-2">
-                                            @if($isCorrect)
-                                                <i data-lucide="check-circle" class="w-4 h-4 text-green-600"></i>
-                                            @endif
-                                            <span class="text-sm font-medium {{ $isCorrect ? 'text-green-700' : 'text-gray-700' }}">
-                                                {{ $option->text }}
-                                            </span>
-                                        </div>
-                                        <span class="text-sm font-bold text-gray-600">{{ $option->count }} {{ __('students') }} ({{ round($percentage) }}%)</span>
-                                    </div>
-                                    <div class="h-8 w-full bg-gray-100 rounded-lg overflow-hidden border border-gray-200">
-                                        <div class="h-full {{ $isCorrect ? 'bg-green-100' : 'bg-blue-50' }} transition-all duration-500" 
-                                             style="width: {{ $percentage }}%">
-                                        </div>
-                                    </div>
+                            @if($data->image_path)
+                                <div class="mt-4">
+                                    <img src="{{ url('img/' . $data->image_path) }}" alt="{{ __('Question image') }}"
+                                         class="max-h-64 rounded-xl border border-slate-200 object-contain">
                                 </div>
-                            @endforeach
+                            @endif
                         </div>
-                        
-                        @php
-                            $successRate = $data->total_responses > 0 ? min(($data->correct_count / $data->total_responses) * 100, 100) : 0;
-                        @endphp
-                        <div class="mt-6 pt-6 border-t border-gray-100 flex items-center justify-between">
-                            <div class="flex items-center gap-2">
-                                <span class="text-sm text-gray-500">{{ __('Success Rate:') }}</span>
-                                <span class="px-2 py-0.5 rounded text-sm font-bold {{ $successRate >= 70 ? 'bg-green-100 text-green-700' : ($successRate >= 40 ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-700') }}">
-                                    {{ round($successRate, 1) }}%
-                                </span>
+
+                        <div class="p-4 sm:p-5">
+                            @if ($isEssay)
+                                <div class="rounded-xl bg-purple-50 border border-purple-200 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                    <div>
+                                        <p class="text-xs font-bold text-purple-800">{{ $isAr ? 'متوسط درجة الطلاب في هذا السؤال المقالي' : __('Average Essay Score') }}</p>
+                                        @if (($data->pending_count ?? 0) > 0)
+                                            <p class="text-xs text-purple-700 mt-0.5">{{ $data->pending_count }} {{ $isAr ? 'إجابة بانتظار التصحيح' : __('pending grading') }}</p>
+                                        @endif
+                                    </div>
+                                    <p class="text-xl font-black text-purple-900" dir="ltr">
+                                        {{ $data->avg_score !== null ? number_format($data->avg_score, 1) : '—' }} / {{ number_format((float) $data->points, 1) }}
+                                    </p>
+                                </div>
+                            @else
+                                <h4 class="text-xs font-bold text-slate-500 mb-3">{{ __('Choice Distribution') }}</h4>
+                                <div class="space-y-3">
+                                    @foreach ($data->options_stats as $option)
+                                        @php
+                                            $percentage = $data->total_responses > 0 ? ($option->count / $data->total_responses) * 100 : 0;
+                                            $isCorrect = $option->is_correct;
+                                        @endphp
+                                        <div>
+                                            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                                <div class="flex items-center gap-1.5 min-w-0">
+                                                    @if($isCorrect)
+                                                        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                                                    @endif
+                                                    <span class="text-sm font-semibold {{ $isCorrect ? 'text-emerald-700' : 'text-slate-700' }}">
+                                                        {{ $option->text }}
+                                                    </span>
+                                                </div>
+                                                <span class="text-xs font-bold text-slate-600 whitespace-nowrap" dir="ltr">
+                                                    {{ round($percentage) }}% ({{ $option->count }})
+                                                </span>
+                                            </div>
+                                            <div class="qa-bar-track">
+                                                <div class="qa-bar-fill {{ $isCorrect ? 'bg-emerald-500' : 'bg-indigo-400' }}"
+                                                     style="width: {{ min(100, max(0, $percentage)) }}%"></div>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            <div class="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-bold text-slate-500">{{ __('Success Rate:') }}</span>
+                                    <span class="px-2.5 py-0.5 rounded-full text-xs font-black {{ $successRate >= 70 ? 'bg-emerald-100 text-emerald-700' : ($successRate >= 40 ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700') }}" dir="ltr">
+                                        {{ round($successRate, 1) }}%
+                                    </span>
+                                </div>
+                                <p class="text-xs text-slate-400">
+                                    {{ __('Total responses:') }} {{ $data->total_responses }} / {{ $totalParticipants }}
+                                </p>
                             </div>
-                            <p class="text-xs text-gray-400">{{ __('Total responses:') }} {{ $data->total_responses }}</p>
                         </div>
                     </div>
-                </div>
-            @endforeach
-        </div>
+                @endforeach
+            </div>
+        @endif
     </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/lucide@latest"></script>
-    <script>
-        lucide.createIcons();
-    </script>
 @endsection

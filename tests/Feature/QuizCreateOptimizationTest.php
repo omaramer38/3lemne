@@ -329,3 +329,66 @@ it('computes global quiz results stats excluding absent students and isolates st
     $response->assertSee('arrow-right', false);
     $response->assertDontSee('lucide@latest', false);
 });
+
+it('analyzes quiz accurately using SQL aggregates, ignores incomplete attempts, handles essay questions, and resists group_id array crash', function () {
+    app()->setLocale('ar');
+    $teacher = makeQuizTeacher('analysis-q@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Chemistry']);
+    $quiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Chem Analysis',
+        'start_time' => now()->subHours(3),
+        'end_time' => now()->subHour(),
+        'duration_minutes' => 30,
+        'total_score' => 15,
+    ]);
+
+    $mcq = $quiz->questions()->create([
+        'question_text' => 'What is H2O?',
+        'type' => 'multiple_choice',
+        'points' => 5,
+        'question_order' => 0,
+    ]);
+    $optWater = $mcq->options()->create(['option_text' => 'Water', 'is_correct' => true, 'option_order' => 0]);
+    $optSalt = $mcq->options()->create(['option_text' => 'Salt', 'is_correct' => false, 'option_order' => 1]);
+
+    $essay = $quiz->questions()->create([
+        'question_text' => 'Explain evaporation',
+        'type' => 'essay',
+        'model_answer' => 'Liquid turns into gas.',
+        'points' => 10,
+        'question_order' => 1,
+    ]);
+
+    $s1 = \App\Models\Student::create(['user_id' => $teacher->id, 'full_name' => 'S1', 'phone' => '01011111111']);
+    $s2 = \App\Models\Student::create(['user_id' => $teacher->id, 'full_name' => 'S2', 'phone' => '01022222222']);
+    $s3 = \App\Models\Student::create(['user_id' => $teacher->id, 'full_name' => 'S3', 'phone' => '01033333333']);
+
+    $a1 = \App\Models\QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s1->id, 'started_at' => now()->subHours(2), 'is_completed' => true, 'status' => 'submitted', 'score' => 13]);
+    $a2 = \App\Models\QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s2->id, 'started_at' => now()->subHours(2), 'is_completed' => true, 'status' => 'submitted', 'score' => 3]);
+    // Incomplete attempt must be ignored!
+    $a3 = \App\Models\QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s3->id, 'started_at' => now()->subHours(2), 'is_completed' => false, 'status' => 'started', 'score' => null]);
+
+    \App\Models\QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $mcq->id, 'quiz_option_id' => $optWater->id]);
+    \App\Models\QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $essay->id, 'essay_answer' => 'Heat turns liquid to gas', 'score' => 8]);
+    // a2 skipped MCQ and scored 3 on essay
+    \App\Models\QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $essay->id, 'essay_answer' => 'Short', 'score' => 3]);
+    // a3 incomplete response must NOT count
+    \App\Models\QuizResponse::create(['quiz_attempt_id' => $a3->id, 'quiz_question_id' => $mcq->id, 'quiz_option_id' => $optSalt->id]);
+
+    $response = $this->actingAs($teacher)->get(route('quizzes.analysis', [
+        'subject' => $subject->id,
+        'quiz' => $quiz->id,
+        'group_id' => ['invalid'],
+    ]));
+
+    $response->assertOk();
+    $response->assertSee('What is H2O?');
+    $response->assertSee('Explain evaporation');
+    // Essay average of (8 + 3) / 2 = 5.5
+    $response->assertSee('5.5 / 10.0');
+    $response->assertSee('لم يُجب');
+    $response->assertSee('arrow-right', false);
+    $response->assertDontSee('lucide@latest', false);
+});

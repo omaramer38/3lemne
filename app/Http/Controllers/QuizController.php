@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
@@ -739,70 +740,209 @@ class QuizController extends Controller
         $this->authorize('view', $quiz);
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
 
-        $groupId = request('group_id');
-        $quiz->loadMissing('groups');
+        $quiz->loadMissing('groups:id,name');
+        $availableGroups = $quiz->groups->isNotEmpty()
+            ? $quiz->groups->sortBy('name')->values()
+            : $subject->groups()->orderBy('name')->get(['id', 'name']);
 
-        $attemptsQuery = $quiz->attempts()->where('status', '!=', 'absent');
-        if ($groupId !== null && $groupId !== '') {
-            $attemptsQuery->whereHas('student.subjects', function ($query) use ($subject, $groupId) {
-                $query->whereKey($subject->id)
-                    ->where('student_subjects.group_id', $groupId);
-            });
+        // Strictly validate group_id (prevents array type crash & cross-subject group IDOR)
+        $rawGroupId = request('group_id');
+        $groupId = null;
+        if (is_scalar($rawGroupId) && ctype_digit((string) $rawGroupId)) {
+            $candidate = (int) $rawGroupId;
+            if ($availableGroups->contains('id', $candidate)) {
+                $groupId = $candidate;
+            }
         }
-        $attemptIds = $attemptsQuery->pluck('id');
 
-        $quiz->load(['questions.options', 'questions.responses' => function ($query) use ($attemptIds) {
-            $query->whereIn('quiz_attempt_id', $attemptIds);
-        }]);
+        // Short TTL cache (works identically on Hostinger database/file cache & VPS Redis)
+        $cacheKey = "quiz_analysis:{$quiz->id}:group:" . ($groupId ?? 'all');
+        $cacheTtl = ($quiz->end_time && $quiz->end_time->isPast()) ? 120 : 20;
 
-        $totalParticipants = $attemptIds->count();
+        $analysisPayload = Cache::remember($cacheKey, $cacheTtl, function () use ($subject, $quiz, $groupId) {
+            $questions = $quiz->questions()
+                ->with('options:id,quiz_question_id,option_text,is_correct')
+                ->orderBy('question_order')
+                ->get();
 
-        $questionsData = $quiz->questions->map(function ($question) {
-            $responses = $question->responses;
-            $correctOptionIds = $question->options->where('is_correct', true)->pluck('id')->sort()->values()->all();
+            $applyEligibleAttemptScope = function ($query) use ($subject, $quiz, $groupId) {
+                $query->where('quiz_attempts.quiz_id', $quiz->id)
+                    ->where('quiz_attempts.is_completed', true)
+                    ->where('quiz_attempts.status', '!=', 'absent');
 
-            // Group responses by attempt to see how each student did on this question
-            $responsesByAttempt = $responses->groupBy('quiz_attempt_id');
-            
-            $correctAttemptsCount = 0;
-            $incorrectAttemptsCount = 0;
+                if ($groupId !== null) {
+                    $query->join('student_subjects as ss_filter', function ($join) use ($subject, $groupId) {
+                        $join->on('ss_filter.student_id', '=', 'quiz_attempts.student_id')
+                            ->where('ss_filter.subject_id', $subject->id)
+                            ->where('ss_filter.group_id', $groupId);
+                    });
+                }
+            };
 
-            foreach ($responsesByAttempt as $attemptId => $attemptResponses) {
-                $selectedOptionIds = $attemptResponses->pluck('quiz_option_id')->sort()->values()->all();
-                
-                // A student is correct only if their selection exactly matches the set of correct options
-                if (!empty($correctOptionIds) && $selectedOptionIds === $correctOptionIds) {
-                    $correctAttemptsCount++;
-                } else {
-                    $incorrectAttemptsCount++;
+            $totalParticipantsQuery = DB::table('quiz_attempts');
+            $applyEligibleAttemptScope($totalParticipantsQuery);
+            $totalParticipants = (int) $totalParticipantsQuery->distinct()->count('quiz_attempts.id');
+
+            // 1. SQL-aggregated MCQ option counts via JOIN (zero whereIn ID lists, zero Eloquent hydration)
+            $optionCountsQuery = DB::table('quiz_responses')
+                ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                ->whereNotNull('quiz_responses.quiz_option_id');
+            $applyEligibleAttemptScope($optionCountsQuery);
+
+            $optionCountMap = $optionCountsQuery
+                ->groupBy('quiz_responses.quiz_question_id', 'quiz_responses.quiz_option_id')
+                ->selectRaw('quiz_responses.quiz_question_id, quiz_responses.quiz_option_id, COUNT(DISTINCT quiz_responses.quiz_attempt_id) as pick_count')
+                ->get()
+                ->mapWithKeys(fn ($row) => [$row->quiz_question_id . ':' . $row->quiz_option_id => (int) $row->pick_count]);
+
+            // 2. SQL-aggregated Essay stats (avg score + responses + correct >= 50%)
+            $essayQuestionIds = $questions
+                ->filter(fn ($q) => ($q->type ?? 'multiple_choice') === 'essay')
+                ->pluck('id')
+                ->all();
+
+            $essayStatsMap = collect();
+            if (!empty($essayQuestionIds)) {
+                $essayQuery = DB::table('quiz_responses')
+                    ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                    ->whereIn('quiz_responses.quiz_question_id', $essayQuestionIds);
+                $applyEligibleAttemptScope($essayQuery);
+
+                $essayStatsMap = $essayQuery
+                    ->groupBy('quiz_responses.quiz_question_id')
+                    ->selectRaw('quiz_responses.quiz_question_id, COUNT(DISTINCT quiz_responses.quiz_attempt_id) as total_resp, AVG(quiz_responses.score) as avg_score')
+                    ->get()
+                    ->keyBy('quiz_question_id');
+            }
+
+            // 3. Lightweight stdClass tuples ONLY for MCQ exact-match scoring (supports multi-select!)
+            $mcqQuestionIds = $questions
+                ->filter(fn ($q) => ($q->type ?? 'multiple_choice') !== 'essay')
+                ->pluck('id')
+                ->all();
+
+            $mcqSelectionsByQuestion = [];
+            if (!empty($mcqQuestionIds)) {
+                $mcqRowsQuery = DB::table('quiz_responses')
+                    ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                    ->whereIn('quiz_responses.quiz_question_id', $mcqQuestionIds)
+                    ->whereNotNull('quiz_responses.quiz_option_id');
+                $applyEligibleAttemptScope($mcqRowsQuery);
+
+                foreach ($mcqRowsQuery->select('quiz_responses.quiz_question_id', 'quiz_responses.quiz_attempt_id', 'quiz_responses.quiz_option_id')->cursor() as $row) {
+                    $mcqSelectionsByQuestion[$row->quiz_question_id][$row->quiz_attempt_id][] = (int) $row->quiz_option_id;
                 }
             }
 
-            $optionsStats = $question->options->map(function ($option) use ($responses) {
+            // Essay pass counts (score >= 50% of question points) via lightweight cursor
+            $essayScoresByQuestion = [];
+            if (!empty($essayQuestionIds)) {
+                $essayScoreQuery = DB::table('quiz_responses')
+                    ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                    ->whereIn('quiz_responses.quiz_question_id', $essayQuestionIds);
+                $applyEligibleAttemptScope($essayScoreQuery);
+
+                foreach ($essayScoreQuery->select('quiz_responses.quiz_question_id', 'quiz_responses.quiz_attempt_id', 'quiz_responses.score')->cursor() as $row) {
+                    $essayScoresByQuestion[$row->quiz_question_id][$row->quiz_attempt_id] = $row->score !== null ? (float) $row->score : null;
+                }
+            }
+
+            $questionsData = $questions->map(function ($question) use ($optionCountMap, $mcqSelectionsByQuestion, $essayStatsMap, $essayScoresByQuestion, $totalParticipants) {
+                $isEssay = ($question->type ?? 'multiple_choice') === 'essay';
+                $points = (float) $question->points;
+
+                if ($isEssay) {
+                    $stat = $essayStatsMap->get($question->id);
+                    $scores = $essayScoresByQuestion[$question->id] ?? [];
+                    $totalResponses = count($scores);
+                    $correctCount = 0;
+                    $incorrectCount = 0;
+                    $pendingCount = 0;
+
+                    foreach ($scores as $scoreVal) {
+                        if ($scoreVal === null) {
+                            $pendingCount++;
+                        } elseif ($points > 0 && $scoreVal >= ($points * 0.5)) {
+                            $correctCount++;
+                        } else {
+                            $incorrectCount++;
+                        }
+                    }
+
+                    return (object) [
+                        'id' => $question->id,
+                        'type' => 'essay',
+                        'text' => $question->question_text,
+                        'image_path' => $question->image_path,
+                        'points' => $points,
+                        'correct_count' => $correctCount,
+                        'incorrect_count' => $incorrectCount,
+                        'pending_count' => $pendingCount,
+                        'unanswered_count' => max($totalParticipants - $totalResponses, 0),
+                        'avg_score' => $stat?->avg_score !== null ? (float) $stat->avg_score : null,
+                        'options_stats' => collect(),
+                        'total_responses' => $totalResponses,
+                    ];
+                }
+
+                $correctOptionIds = $question->options
+                    ->where('is_correct', true)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                $attemptSelections = $mcqSelectionsByQuestion[$question->id] ?? [];
+                $correctAttemptsCount = 0;
+                $incorrectAttemptsCount = 0;
+
+                foreach ($attemptSelections as $selectedIds) {
+                    $selectedIds = array_values(array_unique($selectedIds));
+                    sort($selectedIds);
+                    if (!empty($correctOptionIds) && $selectedIds === $correctOptionIds) {
+                        $correctAttemptsCount++;
+                    } else {
+                        $incorrectAttemptsCount++;
+                    }
+                }
+
+                $totalResponses = count($attemptSelections);
+
+                $optionsStats = $question->options->map(function ($option) use ($question, $optionCountMap) {
+                    return (object) [
+                        'text' => $option->option_text,
+                        'is_correct' => (bool) $option->is_correct,
+                        'count' => $optionCountMap->get($question->id . ':' . $option->id, 0),
+                    ];
+                });
+
                 return (object) [
-                    'text' => $option->option_text,
-                    'is_correct' => $option->is_correct,
-                    // Count how many unique students (attempts) picked this specific option
-                    'count' => $responses->where('quiz_option_id', $option->id)->unique('quiz_attempt_id')->count(),
+                    'id' => $question->id,
+                    'type' => 'multiple_choice',
+                    'text' => $question->question_text,
+                    'image_path' => $question->image_path,
+                    'points' => $points,
+                    'correct_count' => $correctAttemptsCount,
+                    'incorrect_count' => $incorrectAttemptsCount,
+                    'pending_count' => 0,
+                    'unanswered_count' => max($totalParticipants - $totalResponses, 0),
+                    'avg_score' => null,
+                    'options_stats' => $optionsStats,
+                    'total_responses' => $totalResponses,
                 ];
             });
 
-            return (object) [
-                'id' => $question->id,
-                'text' => $question->question_text,
-                'image_path' => $question->image_path,
-                'correct_count' => $correctAttemptsCount,
-                'incorrect_count' => $incorrectAttemptsCount,
-                'options_stats' => $optionsStats,
-                'total_responses' => $responsesByAttempt->count(), // Total students who answered
+            return [
+                'questionsData' => $questionsData,
+                'totalParticipants' => $totalParticipants,
             ];
         });
 
-        $availableGroups = $quiz->groups->isNotEmpty()
-            ? $quiz->groups->sortBy('name')->values()
-            : $subject->groups()->orderBy('name')->get();
+        $questionsData = $analysisPayload['questionsData'];
+        $totalParticipants = $analysisPayload['totalParticipants'];
 
-        return view('quizzes.analysis', compact('subject', 'quiz', 'questionsData', 'totalParticipants', 'availableGroups'));
+        return view('quizzes.analysis', compact('subject', 'quiz', 'questionsData', 'totalParticipants', 'availableGroups', 'groupId'));
     }
 
     public function showAttempt(Subject $subject, Quiz $quiz, QuizAttempt $attempt)
