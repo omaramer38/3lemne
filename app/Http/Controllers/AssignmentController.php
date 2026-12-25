@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\BatchGradeAssignmentSubmissionsJob;
 use App\Jobs\GradeAssignmentSubmissionJob;
 use App\Models\Assignment;
 use App\Models\AssignmentSubmission;
 use App\Models\Subject;
+use App\Services\AssignmentAiGradingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -201,7 +203,14 @@ class AssignmentController extends Controller
             ->whereIn('status', ['graded', 'missed'])
             ->count();
 
-        return view('assignments.show', compact('subject', 'assignment', 'eligibleStudents', 'submissions', 'cleanableFilesCount'));
+        $pendingAiCount = $assignment->submissions()
+            ->where('status', 'submitted')
+            ->where('is_manually_graded', false)
+            ->where('is_file_deleted', false)
+            ->whereNotNull('file_path')
+            ->count();
+
+        return view('assignments.show', compact('subject', 'assignment', 'eligibleStudents', 'submissions', 'cleanableFilesCount', 'pendingAiCount'));
     }
 
     /**
@@ -345,6 +354,42 @@ class AssignmentController extends Controller
         ]);
 
         return back()->with('success', __('تم تعديل درجة الطالب والملاحظات بنجاح.'));
+    }
+
+    /**
+     * Dispatch batch AI grading job (chunks ungraded text submissions by BATCH_SIZE to save AI tokens & load).
+     */
+    public function batchGrade(Subject $subject, Assignment $assignment)
+    {
+        $this->authorize('update', $subject);
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+
+        $pendingCount = $assignment->submissions()
+            ->where('status', 'submitted')
+            ->where('is_manually_graded', false)
+            ->where('is_file_deleted', false)
+            ->whereNotNull('file_path')
+            ->count();
+
+        if ($pendingCount === 0) {
+            return back()->with('error', __('لا توجد تسليمات جديدة بانتظار التصحيح الذكي حالياً.'));
+        }
+
+        $cooldownKey = "assignment_batch_cooldown:{$assignment->id}";
+        if (!Cache::add($cooldownKey, true, 120)) {
+            return back()->with('error', __('التصحيح الجماعي قيد التشغيل بالفعل أو تم إرساله منذ أقل من دقيقتين. يرجى الانتظار قليلاً ثم التحديث.'));
+        }
+
+        BatchGradeAssignmentSubmissionsJob::dispatch($assignment->id);
+
+        $batchSize = max(1, min((int) config('services.ai.batch_size', AssignmentAiGradingService::BATCH_SIZE), 20));
+        $batchCount = (int) ceil($pendingCount / $batchSize);
+
+        return back()->with('success', __('تم إرسال :count تسليم إلى طابور التصحيح الذكي في :batches دفعة (حتى :size طلاب لكل طلب). سيتم تحديث الدرجات تلقائياً خلال لحظات.', [
+            'count' => $pendingCount,
+            'batches' => $batchCount,
+            'size' => $batchSize,
+        ]));
     }
 
     /**

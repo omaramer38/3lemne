@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Assignment;
 use App\Models\AssignmentSubmission;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -10,6 +12,9 @@ use ZipArchive;
 
 class AssignmentAiGradingService
 {
+    public const BATCH_SIZE = 10;
+    private const MAX_ANSWER_CHARS_BATCH = 2000;
+
     protected LlmGradingService $llmService;
 
     public function __construct(LlmGradingService $llmService)
@@ -20,52 +25,274 @@ class AssignmentAiGradingService
     /**
      * Grade an assignment submission automatically using AI.
      *
+     * Never assigns fake/arbitrary scores for images or unreadable files.
+     *
      * @param AssignmentSubmission $submission
-     * @return array ['score' => float, 'feedback' => string]
+     * @return array{score: float|null, feedback: string, graded: bool}
      */
     public function gradeSubmission(AssignmentSubmission $submission): array
     {
         $assignment = $submission->assignment;
         if (!$assignment) {
             return [
-                'score' => 0.0,
+                'score' => null,
                 'feedback' => 'خطأ: لم يتم العثور على بيانات الواجب.',
+                'graded' => false,
             ];
         }
 
-        // If file is deleted or missing
         if (!$submission->hasFile()) {
             return [
-                'score' => 0.0,
+                'score' => null,
                 'feedback' => 'لم يتم العثور على ملف التسليم.',
+                'graded' => false,
             ];
         }
 
         $filePath = Storage::disk('public')->path($submission->file_path);
         $fileType = strtolower($submission->file_type ?? pathinfo($filePath, PATHINFO_EXTENSION));
 
+        // Images and legacy binary .doc files require manual teacher review
+        if (in_array($fileType, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'doc'], true)) {
+            return $this->manualReviewResult($fileType);
+        }
+
         $extractedText = $this->extractTextFromFile($filePath, $fileType);
 
         if (empty(trim($extractedText))) {
-            // For images or binary scans where direct text extraction is empty
-            if (in_array($fileType, ['jpg', 'jpeg', 'png'])) {
-                return $this->gradeImageSubmission($filePath, $fileType, $assignment, $submission);
-            }
-
-            return [
-                'score' => round((float) $assignment->total_points * 0.5, 2),
-                'feedback' => 'تم تسليم الملف بنجاح، وتنتظر الإجابة المراجعة والتأكيد اليدوي من المعلم لمطابقة خط اليد أو التنسيق الخاص.',
-            ];
+            return $this->manualReviewResult($fileType);
         }
 
-        // Grade extracted text using Qwen AI
-        return $this->gradeAssignmentText(
+        $result = $this->gradeAssignmentText(
             $assignment->title,
             (string) ($assignment->description ?? ''),
             (string) ($assignment->model_answer ?? ''),
             $extractedText,
             (float) $assignment->total_points
         );
+
+        return [
+            'score' => $result['score'],
+            'feedback' => $result['feedback'],
+            'graded' => true,
+        ];
+    }
+
+    /**
+     * Grade a batch of submissions in a single AI request (anonymized by submission ID, no PII sent).
+     *
+     * @param Assignment $assignment
+     * @param Collection<int, AssignmentSubmission> $submissions
+     * @return array{graded: int, manual_review: int, skipped: int, failed: int}
+     */
+    public function gradeBatch(Assignment $assignment, Collection $submissions): array
+    {
+        $stats = [
+            'graded' => 0,
+            'manual_review' => 0,
+            'skipped' => 0,
+            'failed' => 0,
+        ];
+
+        $maxPoints = (float) $assignment->total_points;
+        $payloadItems = [];
+        $validSubmissions = [];
+
+        foreach ($submissions as $submission) {
+            if ($submission->is_manually_graded || !$submission->hasFile()) {
+                $stats['skipped']++;
+                continue;
+            }
+
+            $filePath = Storage::disk('public')->path($submission->file_path);
+            $fileType = strtolower($submission->file_type ?? pathinfo($filePath, PATHINFO_EXTENSION));
+
+            if (in_array($fileType, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'doc'], true)) {
+                $manual = $this->manualReviewResult($fileType);
+                $submission->update([
+                    'score' => null,
+                    'ai_feedback' => $manual['feedback'],
+                    'status' => 'submitted',
+                ]);
+                $stats['manual_review']++;
+                continue;
+            }
+
+            $extractedText = trim($this->extractTextFromFile($filePath, $fileType));
+            if ($extractedText === '') {
+                $manual = $this->manualReviewResult($fileType);
+                $submission->update([
+                    'score' => null,
+                    'ai_feedback' => $manual['feedback'],
+                    'status' => 'submitted',
+                ]);
+                $stats['manual_review']++;
+                continue;
+            }
+
+            $id = (int) $submission->id;
+            $validSubmissions[$id] = $submission;
+            $payloadItems[] = [
+                'id' => $id,
+                'answer' => mb_substr($extractedText, 0, self::MAX_ANSWER_CHARS_BATCH),
+            ];
+        }
+
+        if (empty($payloadItems)) {
+            return $stats;
+        }
+
+        $aiResults = $this->callBatchAi(
+            (string) $assignment->title,
+            (string) ($assignment->description ?? ''),
+            (string) ($assignment->model_answer ?? ''),
+            $payloadItems,
+            $maxPoints
+        );
+
+        foreach ($validSubmissions as $id => $submission) {
+            if (!isset($aiResults[$id])) {
+                $stats['failed']++;
+                continue;
+            }
+
+            $score = max(0.0, min((float) $aiResults[$id]['score'], $maxPoints));
+            $feedback = trim((string) ($aiResults[$id]['feedback'] ?? ''));
+
+            $submission->update([
+                'score' => round($score, 2),
+                'ai_feedback' => $feedback !== '' ? $feedback : 'تم تقييم الواجب بواسطة الذكاء الاصطناعي.',
+                'status' => 'graded',
+                'graded_at' => now(),
+            ]);
+            $stats['graded']++;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Send up to BATCH_SIZE anonymized student answers in one API call.
+     *
+     * @param array<int, array{id: int, answer: string}> $items
+     * @return array<int, array{score: float, feedback: string}>
+     */
+    protected function callBatchAi(
+        string $title,
+        string $description,
+        string $modelAnswer,
+        array $items,
+        float $maxPoints
+    ): array {
+        $apiKey  = config('services.ai.api_key') ?: env('GROQ_API_KEY', env('AI_API_KEY'));
+        $baseUrl = config('services.ai.base_url') ?: env('AI_BASE_URL', 'https://api.groq.com/openai/v1');
+        $model   = config('services.ai.model') ?: env('AI_MODEL', 'qwen/qwen3.8-27b');
+
+        if (empty($apiKey)) {
+            Log::warning('Batch assignment AI grading skipped: missing AI API key.');
+            return [];
+        }
+
+        $allowedIds = array_fill_keys(array_column($items, 'id'), true);
+
+        $systemPrompt = <<<PROMPT
+أنت مصحح تعليمي وتربوي خبير في تصحيح الواجبات المدرسية والجامعية.
+سيصلك واجب واحد مع إجابة نموذجية وقائمة بإجابات عدة طلاب (كل طالب ممثل برقم id فقط بدون اسم).
+قيّم كل إجابة بشكل مستقل وعادل مقارنة بالإجابة النموذجية والدرجة القصوى ({$maxPoints}).
+
+قواعد إلزامية:
+1. ركّز على صحة المفاهيم والخطوات العلمية ولا تشترط التطابق الحرفي.
+2. اقبل الأسلوب الخاص أو العامية ما دامت الفكرة صحيحة.
+3. امنح درجات جزئية عادلة.
+4. اكتب تعليقاً عربياً مختصراً ومشجعاً لكل طالب يوضح نقاط القوة وما ينقصه.
+5. لا تخترع أي id غير موجود في القائمة المرسلة، وأعد نتيجة لكل id مرسل.
+
+صيغة الإخراج الإلزامية (JSON فقط بدون أي نص خارجي):
+{
+  "results": [
+    {"id": 123, "score": 8.5, "feedback": "ملاحظاتك التقييمية باللغة العربية"}
+  ]
+}
+PROMPT;
+
+        $userPayload = [
+            'assignment_title'       => $title,
+            'assignment_description' => mb_substr($description, 0, 1500),
+            'model_answer'           => mb_substr($modelAnswer, 0, 4000),
+            'max_points'             => $maxPoints,
+            'submissions'            => $items,
+        ];
+
+        try {
+            $response = Http::withToken($apiKey)
+                ->timeout(90)
+                ->post(rtrim($baseUrl, '/') . '/chat/completions', [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemPrompt],
+                        ['role' => 'user', 'content' => json_encode($userPayload, JSON_UNESCAPED_UNICODE)],
+                    ],
+                    'temperature' => 0.1,
+                    'response_format' => ['type' => 'json_object'],
+                ]);
+
+            if (!$response->successful()) {
+                Log::warning('Batch assignment AI grading HTTP error: ' . $response->status());
+                return [];
+            }
+
+            $rawText = (string) ($response->json('choices.0.message.content') ?? '');
+            if (preg_match('/```(?:json)?\s*(\{.*?\})\s*```/s', $rawText, $matches)) {
+                $rawText = $matches[1];
+            } elseif (preg_match('/(\{.*\})/s', $rawText, $matches)) {
+                $rawText = $matches[1];
+            }
+
+            $parsed = json_decode($rawText, true);
+            $rows = $parsed['results'] ?? (is_array($parsed) ? $parsed : []);
+            if (!is_array($rows)) {
+                return [];
+            }
+
+            $mapped = [];
+            foreach ($rows as $row) {
+                if (!is_array($row) || !isset($row['id'], $row['score']) || !is_numeric($row['score'])) {
+                    continue;
+                }
+                $id = (int) $row['id'];
+                // Strict whitelist: ignore hallucinated or out-of-batch IDs
+                if (!isset($allowedIds[$id])) {
+                    continue;
+                }
+                $mapped[$id] = [
+                    'score' => (float) $row['score'],
+                    'feedback' => trim((string) ($row['feedback'] ?? '')),
+                ];
+            }
+
+            return $mapped;
+        } catch (\Throwable $e) {
+            Log::warning('Batch assignment AI grading failed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Honest result for images, scanned PDFs, and legacy binary .doc files.
+     *
+     * @return array{score: null, feedback: string, graded: false}
+     */
+    protected function manualReviewResult(string $fileType): array
+    {
+        $reason = in_array($fileType, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)
+            ? 'تم استلام صورة الحل بنجاح، وبانتظار المراجعة والتصحيح اليدوي من المعلم (التصحيح الذكي يدعم ملفات Word .docx وملفات PDF النصية فقط).'
+            : 'تم استلام الملف بنجاح، لكن تعذر استخراج نص قابل للتصحيح التلقائي (ملف PDF مصوّر أو صيغة غير نصية). بانتظار المراجعة اليدوية من المعلم.';
+
+        return [
+            'score' => null,
+            'feedback' => $reason,
+            'graded' => false,
+        ];
     }
 
     /**
@@ -164,19 +391,7 @@ PROMPT;
     }
 
     /**
-     * Grade image-based submission.
-     */
-    protected function gradeImageSubmission(string $filePath, string $fileType, $assignment, AssignmentSubmission $submission): array
-    {
-        // Default positive score for submitted images pending teacher review
-        return [
-            'score' => round((float) $assignment->total_points * 0.9, 2),
-            'feedback' => 'تم استلام صورة الحل بنجاح وجاري فحصها، ومتاح للمدرس مراجعة الصورة واعتماد الدرجة النهائية يدوياً.',
-        ];
-    }
-
-    /**
-     * Extract plain text from supported document formats.
+     * Extract plain text from supported text-based document formats.
      */
     public function extractTextFromFile(string $filePath, string $fileType): string
     {
@@ -191,7 +406,6 @@ PROMPT;
             case 'pdf':
                 return $this->extractTextFromPdf($filePath);
 
-            case 'doc':
             case 'txt':
                 return $this->extractTextFromTxt($filePath);
 

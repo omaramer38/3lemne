@@ -241,6 +241,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/subjects/{subject}/assignments/{assignment}/edit', [AssignmentController::class, 'edit'])->name('assignments.edit');
             Route::patch('/subjects/{subject}/assignments/{assignment}', [AssignmentController::class, 'update'])->name('assignments.update')->middleware('throttle:15,1');
             Route::delete('/subjects/{subject}/assignments/{assignment}', [AssignmentController::class, 'destroy'])->name('assignments.destroy')->middleware('throttle:20,1');
+            Route::post('/subjects/{subject}/assignments/{assignment}/batch-grade', [AssignmentController::class, 'batchGrade'])->name('assignments.batch-grade')->middleware('throttle:5,1');
             Route::post('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/override', [AssignmentController::class, 'overrideGrade'])->name('assignments.submissions.override')->middleware('throttle:30,1');
             Route::post('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/regrade', [AssignmentController::class, 'regradeAi'])->name('assignments.submissions.regrade')->middleware('throttle:10,1');
             Route::delete('/subjects/{subject}/assignments/{assignment}/submissions/{submission}/file', [AssignmentController::class, 'deleteFile'])->name('assignments.submissions.deleteFile')->middleware('throttle:20,1');

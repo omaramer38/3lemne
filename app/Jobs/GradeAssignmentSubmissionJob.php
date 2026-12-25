@@ -38,6 +38,16 @@ class GradeAssignmentSubmissionJob implements ShouldQueue
 
             $result = $gradingService->gradeSubmission($this->submission);
 
+            if (!($result['graded'] ?? true) || $result['score'] === null) {
+                $this->submission->update([
+                    'score'       => null,
+                    'ai_feedback' => $result['feedback'],
+                    'status'      => 'submitted',
+                ]);
+                Log::info("Assignment submission #{$this->submission->id} queued for manual review (non-text or unreadable file).");
+                return;
+            }
+
             $payload = [
                 'score'       => $result['score'],
                 'ai_feedback' => $result['feedback'],

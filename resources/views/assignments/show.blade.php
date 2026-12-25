@@ -117,16 +117,16 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-indigo-950/90 leading-relaxed">
                 <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
-                    <p class="font-bold text-indigo-900 mb-1">1) {{ __('التصحيح التلقائي') }}</p>
-                    <p class="text-gray-600">{{ __('عند رفع الطالب حله، يُصحّح تلقائياً بالذكاء الاصطناعي بناءً على الإجابة النموذجية وتظهر لك الدرجة والملاحظات هنا.') }}</p>
+                    <p class="font-bold text-indigo-900 mb-1">1) {{ __('التصحيح الجماعي بالذكاء الاصطناعي') }}</p>
+                    <p class="text-gray-600">{{ __('اضغط «تصحيح الكل بالذكاء الاصطناعي» لتجميع تسليمات الطلاب النصية (Word .docx وPDF النصي) وإرسالها في دفعات (10 طلاب لكل طلب) بدون إرسال أسماء الطلاب لحماية الخصوصية.') }}</p>
                 </div>
                 <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
-                    <p class="font-bold text-indigo-900 mb-1">2) {{ __('المعاينة والتعديل اليدوي') }}</p>
-                    <p class="text-gray-600">{{ __('اضغط «معاينة وتصحيح» لعرض ورقة الطالب وتعديل الدرجة أو إضافة توجيهاتك. تعديلك اليدوي يُعتمد كقرار نهائي ولا يستبدله الذكاء الاصطناعي تلقائياً.') }}</p>
+                    <p class="font-bold text-indigo-900 mb-1">2) {{ __('الصور وPDF المصوّر (مراجعة يدوية)') }}</p>
+                    <p class="text-gray-600">{{ __('الصور (JPG/PNG/WEBP) وملفات PDF المصوّرة أو .doc لا يُعطى لها أي درجة تلقائية. تبقى «بانتظار المراجعة» حتى تضغط «معاينة وتصحيح» وتعتمد الدرجة بنفسك.') }}</p>
                 </div>
                 <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
-                    <p class="font-bold text-indigo-900 mb-1">3) {{ __('توفير مساحة السيرفر') }}</p>
-                    <p class="text-gray-600">{{ __('بعد التصحيح يمكنك حذف ملف الطالب أو استخدام «تنظيف ملفات الواجب المصححة» — تبقى الدرجات والملاحظات محفوظة بالكامل.') }}</p>
+                    <p class="font-bold text-indigo-900 mb-1">3) {{ __('الدرجة اليدوية وتوفير المساحة') }}</p>
+                    <p class="text-gray-600">{{ __('أي درجة تعدّلها يدوياً تُعتمد كقرار نهائي ولا يستبدلها الذكاء الاصطناعي تلقائياً. وبعد التصحيح يمكنك تنظيف الملفات لتوفير المساحة مع بقاء الدرجات كاملة.') }}</p>
                 </div>
             </div>
         </div>
@@ -138,17 +138,30 @@
                     <h2 class="text-xl font-bold text-gray-900">{{ __('قائمة تسليمات الطلاب') }}</h2>
                     <p class="text-sm text-gray-500 mt-0.5">{{ __('إجمالي الطلاب المؤهلين:') }} {{ $eligibleStudents->total() }} {{ __('طالب') }}</p>
                 </div>
-                @if ($cleanableFilesCount > 0)
-                    <form method="POST" action="{{ route('assignments.clean-files', [$subject, $assignment]) }}"
-                        onsubmit="return confirm('{{ __('سيتم حذف جميع ملفات التسليمات المصحّحة لهذا الواجب لتوفير المساحة مع الاحتفاظ بالدرجات وملاحظات الـ AI كاملة. هل تريد المتابعة؟') }}')">
-                        @csrf
-                        <button type="submit"
-                            class="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm font-bold text-amber-800 transition hover:bg-amber-100">
-                            <i data-lucide="hard-drive" class="w-4 h-4"></i>
-                            <span>{{ __('تنظيف ملفات الواجب المصححة') }} ({{ $cleanableFilesCount }})</span>
-                        </button>
-                    </form>
-                @endif
+                <div class="flex flex-wrap items-center gap-2">
+                    @if ($pendingAiCount > 0)
+                        <form method="POST" action="{{ route('assignments.batch-grade', [$subject, $assignment]) }}"
+                              onsubmit="return confirm('{{ __('سيتم إرسال :count تسليم إلى طابور التصحيح الذكي في دفعات (حتى 10 طلاب لكل طلب). الصور والملفات غير النصية ستبقى للمراجعة اليدوية بدون درجات تلقائية. هل تريد البدء؟', ['count' => $pendingAiCount]) }}')">
+                            @csrf
+                            <button type="submit" style="background-color:#4f46e5;color:#ffffff;"
+                                    class="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold shadow-sm transition hover:opacity-95">
+                                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                                <span>{{ __('تصحيح الكل بالذكاء الاصطناعي') }} ({{ $pendingAiCount }})</span>
+                            </button>
+                        </form>
+                    @endif
+                    @if ($cleanableFilesCount > 0)
+                        <form method="POST" action="{{ route('assignments.clean-files', [$subject, $assignment]) }}"
+                            onsubmit="return confirm('{{ __('سيتم حذف جميع ملفات التسليمات المصحّحة لهذا الواجب لتوفير المساحة مع الاحتفاظ بالدرجات وملاحظات الـ AI كاملة. هل تريد المتابعة؟') }}')">
+                            @csrf
+                            <button type="submit"
+                                class="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm font-bold text-amber-800 transition hover:bg-amber-100">
+                                <i data-lucide="hard-drive" class="w-4 h-4"></i>
+                                <span>{{ __('تنظيف ملفات الواجب المصححة') }} ({{ $cleanableFilesCount }})</span>
+                            </button>
+                        </form>
+                    @endif
+                </div>
             </div>
 
             <div class="overflow-x-auto">

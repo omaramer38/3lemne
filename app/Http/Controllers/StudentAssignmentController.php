@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\GradeAssignmentSubmissionJob;
 use App\Models\Assignment;
 use App\Models\AssignmentSubmission;
 use App\Models\Subject;
@@ -57,6 +56,7 @@ class StudentAssignmentController extends Controller
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');
         }
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
         $submission = $assignment->submissions()->where('student_id', $student->id)->first();
         $paidThisMonth = $student->hasPaidForSubjectMonth($subject);
@@ -73,6 +73,7 @@ class StudentAssignmentController extends Controller
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');
         }
+        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
 
         // Check if assignment is open
         if (!$assignment->isOpen()) {
@@ -101,9 +102,12 @@ class StudentAssignmentController extends Controller
         $extension = strtolower($file->getClientOriginalExtension());
         $sizeKb = (int) round($file->getSize() / 1024);
 
+        $existing = $assignment->submissions()->where('student_id', $student->id)->first();
+        $oldPath = $existing?->file_path;
+
         $path = $file->store("assignments/{$assignment->id}/submissions/{$student->id}", 'public');
 
-        $submission = AssignmentSubmission::updateOrCreate(
+        AssignmentSubmission::updateOrCreate(
             [
                 'assignment_id' => $assignment->id,
                 'student_id'    => $student->id,
@@ -116,15 +120,21 @@ class StudentAssignmentController extends Controller
                 'is_file_deleted'    => false,
                 'submitted_at'       => now(),
                 'status'             => 'submitted',
+                'score'              => null,
+                'ai_feedback'        => null,
+                'teacher_feedback'   => null,
+                'graded_at'          => null,
                 'is_manually_graded' => false,
             ]
         );
 
-        // Dispatch background queue job for AI grading
-        GradeAssignmentSubmissionJob::dispatch($submission);
+        if ($oldPath && $oldPath !== $path && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
 
+        // Batch grading is triggered by the teacher after collecting submissions (saves AI tokens & server load)
         return redirect()->route('student.assignments.show', [$subject, $assignment])
-            ->with('success', __('تم تسليم الواجب بنجاح! جاري فحصه وتصحيحه تلقائياً بالذكاء الاصطناعي.'));
+            ->with('success', __('تم تسليم الواجب بنجاح! سيتم مراجعته وتصحيحه من قِبل المعلم.'));
     }
 
     /**

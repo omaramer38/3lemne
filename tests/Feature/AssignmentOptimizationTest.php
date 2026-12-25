@@ -363,10 +363,126 @@ it('protects manually graded submissions on regradeAi unless force=1 is confirme
 
 it('attaches throttle middleware to assignment download, preview, and attachment routes', function () {
     $routes = app('router')->getRoutes();
-    foreach (['assignments.attachment.download', 'assignments.submissions.download', 'assignments.submissions.preview'] as $name) {
+    foreach (['assignments.attachment.download', 'assignments.submissions.download', 'assignments.submissions.preview', 'assignments.batch-grade'] as $name) {
         $route = $routes->getByName($name);
         expect($route)->not->toBeNull();
         $middleware = implode(',', $route->gatherMiddleware());
         expect($middleware)->toContain('throttle:');
     }
+});
+
+it('never gives fake scores for images or unreadable files and grades text batches in one anonymized AI call', function () {
+    Storage::fake('public');
+    \Illuminate\Support\Facades\Http::fake([
+        '*' => \Illuminate\Support\Facades\Http::response([
+            'choices' => [[
+                'message' => [
+                    'content' => json_encode([
+                        'results' => [
+                            ['id' => 1, 'score' => 999, 'feedback' => 'إجابة ممتازة'],
+                            ['id' => 2, 'score' => 6.5, 'feedback' => 'إجابة جيدة تحتاج تفصيل'],
+                            ['id' => 9999, 'score' => 10, 'feedback' => 'hallucinated id'],
+                        ],
+                    ], JSON_UNESCAPED_UNICODE),
+                ],
+            ]],
+        ], 200),
+    ]);
+    config(['services.ai.api_key' => 'test-key']);
+
+    $teacher = makeAssignmentTeacher('batch@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Science']);
+    $assignment = $subject->assignments()->create([
+        'user_id' => $teacher->id,
+        'title' => 'Batch HW',
+        'description' => 'Explain photosynthesis',
+        'model_answer' => 'Plants convert sunlight to energy.',
+        'start_time' => now(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'max_file_size_mb' => 10,
+        'allowed_file_types' => 'pdf,docx,jpg,txt',
+    ]);
+
+    $s1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'SECRET NAME ONE', 'phone' => '01020000001']);
+    $s2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'SECRET NAME TWO', 'phone' => '01020000002']);
+    $s3 = Student::create(['user_id' => $teacher->id, 'full_name' => 'IMAGE STUDENT', 'phone' => '01020000003']);
+
+    Storage::disk('public')->put('t1.txt', 'Plants use sunlight and chlorophyll to make glucose.');
+    Storage::disk('public')->put('t2.txt', 'Plants need sun to grow.');
+    Storage::disk('public')->put('img.jpg', 'fake-image-bytes');
+
+    $sub1 = AssignmentSubmission::create(['id' => 1, 'assignment_id' => $assignment->id, 'student_id' => $s1->id, 'file_path' => 't1.txt', 'file_type' => 'txt', 'status' => 'submitted']);
+    $sub2 = AssignmentSubmission::create(['id' => 2, 'assignment_id' => $assignment->id, 'student_id' => $s2->id, 'file_path' => 't2.txt', 'file_type' => 'txt', 'status' => 'submitted']);
+    $sub3 = AssignmentSubmission::create(['id' => 3, 'assignment_id' => $assignment->id, 'student_id' => $s3->id, 'file_path' => 'img.jpg', 'file_type' => 'jpg', 'status' => 'submitted']);
+
+    $service = app(\App\Services\AssignmentAiGradingService::class);
+    $stats = $service->gradeBatch($assignment, collect([$sub1, $sub2, $sub3]));
+
+    expect($stats['graded'])->toBe(2);
+    expect($stats['manual_review'])->toBe(1);
+
+    // Ensure score was clamped to total_points (10, not 999)
+    expect((float) $sub1->fresh()->score)->toBe(10.0);
+    expect((float) $sub2->fresh()->score)->toBe(6.5);
+    expect($sub1->fresh()->status)->toBe('graded');
+    expect($sub2->fresh()->status)->toBe('graded');
+
+    // Image must NEVER receive a fake score (90% or 50%)
+    expect($sub3->fresh()->score)->toBeNull();
+    expect($sub3->fresh()->status)->toBe('submitted');
+
+    // Single HTTP call made, with zero student PII sent
+    \Illuminate\Support\Facades\Http::assertSentCount(1);
+    \Illuminate\Support\Facades\Http::assertSent(function ($request) {
+        $body = json_encode($request->data(), JSON_UNESCAPED_UNICODE);
+        return !str_contains($body, 'SECRET NAME ONE')
+            && !str_contains($body, 'SECRET NAME TWO')
+            && !str_contains($body, '01020000001');
+    });
+});
+
+it('dispatches batch grading job once with cooldown and displays batch button on show page', function () {
+    Queue::fake();
+    Cache::flush();
+
+    $teacher = makeAssignmentTeacher('batch-btn@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Biology']);
+    $student = Student::create(['user_id' => $teacher->id, 'full_name' => 'S1', 'phone' => '01030000001']);
+    $subject->students()->attach($student->id, ['student_name' => 'Student One']);
+
+    $assignment = $subject->assignments()->create([
+        'user_id' => $teacher->id,
+        'title' => 'Batch Button HW',
+        'start_time' => now(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'max_file_size_mb' => 10,
+        'allowed_file_types' => 'docx,pdf,jpg',
+    ]);
+
+    AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $student->id,
+        'file_path' => 'dummy.txt',
+        'file_type' => 'txt',
+        'status' => 'submitted',
+    ]);
+
+    $this->actingAs($teacher)
+        ->get(route('assignments.show', [$subject, $assignment]))
+        ->assertOk()
+        ->assertSee('تصحيح الكل بالذكاء الاصطناعي')
+        ->assertSee('التصحيح الجماعي بالذكاء الاصطناعي');
+
+    $this->actingAs($teacher)
+        ->post(route('assignments.batch-grade', [$subject, $assignment]))
+        ->assertSessionHas('success');
+
+    // Second immediate click blocked by cooldown
+    $this->actingAs($teacher)
+        ->post(route('assignments.batch-grade', [$subject, $assignment]))
+        ->assertSessionHas('error');
+
+    Queue::assertPushed(\App\Jobs\BatchGradeAssignmentSubmissionsJob::class, 1);
 });
