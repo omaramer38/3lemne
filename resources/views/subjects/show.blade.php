@@ -24,7 +24,9 @@
             <p class="text-gray-600">{{ $subject->description ?? __('Manage sessions, students and materials.') }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
-            <a href="{{ route('quizzes.index', $subject) }}" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 flex items-center gap-2 font-medium shadow-sm">
+            <a href="{{ route('quizzes.index', $subject) }}"
+               style="background-color:#4f46e5;color:#ffffff;"
+               class="px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 flex items-center gap-2 font-bold text-sm shadow-sm transition">
                 <i data-lucide="clipboard-list" class="w-4 h-4"></i> {{ __('Quizzes') }}
             </a>
             <button onclick="openEditModal()" class="px-4 py-2 bg-white border border-gray-200 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center gap-2">
@@ -435,16 +437,19 @@
         </div>
 
         <!-- Assignments -->
+        @php $isAr = app()->getLocale() === 'ar'; @endphp
         <div id="assignments" class="tab-content hidden space-y-6">
-            <div class="flex justify-between items-center mb-6">
+            <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
                 <div>
-                    <h2 class="text-xl font-bold text-gray-800">{{ __('Assignments') }}</h2>
-                    <p class="text-sm text-gray-500">{{ __('Homework assignments with deadlines, automated AI grading and manual overrides.') }}</p>
+                    <h2 class="text-xl font-bold text-gray-800">{{ $isAr ? 'الواجبات' : __('Assignments') }}</h2>
+                    <p class="text-sm text-gray-500">{{ $isAr ? 'واجبات منزلية بمواعيد تسليم وتصحيح ذكي مع إمكانية التعديل اليدوي.' : __('Homework assignments with deadlines, automated AI grading and manual overrides.') }}</p>
                 </div>
                 <div class="flex gap-2 flex-wrap">
-                    <a href="{{ route('assignments.create', $subject) }}" class="px-4 py-2 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition flex items-center gap-1.5 shadow-sm">
+                    <a href="{{ route('assignments.create', $subject) }}"
+                       style="background-color:#4f46e5;color:#ffffff;"
+                       class="px-4 py-2 bg-indigo-600 text-white font-bold text-sm rounded-xl hover:bg-indigo-700 transition flex items-center gap-1.5 shadow-sm">
                         <i data-lucide="plus" class="w-4 h-4"></i>
-                        <span>{{ __('Create Assignment') }}</span>
+                        <span>{{ $isAr ? 'إنشاء واجب' : __('Create Assignment') }}</span>
                     </a>
                 </div>
             </div>
@@ -461,42 +466,44 @@
                                 <h3 class="font-bold text-gray-900 line-clamp-1">{{ $assignment->title }}</h3>
                                 @if ($isOpen)
                                     <span class="px-2 py-0.5 text-xs font-bold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                                        {{ __('Open') }}
+                                        {{ $isAr ? 'مفتوح' : __('Open') }}
                                     </span>
                                 @elseif($isClosed)
                                     <span class="px-2 py-0.5 text-xs font-bold rounded-full bg-gray-100 text-gray-600 border border-gray-200 shrink-0">
-                                        {{ __('Closed') }}
+                                        {{ $isAr ? 'مغلق' : __('Closed') }}
                                     </span>
                                 @else
                                     <span class="px-2 py-0.5 text-xs font-bold rounded-full bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
-                                        {{ __('Upcoming') }}
+                                        {{ $isAr ? 'قادم' : __('Upcoming') }}
                                     </span>
                                 @endif
                             </div>
 
-                            <p class="text-xs text-gray-500 line-clamp-2 mb-3">{{ $assignment->description ?: __('No description.') }}</p>
+                            <p class="text-xs text-gray-500 line-clamp-2 mb-3">{{ filled($assignment->description) ? $assignment->description : ($isAr ? 'لا يوجد وصف.' : __('No description.')) }}</p>
 
                             <div class="space-y-1.5 text-xs text-gray-600 border-t border-b border-gray-100 py-2.5 mb-3">
                                 <div class="flex justify-between">
-                                    <span class="text-gray-400">{{ __('Due Date:') }}</span>
-                                    <span class="font-bold text-red-600">{{ $assignment->due_time->translatedFormat('d M, H:i') }}</span>
+                                    <span class="text-gray-400">{{ $isAr ? 'موعد التسليم:' : __('Due Date:') }}</span>
+                                    <span class="font-bold text-red-600" dir="ltr">{{ $assignment->due_time->translatedFormat('d M, H:i') }}</span>
                                 </div>
                                 <div class="flex justify-between">
-                                    <span class="text-gray-400">{{ __('Max Points:') }}</span>
+                                    <span class="text-gray-400">{{ $isAr ? 'الدرجة النهائية:' : __('Max Points:') }}</span>
                                     <span class="font-bold text-gray-900">{{ number_format($assignment->total_points, 1) }}</span>
                                 </div>
                                 <div class="flex justify-between">
-                                    <span class="text-gray-400">{{ __('Submissions:') }}</span>
-                                    <span class="font-bold text-blue-600">{{ $assignment->graded_submissions ?? 0 }} / {{ $assignment->total_submissions ?? 0 }}</span>
+                                    <span class="text-gray-400">{{ $isAr ? 'التسليمات:' : __('Submissions:') }}</span>
+                                    <span class="font-bold text-indigo-600" dir="ltr">{{ $assignment->graded_submissions ?? 0 }} / {{ $assignment->total_submissions ?? 0 }}</span>
                                 </div>
                             </div>
                         </div>
 
                         <div class="flex items-center gap-2 pt-1">
-                            <a href="{{ route('assignments.show', [$subject, $assignment]) }}" class="flex-1 py-2 px-3 text-center bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition">
-                                {{ __('Submissions & Grades') }}
+                            <a href="{{ route('assignments.show', [$subject, $assignment]) }}"
+                               style="background-color:#4f46e5;color:#ffffff;"
+                               class="flex-1 py-2 px-3 text-center bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition">
+                                {{ $isAr ? 'التسليمات والدرجات' : __('Submissions & Grades') }}
                             </a>
-                            <a href="{{ route('assignments.edit', [$subject, $assignment]) }}" class="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="{{ __('Edit') }}">
+                            <a href="{{ route('assignments.edit', [$subject, $assignment]) }}" class="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition" title="{{ __('Edit') }}">
                                 <i data-lucide="edit-3" class="w-4 h-4"></i>
                             </a>
                             <form action="{{ route('assignments.destroy', [$subject, $assignment]) }}" method="POST" onsubmit="return confirm(@json(__('Are you sure you want to delete this assignment?')))">
@@ -510,9 +517,11 @@
                 @empty
                     <div class="col-span-full bg-white border border-gray-200 rounded-2xl p-8 text-center text-gray-500">
                         <i data-lucide="file-text" class="w-10 h-10 mx-auto mb-2 text-gray-400"></i>
-                        <p class="font-medium text-sm">{{ __('No assignments created yet.') }}</p>
-                        <a href="{{ route('assignments.create', $subject) }}" class="inline-block mt-3 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition">
-                            {{ __('Create First Assignment') }}
+                        <p class="font-medium text-sm">{{ $isAr ? 'لم يتم إنشاء أي واجبات بعد.' : __('No assignments created yet.') }}</p>
+                        <a href="{{ route('assignments.create', $subject) }}"
+                           style="background-color:#4f46e5;color:#ffffff;"
+                           class="inline-block mt-3 px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition shadow-sm">
+                            {{ $isAr ? 'إنشاء أول واجب' : __('Create First Assignment') }}
                         </a>
                     </div>
                 @endforelse
