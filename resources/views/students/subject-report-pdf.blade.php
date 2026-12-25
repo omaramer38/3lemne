@@ -163,19 +163,20 @@
     $weakestUnit = $unitEvaluations->sortBy('pct')->first();
     $recommendationLinesAr = [];
     $recommendationLinesEn = [];
+    $enSubjectName = $shape($subject->name);
 
     if ($subjectOverallPct === null) {
         $recommendationLinesAr[] = 'لم يُسجل للطالب تقييمات مكتملة بعد في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'No completed assessments are recorded yet for ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'No completed assessments are recorded yet for ' . $enSubjectName . '.';
     } elseif ($subjectOverallPct >= 85) {
         $recommendationLinesAr[] = 'يُظهر الطالب أداءً ممتازًا ومستوى متقدمًا في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'The student demonstrates excellent mastery and consistent high performance in ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'The student demonstrates excellent mastery and consistent high performance in ' . $enSubjectName . '.';
     } elseif ($subjectOverallPct >= 70) {
         $recommendationLinesAr[] = 'يُظهر الطالب مستوى جيدًا ومستقرًا في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'The student shows good and steady performance in ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'The student shows good and steady performance in ' . $enSubjectName . '.';
     } else {
         $recommendationLinesAr[] = 'يحتاج الطالب إلى مزيد من التركيز والمراجعة المنتظمة في مادة ' . $subject->name . '.';
-        $recommendationLinesEn[] = 'The student needs focused review and regular practice in ' . $subject->name . '.';
+        $recommendationLinesEn[] = 'The student needs focused review and regular practice in ' . $enSubjectName . '.';
     }
 
     if ($missingAssignmentsCount > 0 || ($totalAssignments > 0 && $assignmentPct < 100)) {
@@ -195,10 +196,10 @@
 
     if ($weakestUnit && $weakestUnit['pct'] < 75) {
         $recommendationLinesAr[] = 'يُوصى بمراجعة وحدة ' . $weakestUnit['unit_name'] . ' (دقة الإجابات ' . $weakestUnit['pct'] . '%).';
-        $recommendationLinesEn[] = 'Targeted review is recommended for unit "' . $weakestUnit['unit_name'] . '" (accuracy ' . $weakestUnit['pct'] . '%).';
+        $recommendationLinesEn[] = 'Targeted review is recommended for unit "' . $shape($weakestUnit['unit_name']) . '" (accuracy ' . $weakestUnit['pct'] . '%).';
     } elseif ($weakestQuiz && $weakestQuizPct < 75) {
         $recommendationLinesAr[] = 'يُوصى بمراجعة درس ' . $weakestQuiz->title . ' وحضور جلسات الدعم.';
-        $recommendationLinesEn[] = 'Reviewing the "' . $weakestQuiz->title . '" lesson and attending support sessions is recommended.';
+        $recommendationLinesEn[] = 'Reviewing the "' . $shape($weakestQuiz->title) . '" lesson and attending support sessions is recommended.';
     }
 
     $recommendationItems = $isAr ? $recommendationLinesAr : $recommendationLinesEn;
@@ -263,28 +264,28 @@
         .doc-meta { font-size: 8.3px; color: #e2e8f0; line-height: 1.6; }
 
         /* Body Container */
-        .container { padding: 14px 22px 10px 22px; }
+        .container { padding: 10px 20px 8px 20px; }
 
         /* Centered Title */
-        .title-block { text-align: center; margin-bottom: 10px; }
-        .main-title { font-size: 18px; font-weight: bold; color: #14375c; letter-spacing: 0.4px; }
-        .main-subtitle { font-size: 9.5px; color: #475569; margin-top: 2px; }
-        .gold-line { width: 65%; height: 1px; background: #c9a24b; margin: 7px auto 0 auto; }
+        .title-block { text-align: center; margin-bottom: 7px; }
+        .main-title { font-size: 16.5px; font-weight: bold; color: #14375c; letter-spacing: 0.4px; }
+        .main-subtitle { font-size: 8.8px; color: #475569; margin-top: 1px; }
+        .gold-line { width: 65%; height: 1px; background: #c9a24b; margin: 5px auto 0 auto; }
 
         /* Card Section */
         .card {
             background: #ffffff;
             border: 1px solid #d5dee8;
-            border-radius: 8px;
-            padding: 9px 11px;
-            margin-bottom: 9px;
+            border-radius: 7px;
+            padding: 7px 10px;
+            margin-bottom: 6px;
             page-break-inside: avoid;
         }
         .card-title {
-            font-size: 10.5px;
+            font-size: 9.8px;
             font-weight: bold;
             color: #14375c;
-            margin-bottom: 7px;
+            margin-bottom: 5px;
             text-align: {{ $align }};
         }
 
@@ -312,13 +313,13 @@
         .tier-sub { font-size: 8px; color: #64748b; margin-top: 2px; }
 
         /* 4 KPI Cards */
-        .kpi-table { width: 100%; border-collapse: separate; border-spacing: 7px 0; margin-bottom: 9px; }
+        .kpi-table { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin-bottom: 6px; }
         .kpi-card {
             width: 25%;
             background: #ffffff;
             border: 1px solid #d5dee8;
-            border-radius: 8px;
-            padding: 8px 6px;
+            border-radius: 7px;
+            padding: 6px 5px;
             text-align: center;
         }
         .kpi-title { font-size: 8.5px; font-weight: bold; color: #14375c; margin-bottom: 3px; }
