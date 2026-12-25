@@ -222,3 +222,75 @@ it('renders localized Arabic currency instead of hardcoded EGP', function () {
     $response->assertOk();
     $response->assertDontSee('0 <span class="text-sm font-bold app-muted">EGP</span>', false);
 });
+
+it('prevents cross-teacher overwrite in StudentController::update and redirects show to own subject', function () {
+    [$teacher, $subject, $student] = createTeacherSubjectStudent();
+
+    $otherPlan = Plan::create([
+        'name' => 'Basic',
+        'description' => 'Basic plan',
+        'max_students' => 100,
+        'max_files' => 10,
+        'storage_limit_mb' => 512,
+        'price' => 100,
+        'discount_percentage' => 0,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+    $otherTeacher = User::factory()->create([
+        'role' => 'teacher',
+        'status' => 'active',
+        'plan_id' => $otherPlan->id,
+    ]);
+    Subscription::create([
+        'user_id' => $otherTeacher->id,
+        'plan_id' => $otherPlan->id,
+        'reference' => 'SUB-' . uniqid(),
+        'started_at' => now()->subDays(2),
+        'ended_at' => now()->addDays(28),
+        'method' => 'cash',
+        'status' => 'paid',
+        'original_amount' => 100,
+        'discount_amount' => 0,
+        'amount' => 100,
+    ]);
+    $otherSubject = Subject::create(['user_id' => $otherTeacher->id, 'name' => 'Chemistry']);
+    $otherSubject->students()->attach($student->id);
+
+    // Teacher B calling PATCH /students/{id} must NOT change the shared student's phone or name
+    $this->actingAs($otherTeacher)
+        ->patch(route('students.update', $student), [
+            'full_name' => 'Hacked Name',
+            'phone' => '01000000999',
+        ])
+        ->assertRedirect(route('students.index'))
+        ->assertSessionHas('error');
+
+    expect($student->fresh()->full_name)->toBe('Ibrahim Student');
+    expect($student->fresh()->phone)->toBe('01010147852');
+
+    // Teacher B calling GET /students/{id} must be redirected to Teacher B's own subject
+    $this->actingAs($otherTeacher)
+        ->get(route('students.show', $student))
+        ->assertRedirect(route('subject.students.show', [$otherSubject, $student]));
+});
+
+it('blocks playlist payment amounts exceeding upper bound', function () {
+    [$teacher, $subject, $student] = createTeacherSubjectStudent();
+    $playlist = Playlist::create([
+        'subject_id' => $subject->id,
+        'name' => 'Paid Unit',
+        'requires_payment' => true,
+        'access_scope' => 'all',
+        'price' => 200,
+    ]);
+
+    $this->actingAs($teacher)
+        ->post(route('subject.students.playlist-payments.store', [$subject, $student]), [
+            'playlist_id' => $playlist->id,
+            'playlist_amount' => 5000000,
+            'playlist_method' => 'cash',
+            'playlist_paid_at' => now()->toDateString(),
+        ])
+        ->assertSessionHasErrors(['playlist_amount']);
+});

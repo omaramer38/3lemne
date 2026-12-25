@@ -186,6 +186,16 @@ class StudentController extends Controller
     {
         $this->authorize('update', $student);
 
+        $isSharedStudent = $student->subjects()
+            ->where('subjects.user_id', '!=', Auth::id())
+            ->exists();
+
+        if ($isSharedStudent && ! Auth::user()->isAdmin()) {
+            return redirect()
+                ->route('students.index')
+                ->with('error', __('لا يمكن تعديل البيانات الأساسية لطالب مشترك مع مدرسين آخرين.'));
+        }
+
         $student->update($this->validateStudent($request, $student));
 
         return redirect()->route('students.index')->with('success', 'Student updated successfully.');
