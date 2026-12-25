@@ -12,8 +12,11 @@ use ZipArchive;
 
 class AssignmentAiGradingService
 {
-    public const BATCH_SIZE = 10;
+    public const BATCH_SIZE = 6;
     private const MAX_ANSWER_CHARS_BATCH = 2000;
+    private const MAX_PDF_BYTES = 5242880; // 5 MB read cap
+    private const MAX_PDF_STREAMS = 50;
+    private const MAX_STREAM_INFLATED_BYTES = 2097152; // 2 MB zip-bomb cap
 
     protected LlmGradingService $llmService;
 
@@ -142,7 +145,7 @@ class AssignmentAiGradingService
             return $stats;
         }
 
-        $aiResults = $this->callBatchAi(
+        $aiResults = $this->callBatchAiWithDivideAndConquer(
             (string) $assignment->title,
             (string) ($assignment->description ?? ''),
             (string) ($assignment->model_answer ?? ''),
@@ -172,6 +175,48 @@ class AssignmentAiGradingService
     }
 
     /**
+     * Divide & Conquer batch caller: if a chunk fails or returns truncated/incomplete JSON,
+     * split it in half and retry down to single items so partial progress is never lost.
+     *
+     * @param array<int, array{id: int, answer: string}> $items
+     * @return array<int, array{score: float, feedback: string}>
+     */
+    protected function callBatchAiWithDivideAndConquer(
+        string $title,
+        string $description,
+        string $modelAnswer,
+        array $items,
+        float $maxPoints
+    ): array {
+        if (empty($items)) {
+            return [];
+        }
+
+        $mapped = $this->callBatchAi($title, $description, $modelAnswer, $items, $maxPoints);
+
+        // Identify items missing from AI response
+        $missing = array_values(array_filter(
+            $items,
+            fn (array $item) => !isset($mapped[(int) $item['id']])
+        ));
+
+        if (empty($missing) || count($items) <= 1) {
+            return $mapped;
+        }
+
+        // Split missing items in half and retry (prevents JSON truncation from killing the whole batch)
+        $half = max(1, (int) ceil(count($missing) / 2));
+        foreach (array_chunk($missing, $half) as $subChunk) {
+            $subMapped = $this->callBatchAiWithDivideAndConquer($title, $description, $modelAnswer, $subChunk, $maxPoints);
+            foreach ($subMapped as $id => $res) {
+                $mapped[$id] = $res;
+            }
+        }
+
+        return $mapped;
+    }
+
+    /**
      * Send up to BATCH_SIZE anonymized student answers in one API call.
      *
      * @param array<int, array{id: int, answer: string}> $items
@@ -198,19 +243,19 @@ class AssignmentAiGradingService
         $systemPrompt = <<<PROMPT
 أنت مصحح تعليمي وتربوي خبير في تصحيح الواجبات المدرسية والجامعية.
 سيصلك واجب واحد مع إجابة نموذجية وقائمة بإجابات عدة طلاب (كل طالب ممثل برقم id فقط بدون اسم).
-قيّم كل إجابة بشكل مستقل وعادل مقارنة بالإجابة النموذجية والدرجة القصوى ({$maxPoints}).
+قيّم كل إجابة بشكل مستقل تماماً عن باقي الطلاب مقارنة بالإجابة النموذجية والدرجة القصوى ({$maxPoints}).
 
 قواعد إلزامية:
 1. ركّز على صحة المفاهيم والخطوات العلمية ولا تشترط التطابق الحرفي.
 2. اقبل الأسلوب الخاص أو العامية ما دامت الفكرة صحيحة.
 3. امنح درجات جزئية عادلة.
-4. اكتب تعليقاً عربياً مختصراً ومشجعاً لكل طالب يوضح نقاط القوة وما ينقصه.
+4. اكتب تعليقاً عربياً مختصراً جداً (سطر إلى سطرين فقط) لكل طالب يوضح نقاط القوة وما ينقصه.
 5. لا تخترع أي id غير موجود في القائمة المرسلة، وأعد نتيجة لكل id مرسل.
 
 صيغة الإخراج الإلزامية (JSON فقط بدون أي نص خارجي):
 {
   "results": [
-    {"id": 123, "score": 8.5, "feedback": "ملاحظاتك التقييمية باللغة العربية"}
+    {"id": 123, "score": 8.5, "feedback": "ملاحظاتك المختصرة باللغة العربية"}
   ]
 }
 PROMPT;
@@ -233,6 +278,7 @@ PROMPT;
                         ['role' => 'user', 'content' => json_encode($userPayload, JSON_UNESCAPED_UNICODE)],
                     ],
                     'temperature' => 0.1,
+                    'max_tokens' => 2048,
                     'response_format' => ['type' => 'json_object'],
                 ]);
 
@@ -441,26 +487,97 @@ PROMPT;
     }
 
     /**
-     * Extract text natively from text-based .pdf files.
+     * Extract text natively from text-based .pdf files (supports FlateDecode streams with bomb caps).
      */
     protected function extractTextFromPdf(string $filePath): string
     {
+        $size = @filesize($filePath);
+        if (!$size || $size > self::MAX_PDF_BYTES) {
+            return '';
+        }
+
         $content = @file_get_contents($filePath);
         if (!$content) {
             return '';
         }
 
-        // Basic native stream text extraction
-        $text = '';
-        if (preg_match_all('/BT[\s\S]*?ET/m', $content, $matches)) {
-            foreach ($matches[0] as $block) {
-                if (preg_match_all('/\((.*?)\)\s*T[jJ]/', $block, $tMatches)) {
-                    $text .= implode(' ', $tMatches[1]) . ' ';
+        $chunks = [];
+        // 1) Inspect compressed/raw PDF streams safely (capped count & inflated size)
+        if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $content, $streamMatches)) {
+            $streams = array_slice($streamMatches[1], 0, self::MAX_PDF_STREAMS);
+            foreach ($streams as $rawStream) {
+                $decoded = $rawStream;
+                $inflated = @gzuncompress($rawStream, self::MAX_STREAM_INFLATED_BYTES);
+                if ($inflated === false) {
+                    $inflated = @gzinflate($rawStream, self::MAX_STREAM_INFLATED_BYTES);
+                }
+                if (is_string($inflated) && $inflated !== '') {
+                    $decoded = $inflated;
+                }
+                $extracted = $this->extractPdfTextOperators($decoded);
+                if ($extracted !== '') {
+                    $chunks[] = $extracted;
                 }
             }
         }
 
-        return trim(preg_replace('/\s+/', ' ', $text));
+        // 2) Fallback: scan top-level uncompressed text blocks if streams yielded nothing
+        if (empty($chunks)) {
+            $fallback = $this->extractPdfTextOperators($content);
+            if ($fallback !== '') {
+                $chunks[] = $fallback;
+            }
+        }
+
+        $text = trim(preg_replace('/\s+/u', ' ', implode(' ', $chunks)) ?? '');
+        // Discard binary noise: require at least a few readable letters/digits
+        return preg_match('/[\p{L}\p{N}]{2,}/u', $text) ? $text : '';
+    }
+
+    /**
+     * Extract literal strings from PDF BT...ET blocks (Tj and TJ operators).
+     */
+    protected function extractPdfTextOperators(string $data): string
+    {
+        if (!str_contains($data, 'BT') || !str_contains($data, 'ET')) {
+            return '';
+        }
+
+        $parts = [];
+        if (preg_match_all('/BT[\s\S]*?ET/m', $data, $blocks)) {
+            foreach ($blocks[0] as $block) {
+                if (preg_match_all('/\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\)\s*Tj/s', $block, $tj)) {
+                    foreach ($tj[1] as $s) {
+                        $parts[] = $this->decodePdfString($s);
+                    }
+                }
+                if (preg_match_all('/\[(.*?)\]\s*TJ/s', $block, $tjArr)) {
+                    foreach ($tjArr[1] as $arrContent) {
+                        if (preg_match_all('/\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\)/s', $arrContent, $inner)) {
+                            foreach ($inner[1] as $s) {
+                                $parts[] = $this->decodePdfString($s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return trim(implode(' ', array_filter($parts, fn ($s) => $s !== '')));
+    }
+
+    /**
+     * Decode escaped PDF literal string (handles UTF-16BE BOM when present).
+     */
+    protected function decodePdfString(string $raw): string
+    {
+        $unescaped = stripcslashes($raw);
+        if (str_starts_with($unescaped, "\xFE\xFF")) {
+            $converted = @mb_convert_encoding(substr($unescaped, 2), 'UTF-8', 'UTF-16BE');
+            return is_string($converted) ? trim($converted) : '';
+        }
+
+        return trim(preg_replace('/[^\P{C}\n\r\t]/u', '', $unescaped) ?? '');
     }
 
     /**

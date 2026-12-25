@@ -210,7 +210,9 @@ class AssignmentController extends Controller
             ->whereNotNull('file_path')
             ->count();
 
-        return view('assignments.show', compact('subject', 'assignment', 'eligibleStudents', 'submissions', 'cleanableFilesCount', 'pendingAiCount'));
+        $batchStatus = Cache::get(BatchGradeAssignmentSubmissionsJob::statusKey($assignment->id));
+
+        return view('assignments.show', compact('subject', 'assignment', 'eligibleStudents', 'submissions', 'cleanableFilesCount', 'pendingAiCount', 'batchStatus'));
     }
 
     /**
@@ -380,10 +382,20 @@ class AssignmentController extends Controller
             return back()->with('error', __('التصحيح الجماعي قيد التشغيل بالفعل أو تم إرساله منذ أقل من دقيقتين. يرجى الانتظار قليلاً ثم التحديث.'));
         }
 
-        BatchGradeAssignmentSubmissionsJob::dispatch($assignment->id);
-
         $batchSize = max(1, min((int) config('services.ai.batch_size', AssignmentAiGradingService::BATCH_SIZE), 20));
         $batchCount = (int) ceil($pendingCount / $batchSize);
+
+        Cache::put(BatchGradeAssignmentSubmissionsJob::statusKey($assignment->id), [
+            'state' => 'queued',
+            'total' => $pendingCount,
+            'processed' => 0,
+            'graded' => 0,
+            'manual_review' => 0,
+            'failed' => 0,
+            'updated_at' => now()->toIso8601String(),
+        ], 3600);
+
+        BatchGradeAssignmentSubmissionsJob::dispatch($assignment->id);
 
         return back()->with('success', __('تم إرسال :count تسليم إلى طابور التصحيح الذكي في :batches دفعة (حتى :size طلاب لكل طلب). سيتم تحديث الدرجات تلقائياً خلال لحظات.', [
             'count' => $pendingCount,

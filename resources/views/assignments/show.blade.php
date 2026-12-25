@@ -41,6 +41,49 @@
             </div>
         @endif
 
+        @if (!empty($batchStatus) && is_array($batchStatus))
+            @php
+                $bState = $batchStatus['state'] ?? '';
+                $bTotal = (int) ($batchStatus['total'] ?? 0);
+                $bProcessed = (int) ($batchStatus['processed'] ?? 0);
+                $bGraded = (int) ($batchStatus['graded'] ?? 0);
+                $bManual = (int) ($batchStatus['manual_review'] ?? 0);
+                $bFailed = (int) ($batchStatus['failed'] ?? 0);
+            @endphp
+            @if (in_array($bState, ['queued', 'running'], true))
+                <div class="p-4 bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 animate-pulse shrink-0"></span>
+                        <p class="font-bold text-sm">
+                            {{ $bState === 'queued' ? __('التصحيح الجماعي في طابور الانتظار...') : __('جاري التصحيح الجماعي بالذكاء الاصطناعي...') }}
+                            <span class="font-normal text-indigo-700" dir="ltr">({{ $bProcessed }} / {{ $bTotal }})</span>
+                        </p>
+                    </div>
+                    <a href="{{ route('assignments.show', [$subject, $assignment]) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-indigo-200 text-indigo-700 rounded-lg text-xs font-bold hover:bg-indigo-100 transition">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        <span>{{ __('تحديث الحالة') }}</span>
+                    </a>
+                </div>
+            @elseif ($bState === 'completed')
+                <div class="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl flex items-center gap-3">
+                    <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 shrink-0"></i>
+                    <p class="font-medium text-sm">
+                        {{ __('آخر دفعة تصحيح اكتملت:') }}
+                        <strong class="mx-1">{{ $bGraded }}</strong> {{ __('مصحح بالذكاء الاصطناعي') }}
+                        • <strong class="mx-1">{{ $bManual }}</strong> {{ __('بانتظار مراجعة يدوية (صور/ملفات غير نصية)') }}
+                        @if ($bFailed > 0)
+                            • <strong class="mx-1 text-rose-700">{{ $bFailed }}</strong> <span class="text-rose-700">{{ __('تعذر تصحيحه — يمكنك إعادة المحاولة') }}</span>
+                        @endif
+                    </p>
+                </div>
+            @elseif ($bState === 'failed')
+                <div class="p-4 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl flex items-center gap-3">
+                    <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-600 shrink-0"></i>
+                    <p class="font-medium text-sm">{{ $batchStatus['message'] ?? __('تعذر إكمال التصحيح الجماعي، يرجى المحاولة مرة أخرى.') }}</p>
+                </div>
+            @endif
+        @endif
+
         <!-- Assignment Info Banner -->
         <div class="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
             <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
@@ -118,7 +161,7 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-indigo-950/90 leading-relaxed">
                 <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
                     <p class="font-bold text-indigo-900 mb-1">1) {{ __('التصحيح الجماعي بالذكاء الاصطناعي') }}</p>
-                    <p class="text-gray-600">{{ __('اضغط «تصحيح الكل بالذكاء الاصطناعي» لتجميع تسليمات الطلاب النصية (Word .docx وPDF النصي) وإرسالها في دفعات (10 طلاب لكل طلب) بدون إرسال أسماء الطلاب لحماية الخصوصية.') }}</p>
+                    <p class="text-gray-600">{{ __('اضغط «تصحيح الكل بالذكاء الاصطناعي» لتجميع تسليمات الطلاب النصية (Word .docx وPDF النصي) وإرسالها في دفعات (6 طلاب لكل طلب مع تقسيم تلقائي عند الفشل) بدون إرسال أسماء الطلاب لحماية الخصوصية.') }}</p>
                 </div>
                 <div class="bg-white/90 border border-indigo-100 rounded-xl p-3.5">
                     <p class="font-bold text-indigo-900 mb-1">2) {{ __('الصور وPDF المصوّر (مراجعة يدوية)') }}</p>
@@ -141,7 +184,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                     @if ($pendingAiCount > 0)
                         <form method="POST" action="{{ route('assignments.batch-grade', [$subject, $assignment]) }}"
-                              onsubmit="return confirm('{{ __('سيتم إرسال :count تسليم إلى طابور التصحيح الذكي في دفعات (حتى 10 طلاب لكل طلب). الصور والملفات غير النصية ستبقى للمراجعة اليدوية بدون درجات تلقائية. هل تريد البدء؟', ['count' => $pendingAiCount]) }}')">
+                              onsubmit="return confirm('{{ __('سيتم إرسال :count تسليم إلى طابور التصحيح الذكي في دفعات (حتى 6 طلاب لكل طلب مع تقسيم تلقائي عند الفشل). الصور والملفات غير النصية ستبقى للمراجعة اليدوية بدون درجات تلقائية. هل تريد البدء؟', ['count' => $pendingAiCount]) }}')">
                             @csrf
                             <button type="submit" style="background-color:#4f46e5;color:#ffffff;"
                                     class="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold shadow-sm transition hover:opacity-95">

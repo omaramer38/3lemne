@@ -139,6 +139,7 @@
                             @endforeach
                         </div>
                         <p class="text-xs text-slate-500 mt-1">{{ __('يُسمح فقط بالصيغ الآمنة. ملفات DOCX وPDF النصي يدعمها التصحيح الذكي الجماعي، أما الصور وPDF المصوّر وDOC فتُرفع للمراجعة اليدوية فقط (بدون درجات تلقائية).') }}</p>
+                        <p id="extWarning" class="hidden text-xs text-rose-600 font-bold mt-1">{{ __('يجب اختيار صيغة ملف واحدة على الأقل.') }}</p>
                     </div>
                 </div>
 
@@ -187,4 +188,17 @@
             </div>
         </form>
     </div>
+    <script>
+        document.querySelector('form[action*="assignments"]')?.addEventListener('submit', function (e) {
+            const checked = this.querySelectorAll('input[name="allowed_file_types[]"]:checked').length;
+            const warn = document.getElementById('extWarning');
+            if (checked === 0) {
+                e.preventDefault();
+                warn?.classList.remove('hidden');
+                warn?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else {
+                warn?.classList.add('hidden');
+            }
+        });
+    </script>
 @endsection

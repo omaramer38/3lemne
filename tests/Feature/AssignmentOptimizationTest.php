@@ -486,3 +486,74 @@ it('dispatches batch grading job once with cooldown and displays batch button on
 
     Queue::assertPushed(\App\Jobs\BatchGradeAssignmentSubmissionsJob::class, 1);
 });
+
+it('splits failed or incomplete batch via Divide & Conquer and tracks live status in cache', function () {
+    Storage::fake('public');
+    Cache::flush();
+
+    $teacher = makeAssignmentTeacher('dnc@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Math']);
+    $assignment = $subject->assignments()->create([
+        'user_id' => $teacher->id,
+        'title' => 'DnC HW',
+        'model_answer' => '2+2=4',
+        'start_time' => now(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'max_file_size_mb' => 10,
+        'allowed_file_types' => 'txt,pdf',
+    ]);
+
+    $s1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'A', 'phone' => '01040000001']);
+    $s2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'B', 'phone' => '01040000002']);
+    Storage::disk('public')->put('a.txt', 'Answer A is 4');
+    Storage::disk('public')->put('b.txt', 'Answer B is 4');
+
+    $sub1 = AssignmentSubmission::create(['assignment_id' => $assignment->id, 'student_id' => $s1->id, 'file_path' => 'a.txt', 'file_type' => 'txt', 'status' => 'submitted']);
+    $sub2 = AssignmentSubmission::create(['assignment_id' => $assignment->id, 'student_id' => $s2->id, 'file_path' => 'b.txt', 'file_type' => 'txt', 'status' => 'submitted']);
+
+    $callCount = 0;
+    \Illuminate\Support\Facades\Http::fake(function () use (&$callCount, $sub1, $sub2) {
+        $callCount++;
+        if ($callCount === 1) {
+            // First batch call returns truncated/incomplete JSON (only first submission)
+            return \Illuminate\Support\Facades\Http::response([
+                'choices' => [['message' => ['content' => json_encode(['results' => [['id' => $sub1->id, 'score' => 8, 'feedback' => 'جيد']]])]]],
+            ], 200);
+        }
+        // Retry call returns missing second submission
+        return \Illuminate\Support\Facades\Http::response([
+            'choices' => [['message' => ['content' => json_encode(['results' => [['id' => $sub2->id, 'score' => 9, 'feedback' => 'ممتاز']]])]]],
+        ], 200);
+    });
+    config(['services.ai.api_key' => 'test-key']);
+
+    (new \App\Jobs\BatchGradeAssignmentSubmissionsJob($assignment->id))
+        ->handle(app(\App\Services\AssignmentAiGradingService::class));
+
+    expect($callCount)->toBe(2);
+    expect((float) $sub1->fresh()->score)->toBe(8.0);
+    expect((float) $sub2->fresh()->score)->toBe(9.0);
+
+    $status = Cache::get(\App\Jobs\BatchGradeAssignmentSubmissionsJob::statusKey($assignment->id));
+    expect($status['state'])->toBe('completed');
+    expect($status['graded'])->toBe(2);
+
+    $this->actingAs($teacher)
+        ->get(route('assignments.show', [$subject, $assignment]))
+        ->assertOk()
+        ->assertSee('آخر دفعة تصحيح اكتملت');
+});
+
+it('extracts text from FlateDecode compressed PDF streams safely', function () {
+    Storage::fake('public');
+    $pdfTextStream = "BT (Photosynthesis produces oxygen) Tj ET";
+    $compressed = gzcompress($pdfTextStream);
+    $fakePdf = "%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n{$compressed}\nendstream\nendobj\n%%EOF";
+
+    Storage::disk('public')->put('compressed.pdf', $fakePdf);
+    $service = app(\App\Services\AssignmentAiGradingService::class);
+    $extracted = $service->extractTextFromFile(Storage::disk('public')->path('compressed.pdf'), 'pdf');
+
+    expect($extracted)->toContain('Photosynthesis produces oxygen');
+});
