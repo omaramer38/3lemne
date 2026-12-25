@@ -540,7 +540,7 @@
                         <option value="not_watched_video">{{ __('Not watched selected video') }}</option>
                         <option value="watched_video">{{ __('Watched selected video') }}</option>
                     </select>
-                    <button type="button" onclick="resetAnalyticsFilters()" class="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm hover:bg-slate-200">{{ __('Reset Filters') }}</button>
+                    <button type="button" onclick="resetAnalyticsFilters()" class="px-3 py-2 bg-slate-100 text-slate-700 rounded-lg text-sm hover:bg-slate-200 whitespace-nowrap shrink-0">{{ __('Reset Filters') }}</button>
                 </div>
             </div>
 
@@ -556,7 +556,7 @@
                     <p class="mt-2 text-sm text-gray-500">{{ __('Total eligible students across all playlists') }}</p>
                 </div>
                 <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ __('Total Views') }}</span>
+                    <span class="text-xs uppercase tracking-widest text-slate-500">{{ app()->getLocale() === 'ar' ? 'إجمالي المشاهدات' : __('Total Views') }}</span>
                     <p class="mt-4 text-3xl font-bold text-gray-900">{{ $playlistTotals->total_views }}</p>
                     <p class="mt-2 text-sm text-gray-500">{{ __('All videos combined') }}</p>
                 </div>
@@ -617,7 +617,7 @@
                                 <p class="text-xs text-gray-500">{{ __('Out of target audience') }}</p>
                             </div>
                             <div class="bg-slate-50 rounded-2xl p-4 col-span-2 sm:col-span-1">
-                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ __('Total Views') }}</p>
+                                <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ app()->getLocale() === 'ar' ? 'إجمالي المشاهدات' : __('Total Views') }}</p>
                                 <p class="mt-2 text-2xl font-bold text-gray-900">{{ $stats->total_views ?? 0 }}</p>
                                 <p class="text-xs text-gray-500">{{ __('All videos combined') }}</p>
                             </div>
@@ -1248,13 +1248,18 @@ const playlistMaterialCounts = @json($playlistMaterialCounts);
 const playlistLabels = @json($subject->playlists->pluck('name', 'id'));
 
 const analyticsTranslations = {
-    allStudents: '{{ __('All students') }}',
-    noViews: '{{ __('No views') }}',
-    completedAll: '{{ __('Completed all videos') }}',
-    partialProgress: '{{ __('Partial progress') }}',
-    watchedAnyVideos: '{{ __('Watched any videos') }}',
-    watchedPlaylist: '{{ __('Watched selected playlist') }}',
-    watchedVideo: '{{ __('Watched selected video') }}',
+    allStudents: @json(__('All students')),
+    allVideos: @json(app()->getLocale() === 'ar' ? 'كل الفيديوهات' : __('All Videos')),
+    noPlaylist: @json(app()->getLocale() === 'ar' ? 'بدون قائمة تشغيل' : __('No playlist')),
+    noData: @json(app()->getLocale() === 'ar' ? 'لا توجد بيانات' : __('No data')),
+    noStudentsFound: @json(app()->getLocale() === 'ar' ? 'لا يوجد طلاب مطابقون للفلتر' : __('No students found')),
+    videosLabel: @json(app()->getLocale() === 'ar' ? 'فيديو' : __('Videos')),
+    noViews: @json(__('No views')),
+    completedAll: @json(__('Completed all videos')),
+    partialProgress: @json(__('Partial progress')),
+    watchedAnyVideos: @json(__('Watched any videos')),
+    watchedPlaylist: @json(__('Watched selected playlist')),
+    watchedVideo: @json(__('Watched selected video')),
 };
 
 function getStudentById(id) {
