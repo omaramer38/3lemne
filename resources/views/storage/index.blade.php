@@ -100,7 +100,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label for="cleanup_subject_id" class="mb-1.5 block text-xs font-bold app-muted">{{ __('المادة') }}</label>
-                        <select id="cleanup_subject_id" name="subject_id" class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium dark:border-slate-700 dark:bg-slate-900">
+                        <select id="cleanup_subject_id" name="subject_id" class="w-full min-h-[44px] py-2.5 leading-normal rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium dark:border-slate-700 dark:bg-slate-900">
                             <option value="">{{ __('كل موادي') }}</option>
                             @foreach ($subjects as $subject)
                                 <option value="{{ $subject->id }}">{{ $subject->name }}</option>
@@ -109,7 +109,7 @@
                     </div>
                     <div>
                         <label for="cleanup_older_than" class="mb-1.5 block text-xs font-bold app-muted">{{ __('الملفات الأقدم من') }}</label>
-                        <select id="cleanup_older_than" name="older_than_days" required class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium dark:border-slate-700 dark:bg-slate-900">
+                        <select id="cleanup_older_than" name="older_than_days" required class="w-full min-h-[44px] py-2.5 leading-normal rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium dark:border-slate-700 dark:bg-slate-900">
                             <option value="365">{{ __('12 شهر (مناسب للثانوية العامة)') }}</option>
                             <option value="180">{{ __('6 شهور (نهاية الترم)') }}</option>
                             <option value="90">{{ __('3 شهور') }}</option>

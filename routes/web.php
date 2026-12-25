@@ -257,7 +257,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/subjects/{subject}/quizzes/{quiz}/issue-certificates', [\App\Http\Controllers\CertificateController::class, 'issueFromQuiz'])->name('quizzes.issue-certificates')->middleware('throttle:10,1');
 
             // Teacher-scoped Parent PDF Report for one student in one subject
-            Route::get('/subjects/{subject}/students/{student}/report-pdf', [\App\Http\Controllers\CertificateController::class, 'subjectStudentReportPdf'])->name('subject.students.report-pdf');
+            Route::get('/subjects/{subject}/students/{student}/report-pdf', [\App\Http\Controllers\CertificateController::class, 'subjectStudentReportPdf'])->name('subject.students.report-pdf')->middleware('throttle:15,1');
 
             // Teacher Storage Management & Safe Cleanup
             Route::get('/storage-management', [\App\Http\Controllers\StorageCleanupController::class, 'index'])->name('storage.index');

@@ -37,7 +37,7 @@ class StorageCleanupController extends Controller
         // 1. Materials storage per subject (1 query)
         $materialsBySubject = $subjectIds->isNotEmpty()
             ? Material::whereIn('subject_id', $subjectIds)
-                ->where('file_type', '!=', 'youtube_video')
+                ->whereNotIn('file_type', ['youtube_video', 'bunny_video'])
                 ->whereNotNull('file_size_bytes')
                 ->selectRaw('subject_id, COUNT(*) as files_count, COALESCE(SUM(file_size_bytes), 0) as total_bytes')
                 ->groupBy('subject_id')
@@ -185,13 +185,18 @@ class StorageCleanupController extends Controller
         $query->select(['id', 'file_path', 'file_size_kb'])
             ->chunkById(100, function ($submissions) use (&$deletedCount, &$freedKb) {
                 $ids = [];
+                $paths = [];
                 foreach ($submissions as $submission) {
-                    if ($submission->file_path && Storage::disk('public')->exists($submission->file_path)) {
-                        Storage::disk('public')->delete($submission->file_path);
+                    if ($submission->file_path) {
+                        $paths[] = $submission->file_path;
                     }
                     $freedKb += (int) ($submission->file_size_kb ?? 0);
                     $ids[] = $submission->id;
                     $deletedCount++;
+                }
+
+                if (!empty($paths)) {
+                    Storage::disk('public')->delete($paths);
                 }
 
                 if (!empty($ids)) {
@@ -229,12 +234,17 @@ class StorageCleanupController extends Controller
             ->select(['id', 'pdf_path'])
             ->chunkById(100, function ($certs) use (&$cleared) {
                 $ids = [];
+                $paths = [];
                 foreach ($certs as $cert) {
-                    if ($cert->pdf_path && Storage::disk('local')->exists($cert->pdf_path)) {
-                        Storage::disk('local')->delete($cert->pdf_path);
+                    if ($cert->pdf_path) {
+                        $paths[] = $cert->pdf_path;
                     }
                     $ids[] = $cert->id;
                     $cleared++;
+                }
+
+                if (!empty($paths)) {
+                    Storage::disk('local')->delete($paths);
                 }
 
                 if (!empty($ids)) {
