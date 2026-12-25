@@ -145,19 +145,76 @@
                 </p>
             </div>
         @else
-            <div class="space-y-5">
-                @foreach ($questionsData as $index => $data)
+            @php
+                $denominator = max($totalParticipants, 1);
+                $questionsWithMeta = $questionsData->values()->map(function ($q, $i) use ($denominator) {
+                    $q->order_number = $i + 1;
+                    $q->success_rate = min(($q->correct_count / $denominator) * 100, 100);
+                    return $q;
+                });
+                $hardestQuestions = $questionsWithMeta
+                    ->filter(fn ($q) => $q->incorrect_count > 0 || $q->unanswered_count > 0)
+                    ->sortBy('success_rate')
+                    ->take(3)
+                    ->values();
+            @endphp
+
+            @if ($hardestQuestions->isNotEmpty())
+                <div class="bg-white rounded-2xl border border-rose-200 shadow-sm p-4 sm:p-5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="p-2 rounded-xl bg-rose-50 text-rose-600 shrink-0">
+                                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+                            </span>
+                            <div>
+                                <h2 class="text-sm sm:text-base font-black text-slate-900">
+                                    {{ $isAr ? 'أصعب الأسئلة (يُنصح بمراجعتها في الحصة القادمة)' : __('Hardest Questions (Recommended for Review)') }}
+                                </h2>
+                                <p class="text-xs text-slate-500">
+                                    {{ $isAr ? 'اضغط على أي سؤال للانتقال مباشرة إلى تفاصيله.' : __('Click any question to jump to its breakdown.') }}
+                                </p>
+                            </div>
+                        </div>
+                        <button type="button" id="toggleAnalysisSortBtn"
+                                onclick="toggleAnalysisSort()"
+                                data-mode="default"
+                                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition whitespace-nowrap">
+                            <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
+                            <span id="toggleAnalysisSortLabel">{{ $isAr ? 'ترتيب: الأصعب أولاً' : __('Sort: Hardest First') }}</span>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        @foreach ($hardestQuestions as $hq)
+                            <a href="#analysis-q-{{ $hq->id }}"
+                               class="block rounded-xl border border-rose-100 bg-rose-50/50 hover:bg-rose-50 p-3 transition">
+                                <div class="flex items-center justify-between gap-2 mb-1">
+                                    <span class="text-xs font-black text-rose-700">{{ __('Question #') }}{{ $hq->order_number }}</span>
+                                    <span class="text-xs font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700" dir="ltr">
+                                        {{ round($hq->success_rate, 0) }}%
+                                    </span>
+                                </div>
+                                <p class="text-xs font-semibold text-slate-800 line-clamp-2">{{ $hq->text }}</p>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
+            <div id="analysisQuestionsList" class="space-y-5">
+                @foreach ($questionsWithMeta as $data)
                     @php
                         $isEssay = ($data->type ?? 'multiple_choice') === 'essay';
-                        $denominator = max($totalParticipants, 1);
-                        $successRate = min(($data->correct_count / $denominator) * 100, 100);
+                        $successRate = $data->success_rate;
                     @endphp
-                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+                    <div id="analysis-q-{{ $data->id }}"
+                         data-order="{{ $data->order_number }}"
+                         data-rate="{{ round($successRate, 4) }}"
+                         class="analysis-q-card bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
                         <div class="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70">
                             <div class="qa-q-head">
                                 <div class="min-w-0 flex-1">
                                     <div class="flex flex-wrap items-center gap-2 mb-1">
-                                        <span class="text-xs font-black text-indigo-600">{{ __('Question #') }}{{ $index + 1 }}</span>
+                                        <span class="text-xs font-black text-indigo-600">{{ __('Question #') }}{{ $data->order_number }}</span>
                                         <span class="text-xs font-bold px-2 py-0.5 rounded-full {{ $isEssay ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700' }}">
                                             {{ $isEssay ? ($isAr ? 'مقالي' : 'Essay') : ($isAr ? 'اختيار من متعدد' : 'MCQ') }}
                                         </span>
@@ -249,4 +306,29 @@
             </div>
         @endif
     </div>
+
+    <script>
+        function toggleAnalysisSort() {
+            const list = document.getElementById('analysisQuestionsList');
+            const btn = document.getElementById('toggleAnalysisSortBtn');
+            const label = document.getElementById('toggleAnalysisSortLabel');
+            if (!list || !btn || !label) return;
+
+            const cards = Array.from(list.querySelectorAll('.analysis-q-card'));
+            const nextMode = btn.dataset.mode === 'hardest' ? 'default' : 'hardest';
+            btn.dataset.mode = nextMode;
+
+            cards.sort((a, b) => {
+                if (nextMode === 'hardest') {
+                    return parseFloat(a.dataset.rate) - parseFloat(b.dataset.rate);
+                }
+                return parseInt(a.dataset.order, 10) - parseInt(b.dataset.order, 10);
+            });
+
+            cards.forEach(card => list.appendChild(card));
+            label.textContent = nextMode === 'hardest'
+                ? @json($isAr ? 'ترتيب: الطبيعي للاختبار' : __('Sort: Default Order'))
+                : @json($isAr ? 'ترتيب: الأصعب أولاً' : __('Sort: Hardest First'));
+        }
+    </script>
 @endsection

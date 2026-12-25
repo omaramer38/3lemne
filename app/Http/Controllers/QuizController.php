@@ -1195,6 +1195,13 @@ class QuizController extends Controller
 
         $attempt->recalculateAndSave();
 
+        // Invalidate cached analysis immediately so manual essay grading reflects right away
+        Cache::forget("quiz_analysis:{$quiz->id}:group:all");
+        $groupIdsForCache = $subject->groups()->pluck('id');
+        foreach ($groupIdsForCache as $gid) {
+            Cache::forget("quiz_analysis:{$quiz->id}:group:{$gid}");
+        }
+
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
