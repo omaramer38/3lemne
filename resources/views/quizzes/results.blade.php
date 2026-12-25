@@ -120,7 +120,8 @@
             .quiz-results-filters .qr-actions {
                 grid-column: 1 / -1;
             }
-            .quiz-results-filters .qr-ctrl {
+            .quiz-results-filters .qr-ctrl,
+            #issueCertificatesForm .qr-ctrl {
                 height: 44px !important;
                 min-height: 44px !important;
                 width: 100%;
@@ -129,7 +130,8 @@
                 padding-bottom: 0 !important;
                 line-height: 1.4 !important;
             }
-            .quiz-results-filters select.qr-ctrl {
+            .quiz-results-filters select.qr-ctrl,
+            #issueCertificatesForm select.qr-ctrl {
                 padding-inline-start: 12px !important;
                 padding-inline-end: 30px !important;
             }
@@ -231,7 +233,7 @@
                             <div>
                                 <label for="cert_template_id" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('قالب الشهادة') }}</label>
                                 <select id="cert_template_id" name="certificate_template_id" required
-                                        class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="qr-ctrl w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                     @foreach($certificateTemplates as $tpl)
                                         <option value="{{ $tpl->id }}">{{ $tpl->title }}</option>
                                     @endforeach
@@ -240,7 +242,7 @@
                             <div>
                                 <label for="cert_min_mode" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('المعيار') }}</label>
                                 <select id="cert_min_mode" name="min_mode"
-                                        class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="qr-ctrl w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                     <option value="percent">{{ __('نسبة مئوية (%)') }}</option>
                                     <option value="score">{{ __('درجة خام من') }} {{ number_format((float) $quiz->total_score, 1) }}</option>
                                 </select>
@@ -248,12 +250,12 @@
                             <div>
                                 <label for="cert_min_value" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('الحد الأدنى') }}</label>
                                 <input id="cert_min_value" type="number" name="min_value" step="0.5" min="0" max="100" value="90" required dir="ltr"
-                                       class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 text-start">
+                                       class="qr-ctrl w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 text-start">
                             </div>
                             <div>
                                 <label for="cert_score_format" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">{{ __('عرض الدرجة بالشهادة') }}</label>
                                 <select id="cert_score_format" name="score_format"
-                                        class="w-full h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="qr-ctrl w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                     <option value="both">{{ __('الدرجة + النسبة') }}</option>
                                     <option value="fraction">{{ __('الدرجة فقط') }}</option>
                                     <option value="percent">{{ __('النسبة % فقط') }}</option>
