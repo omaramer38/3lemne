@@ -32,15 +32,15 @@
             </div>
         </div>
 
-        <!-- Search & Status Filter (explicit grid so select never crushes search input) -->
+        <!-- Search & Status Filter (uses standard compiled grid classes so no Vite rebuild is required) -->
         <form method="GET" action="{{ route('quizzes.index', $subject) }}"
-              class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_180px_auto] gap-3 items-center">
-            <div class="min-w-0">
+              class="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+            <div class="md:col-span-7 min-w-0">
                 <input type="text" name="q" value="{{ $search ?? '' }}" autocomplete="off"
                        placeholder="{{ $isAr ? 'ابحث باسم الاختبار أو الوصف...' : __('Search quizzes...') }}"
                        class="w-full min-w-0 px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
             </div>
-            <div class="min-w-0">
+            <div class="md:col-span-3 min-w-0">
                 <select name="status"
                         class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
                     <option value="all" @selected(($status ?? 'all') === 'all')>{{ $isAr ? 'كل الحالات' : __('All Statuses') }}</option>
@@ -49,14 +49,14 @@
                     <option value="ended" @selected(($status ?? 'all') === 'ended')>{{ $isAr ? 'منتهي' : __('Ended') }}</option>
                 </select>
             </div>
-            <div class="flex gap-2">
+            <div class="md:col-span-2 flex gap-2">
                 <button type="submit"
-                        class="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
+                        class="w-full px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold transition whitespace-nowrap">
                     {{ $isAr ? 'بحث' : __('Search') }}
                 </button>
                 @if (!empty($search) || (($status ?? 'all') !== 'all'))
                     <a href="{{ route('quizzes.index', $subject) }}"
-                       class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition whitespace-nowrap">
+                       class="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-bold transition whitespace-nowrap">
                         {{ $isAr ? 'إعادة' : __('Reset') }}
                     </a>
                 @endif
@@ -118,19 +118,19 @@
                                 }
                             @endphp
                             <tr class="hover:bg-gray-50/70 transition">
-                                <td class="px-4 py-3.5 max-w-[200px]">
+                                <td class="px-4 py-3.5 max-w-xs">
                                     <p class="font-bold text-sm text-gray-900 truncate" title="{{ $quiz->title }}">{{ $quiz->title }}</p>
-                                    <p class="text-[11px] text-gray-500 truncate mt-0.5">
+                                    <p class="text-xs text-gray-500 truncate mt-0.5">
                                         {{ filled($quiz->description) ? Str::limit($quiz->description, 45) : __('No description') }}
                                     </p>
                                 </td>
                                 <td class="px-3 py-3.5 text-center whitespace-nowrap">
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-bold {{ $badgeClass }}">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-bold {{ $badgeClass }}">
                                         {{ $badgeText }}
                                     </span>
                                 </td>
                                 <td class="px-3 py-3.5 text-xs whitespace-nowrap">
-                                    <div class="flex items-center justify-center gap-1.5">
+                                    <div class="flex items-center justify-center gap-1.5 {{ $badgeText === ($isAr ? 'منتهي' : __('Ended')) ? 'opacity-60' : '' }}">
                                         <a href="{{ $quiz->public_url }}" target="_blank" rel="noopener noreferrer"
                                            class="text-sky-600 hover:text-sky-700 font-semibold">
                                             {{ __('Open') }}
@@ -138,19 +138,19 @@
                                         <button type="button"
                                                 data-link="{{ $quiz->public_url }}"
                                                 onclick="copyQuizLink(this.dataset.link)"
-                                                class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-sky-100 text-sky-700 hover:bg-sky-200 transition">
+                                                class="text-xs font-bold px-2 py-0.5 rounded-md bg-sky-100 text-sky-700 hover:bg-sky-200 transition">
                                             {{ __('Copy') }}
                                         </button>
                                     </div>
                                 </td>
-                                <td class="px-3 py-3.5 text-xs text-gray-600 max-w-[140px]">
+                                <td class="px-3 py-3.5 text-xs text-gray-600">
                                     @if ($quiz->groups->isNotEmpty())
                                         <span class="line-clamp-2">{{ $quiz->groups->pluck('name')->join(', ') }}</span>
                                     @else
                                         <span>{{ __('All groups') }}</span>
                                     @endif
                                 </td>
-                                <td class="px-3 py-3.5 text-[11px] text-gray-600 whitespace-nowrap">
+                                <td class="px-3 py-3.5 text-xs text-gray-600 whitespace-nowrap">
                                     <div class="flex items-center gap-1">
                                         <span class="text-gray-400">{{ $isAr ? 'من:' : 'From:' }}</span>
                                         <span dir="ltr" class="font-medium text-gray-700">{{ $effectiveStart?->format('d/m/Y H:i') ?? '—' }}</span>
