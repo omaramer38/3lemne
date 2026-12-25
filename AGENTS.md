@@ -36,3 +36,7 @@ Fall back to Grep/Glob/Read **only** when the graph doesn't cover what you need.
 2. Use `detect_changes` for code review.
 3. Use `get_affected_flows` to understand impact.
 4. Use `query_graph` pattern="tests_for" to check coverage.
+
+## SaaS Engineering Standards (Mandatory)
+
+Always follow the project skill `.agents/skills/3lemne-saas-standards/SKILL.md` for every feature, bug fix, and review: strict tenant/ownership isolation, no XSS/DoS/unbounded uploads, zero N+1 queries or RAM bombs, dual-environment caching (database/file on Hostinger and Redis on VPS), cohesive business logic, RTL/Arabic localization, and Pest verification tests.

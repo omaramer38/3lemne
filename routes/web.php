@@ -248,13 +248,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             // Teacher Certificates Builder & Issuing
             Route::get('/certificates', [\App\Http\Controllers\CertificateController::class, 'index'])->name('certificates.index');
-            Route::post('/certificates', [\App\Http\Controllers\CertificateController::class, 'store'])->name('certificates.store');
+            Route::post('/certificates', [\App\Http\Controllers\CertificateController::class, 'store'])->name('certificates.store')->middleware('throttle:10,1');
             Route::get('/certificates/{template}/edit', [\App\Http\Controllers\CertificateController::class, 'edit'])->name('certificates.edit');
-            Route::put('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'update'])->name('certificates.update');
+            Route::put('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'update'])->name('certificates.update')->middleware('throttle:20,1');
             Route::get('/certificates/{template}/background', [\App\Http\Controllers\CertificateController::class, 'background'])->name('certificates.background');
-            Route::delete('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'destroy'])->name('certificates.destroy');
-            Route::post('/certificates/{template}/issue', [\App\Http\Controllers\CertificateController::class, 'issue'])->name('certificates.issue');
-            Route::post('/subjects/{subject}/quizzes/{quiz}/issue-certificates', [\App\Http\Controllers\CertificateController::class, 'issueFromQuiz'])->name('quizzes.issue-certificates');
+            Route::delete('/certificates/{template}', [\App\Http\Controllers\CertificateController::class, 'destroy'])->name('certificates.destroy')->middleware('throttle:20,1');
+            Route::post('/certificates/{template}/issue', [\App\Http\Controllers\CertificateController::class, 'issue'])->name('certificates.issue')->middleware('throttle:10,1');
+            Route::post('/subjects/{subject}/quizzes/{quiz}/issue-certificates', [\App\Http\Controllers\CertificateController::class, 'issueFromQuiz'])->name('quizzes.issue-certificates')->middleware('throttle:10,1');
 
             // Teacher-scoped Parent PDF Report for one student in one subject
             Route::get('/subjects/{subject}/students/{student}/report-pdf', [\App\Http\Controllers\CertificateController::class, 'subjectStudentReportPdf'])->name('subject.students.report-pdf');

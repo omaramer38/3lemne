@@ -39,9 +39,26 @@ class CertificateController extends Controller
             ->latest('issued_at')
             ->paginate(20);
 
+        // Map per-teacher student_name overrides in 1 batch query (no N+1)
+        $studentNamesByKey = [];
+        $certStudentIds = $certificates->getCollection()->pluck('student_id')->filter()->unique()->all();
+        $certSubjectIds = $certificates->getCollection()->pluck('subject_id')->filter()->unique()->all();
+        if (! empty($certStudentIds) && ! empty($certSubjectIds)) {
+            $overrides = DB::table('student_subjects')
+                ->whereIn('student_id', $certStudentIds)
+                ->whereIn('subject_id', $certSubjectIds)
+                ->whereNotNull('student_name')
+                ->get(['student_id', 'subject_id', 'student_name']);
+            foreach ($overrides as $ov) {
+                if ($ov->student_name !== '') {
+                    $studentNamesByKey[$ov->subject_id . ':' . $ov->student_id] = $ov->student_name;
+                }
+            }
+        }
+
         $subjects = Subject::where('user_id', $teacher->id)->orderBy('name')->get(['id', 'name']);
 
-        return view('certificates.index', compact('templates', 'certificates', 'subjects'));
+        return view('certificates.index', compact('templates', 'certificates', 'subjects', 'studentNamesByKey'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -55,7 +72,13 @@ class CertificateController extends Controller
                 Rule::exists('subjects', 'id')->where(fn ($q) => $q->where('user_id', $teacher->id)),
             ],
             'orientation' => ['required', 'in:landscape,portrait'],
-            'background' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:6144'],
+            'background' => [
+                'required',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:6144',
+                'dimensions:max_width=4000,max_height=4000',
+            ],
         ]);
 
         $path = $request->file('background')->store("certificate-templates/{$teacher->id}", 'local');
@@ -157,13 +180,18 @@ class CertificateController extends Controller
             'teacher_color' => $validated['teacher_color'],
         ]);
 
-        // Invalidate cached PDFs for this template so downloads reflect the new layout
-        $template->certificates()->whereNotNull('pdf_path')->each(function (StudentCertificate $cert) {
-            if ($cert->pdf_path && Storage::disk('local')->exists($cert->pdf_path)) {
-                Storage::disk('local')->delete($cert->pdf_path);
-            }
-            $cert->update(['pdf_path' => null]);
-        });
+        // Batch-invalidate cached PDFs (1 delete call + 1 SQL UPDATE instead of N+1 loop!)
+        $pdfPaths = $template->certificates()
+            ->whereNotNull('pdf_path')
+            ->pluck('pdf_path')
+            ->filter()
+            ->values()
+            ->all();
+
+        if (! empty($pdfPaths)) {
+            Storage::disk('local')->delete($pdfPaths);
+            $template->certificates()->whereNotNull('pdf_path')->update(['pdf_path' => null]);
+        }
 
         return back()->with('success', app()->getLocale() === 'ar'
             ? 'تم حفظ إعدادات وأماكن النصوص على الشهادة بنجاح.'
@@ -175,14 +203,28 @@ class CertificateController extends Controller
         abort_unless($template->user_id === Auth::id(), 403);
         abort_unless(Storage::disk('local')->exists($template->background_path), 404);
 
-        return Storage::disk('local')->response($template->background_path);
+        return Storage::disk('local')->response($template->background_path, null, [
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
     }
 
     public function destroy(CertificateTemplate $template): RedirectResponse
     {
         abort_unless($template->user_id === Auth::id(), 403);
 
-        if (Storage::disk('local')->exists($template->background_path)) {
+        // Batch-delete orphaned generated PDFs belonging to this template
+        $pdfPaths = $template->certificates()
+            ->whereNotNull('pdf_path')
+            ->pluck('pdf_path')
+            ->filter()
+            ->values()
+            ->all();
+
+        if (! empty($pdfPaths)) {
+            Storage::disk('local')->delete($pdfPaths);
+        }
+
+        if ($template->background_path && Storage::disk('local')->exists($template->background_path)) {
             Storage::disk('local')->delete($template->background_path);
         }
 
@@ -198,7 +240,7 @@ class CertificateController extends Controller
         abort_unless($template->user_id === Auth::id(), 403);
 
         $validated = $request->validate([
-            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids' => ['required', 'array', 'min:1', 'max:500'],
             'student_ids.*' => ['integer', 'exists:students,id'],
             'score_text' => ['nullable', 'string', 'max:100'],
             'subject_id' => [

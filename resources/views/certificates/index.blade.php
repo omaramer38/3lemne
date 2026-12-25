@@ -56,7 +56,7 @@
             @forelse($templates as $template)
                 <div class="surface-card overflow-hidden rounded-[1.5rem] flex flex-col">
                     <div class="relative aspect-[16/10] bg-slate-100 dark:bg-slate-900">
-                        <img src="{{ route('certificates.background', $template) }}" alt="{{ $template->title }}" class="h-full w-full object-cover">
+                        <img src="{{ route('certificates.background', $template) }}" alt="{{ $template->title }}" loading="lazy" class="h-full w-full object-cover">
                     </div>
                     <div class="p-4 flex-1 flex flex-col justify-between gap-3">
                         <div>
@@ -107,7 +107,7 @@
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     @forelse($certificates as $cert)
                         <tr>
-                            <td class="px-5 py-3.5 font-bold app-title">{{ $cert->student?->full_name }}</td>
+                            <td class="px-5 py-3.5 font-bold app-title">{{ $studentNamesByKey[$cert->subject_id . ':' . $cert->student_id] ?? $cert->student?->full_name }}</td>
                             <td class="px-5 py-3.5 app-muted">{{ $cert->title }}</td>
                             <td class="px-5 py-3.5 app-muted">{{ $cert->subject?->name ?? '—' }}</td>
                             <td class="px-5 py-3.5 font-bold text-indigo-600 dark:text-indigo-400">{{ $cert->score_text ?? '—' }}</td>
