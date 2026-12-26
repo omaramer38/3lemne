@@ -317,21 +317,34 @@ class CertificateController extends Controller
         }
 
         $issued = DB::transaction(function () use ($allowedStudentIds, $template, $subjectId, $validated) {
-            $created = [];
+            $now = now();
+            $teacherId = Auth::id();
+            $codes = [];
+            $rows = [];
+
             foreach ($allowedStudentIds as $studentId) {
-                $created[] = StudentCertificate::create([
+                $code = 'CERT-' . strtoupper(Str::random(10));
+                $codes[] = $code;
+                $rows[] = [
                     'certificate_template_id' => $template->id,
-                    'teacher_id' => Auth::id(),
+                    'teacher_id' => $teacherId,
                     'student_id' => $studentId,
                     'subject_id' => $subjectId,
                     'title' => $template->title,
                     'score_text' => $validated['score_text'] ?? null,
-                    'issued_code' => 'CERT-' . strtoupper(Str::random(10)),
-                    'issued_at' => now(),
-                ]);
+                    'issued_code' => $code,
+                    'issued_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
             }
 
-            return $created;
+            // Batch insert avoids N+1 single-row INSERTs when issuing to a full class
+            StudentCertificate::insert($rows);
+
+            return StudentCertificate::where('teacher_id', $teacherId)
+                ->whereIn('issued_code', $codes)
+                ->get(['id', 'student_id']);
         });
 
         foreach ($issued as $certificate) {
