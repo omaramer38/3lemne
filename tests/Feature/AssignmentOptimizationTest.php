@@ -559,3 +559,36 @@ it('extracts text from FlateDecode compressed PDF streams safely', function () {
 
     expect($extracted)->toContain('Photosynthesis produces oxygen');
 });
+
+it('displays a group-scoped assignment show page without wherePivotIn SQL error', function () {
+    $teacher = makeAssignmentTeacher('group-assign@example.com');
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Biology', 'description' => 'Bio']);
+    $groupA = $subject->groups()->create(['name' => 'Group A']);
+    $groupB = $subject->groups()->create(['name' => 'Group B']);
+
+    $sA = Student::create(['user_id' => $teacher->id, 'full_name' => 'Alice Group A', 'phone' => '01050000001']);
+    $sB = Student::create(['user_id' => $teacher->id, 'full_name' => 'Bob Group B', 'phone' => '01050000002']);
+
+    $subject->students()->attach([
+        $sA->id => ['group_id' => $groupA->id, 'student_name' => 'Alice Group A'],
+        $sB->id => ['group_id' => $groupB->id, 'student_name' => 'Bob Group B'],
+    ]);
+
+    $assignment = Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Group A Homework',
+        'start_time' => now()->subHour(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'is_active' => true,
+    ]);
+    $assignment->groups()->sync([$groupA->id]);
+
+    $response = $this->actingAs($teacher)
+        ->get(route('assignments.show', [$subject, $assignment]));
+
+    $response->assertOk();
+    $response->assertSee('Alice Group A');
+    $response->assertDontSee('Bob Group B');
+});

@@ -182,8 +182,8 @@ class AssignmentController extends Controller
         // Paginated eligible students with per-teacher pivot name override (eliminates N+1 and RAM bloat)
         $targetGroupIds = $assignment->groups->pluck('id')->all();
         $eligibleStudents = $subject->students()
-            ->when(!empty($targetGroupIds), fn ($q) => $q->wherePivotIn('group_id', $targetGroupIds))
-            ->orderBy('full_name')
+            ->when(!empty($targetGroupIds), fn ($q) => $q->whereIn('student_subjects.group_id', $targetGroupIds))
+            ->orderBy('students.full_name')
             ->paginate(30)
             ->withQueryString();
 
