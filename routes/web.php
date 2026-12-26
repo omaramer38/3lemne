@@ -35,7 +35,7 @@ Route::view('/terms-of-service', 'pages.terms')->name('terms');
 // ─── Student Auth (phone + password login directly on students table) ────────
 Route::middleware('guest:student')->group(function () {
     Route::get('/student/login', [StudentAuthController::class, 'showLogin'])->name('student.login');
-    Route::post('/student/login', [StudentAuthController::class, 'login'])->middleware('throttle:5,1');
+    Route::post('/student/login', [StudentAuthController::class, 'login'])->middleware('throttle:30,1');
 });
 Route::post('/student/logout', [StudentAuthController::class, 'logout'])->name('student.logout')->middleware('auth:student');
 

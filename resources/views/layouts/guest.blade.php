@@ -1,7 +1,7 @@
 @php
     $locale = app()->getLocale();
     $isRtl = $locale === 'ar';
-    $theme = session('theme', optional(auth()->user())->theme ?? 'light');
+    $theme = session('theme', optional(auth()->user() ?? auth('student')->user())->theme ?? 'light');
     $isDark = $theme === 'dark';
 @endphp
 <!DOCTYPE html>
@@ -44,10 +44,10 @@
                     <div class="hidden lg:block">
                         <div class="max-w-xl">
                             <div class="inline-flex rounded-full border border-indigo-200/70 bg-indigo-50/90 px-4 py-2 text-xs font-bold text-indigo-700 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-300">
-                                {{ __('Arabic and English ready') }}
+                                {{ $badge ?? __('Arabic and English ready') }}
                             </div>
-                            <h1 class="app-title mt-6 text-4xl font-black leading-tight">{{ __('A cleaner dashboard experience in light and dark mode.') }}</h1>
-                            <p class="app-muted mt-4 text-base leading-8">{{ __('Move between your pages with clearer colors, calmer backgrounds, and typography that works naturally in both Arabic and English.') }}</p>
+                            <h1 class="app-title mt-6 text-4xl font-black leading-tight">{{ $headline ?? __('A cleaner dashboard experience in light and dark mode.') }}</h1>
+                            <p class="app-muted mt-4 text-base leading-8">{{ $description ?? __('Move between your pages with clearer colors, calmer backgrounds, and typography that works naturally in both Arabic and English.') }}</p>
                         </div>
                     </div>
 
