@@ -136,12 +136,14 @@ class GroupController extends Controller
             $group->delete();
         });
 
-        // Clear stale cached quiz analytics & live counters affected by the deleted group
+        // Clear stale cached quiz analytics, live counters, & student hub shared cache
         foreach ($affectedQuizIds as $quizId) {
             Cache::forget("quiz_analysis:{$quizId}:group:{$groupId}");
             Cache::forget("quiz_analysis:{$quizId}:group:all");
         }
         Cache::forget("teacher_live_quizzes:{$teacherId}");
+        \App\Services\StudentPortalCache::forgetSubjectQuizzes((int) $subject->id);
+        \App\Services\StudentPortalCache::forgetSubjectAssignments((int) $subject->id);
 
         return redirect()
             ->to(route('subjects.show', $subject) . '#groups')

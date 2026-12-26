@@ -7,13 +7,17 @@ use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\Subject;
 use App\Services\StudentPortalCache;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class StudentDashboardController extends Controller
 {
-    // ─── Main dashboard: list of teachers/subjects ────────────────────────────
+    private const MAX_HUB_DISPLAY_ITEMS = 30;
+    private const MAX_HUB_GRADES = 20;
+
+    // ─── Main dashboard: single-request student hub with instant client-side tabs ──
 
     public function index(): View
     {
@@ -29,14 +33,24 @@ class StudentDashboardController extends Controller
             ->get();
 
         $subjectIds = $subjects->pluck('id');
+        $subjectsById = $subjects->keyBy('id');
+        $studentGroupsBySubject = $subjects->mapWithKeys(
+            fn ($s) => [(int) $s->id => $s->pivot?->group_id ? (int) $s->pivot->group_id : null]
+        );
+
         $attemptCounts = collect();
         $pendingAssignmentCounts = collect();
         $upcomingQuizCounts = collect();
 
+        $hubQuizzes = collect();
+        $hubAssignments = collect();
+        $hubGrades = collect();
+        $averageGradePct = null;
+
         if ($subjectIds->isNotEmpty()) {
             $now = now();
 
-            // Count completed, non-absent quiz attempts per subject (single SQL JOIN aggregate)
+            // Accurate SQL aggregate counts (covers ALL history, zero memory bomb)
             $attemptCounts = QuizAttempt::query()
                 ->join('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
                 ->where('quiz_attempts.student_id', $student->id)
@@ -50,7 +64,6 @@ class StudentDashboardController extends Controller
                 ->groupBy('quizzes.subject_id')
                 ->pluck('total', 'subject_id');
 
-            // Count pending assignments per subject via direct JOIN
             $pendingAssignmentCounts = AssignmentSubmission::query()
                 ->join('assignments', 'assignments.id', '=', 'assignment_submissions.assignment_id')
                 ->where('assignment_submissions.student_id', $student->id)
@@ -61,7 +74,6 @@ class StudentDashboardController extends Controller
                 ->groupBy('assignments.subject_id')
                 ->pluck('total', 'subject_id');
 
-            // Per-subject upcoming/live untaken quizzes strictly scoped to this student's group_id
             $upcomingQuizCounts = Quiz::query()
                 ->whereIn('quizzes.subject_id', $subjectIds)
                 ->where('quizzes.is_active', true)
@@ -73,7 +85,6 @@ class StudentDashboardController extends Controller
                         ->where('quiz_attempts.is_completed', true);
                 })
                 ->where(function ($q) use ($student, $now) {
-                    // Case 1: Quiz is open to ALL groups in the subject
                     $q->where(function ($allGroups) use ($now) {
                         $allGroups->where('quizzes.end_time', '>=', $now)
                             ->whereNotExists(function ($sub) {
@@ -82,7 +93,6 @@ class StudentDashboardController extends Controller
                                     ->whereColumn('group_quiz.quiz_id', 'quizzes.id');
                             });
                     })
-                    // Case 2: Quiz is assigned to specific groups including this student's group in this subject
                     ->orWhereExists(function ($sub) use ($student, $now) {
                         $sub->select(DB::raw(1))
                             ->from('group_quiz')
@@ -98,6 +108,209 @@ class StudentDashboardController extends Controller
                 ->selectRaw('quizzes.subject_id, COUNT(*) as total')
                 ->groupBy('quizzes.subject_id')
                 ->pluck('total', 'subject_id');
+
+            // ─── Shared Subject Caches (1 DB read serves ALL 2,000+ students!) ───
+            $eligibleRawQuizzes = collect();
+            $eligibleRawAssignments = collect();
+
+            foreach ($subjectIds as $subjectId) {
+                $groupId = $studentGroupsBySubject->get((int) $subjectId);
+
+                foreach (StudentPortalCache::subjectQuizzes((int) $subjectId) as $quizRow) {
+                    $groups = $quizRow['groups'] ?? [];
+                    if (! empty($groups)) {
+                        if (! $groupId || ! array_key_exists($groupId, $groups)) {
+                            continue;
+                        }
+                        $windowStart = $groups[$groupId]['start_time'] ?? $quizRow['start_time'];
+                        $windowEnd = $groups[$groupId]['end_time'] ?? $quizRow['end_time'];
+                    } else {
+                        $windowStart = $quizRow['start_time'];
+                        $windowEnd = $quizRow['end_time'];
+                    }
+
+                    $quizRow['window_start'] = $windowStart ? Carbon::parse($windowStart) : null;
+                    $quizRow['window_end'] = $windowEnd ? Carbon::parse($windowEnd) : null;
+                    $eligibleRawQuizzes->push($quizRow);
+                }
+
+                foreach (StudentPortalCache::subjectAssignments((int) $subjectId) as $assignmentRow) {
+                    $groupIds = $assignmentRow['group_ids'] ?? [];
+                    if (! empty($groupIds) && (! $groupId || ! in_array($groupId, $groupIds, true))) {
+                        continue;
+                    }
+                    $assignmentRow['start_at'] = $assignmentRow['start_time'] ? Carbon::parse($assignmentRow['start_time']) : null;
+                    $assignmentRow['due_at'] = $assignmentRow['due_time'] ? Carbon::parse($assignmentRow['due_time']) : null;
+                    $eligibleRawAssignments->push($assignmentRow);
+                }
+            }
+
+            // Minimal per-student overlay queries (strictly scoped to cached IDs)
+            $quizIds = $eligibleRawQuizzes->pluck('id')->all();
+            $attemptsByQuiz = empty($quizIds)
+                ? collect()
+                : QuizAttempt::query()
+                    ->where('student_id', $student->id)
+                    ->whereIn('quiz_id', $quizIds)
+                    ->get(['id', 'quiz_id', 'score', 'is_completed', 'status', 'submitted_at'])
+                    ->keyBy('quiz_id');
+
+            $assignmentIds = $eligibleRawAssignments->pluck('id')->all();
+            $submissionsByAssignment = empty($assignmentIds)
+                ? collect()
+                : AssignmentSubmission::query()
+                    ->where('student_id', $student->id)
+                    ->whereIn('assignment_id', $assignmentIds)
+                    ->get(['id', 'assignment_id', 'status', 'score', 'submitted_at'])
+                    ->keyBy('assignment_id');
+
+            $hubQuizzes = $eligibleRawQuizzes
+                ->map(function (array $row) use ($subjectsById, $attemptsByQuiz, $now) {
+                    $attempt = $attemptsByQuiz->get($row['id']);
+                    $start = $row['window_start'];
+                    $end = $row['window_end'];
+
+                    if ($attempt && $attempt->is_completed && $attempt->status !== 'absent') {
+                        $status = 'completed';
+                        $sortPriority = 3;
+                    } elseif ($start && $end && $now->between($start, $end)) {
+                        $status = 'live';
+                        $sortPriority = 1;
+                    } elseif ($start && $now->lt($start)) {
+                        $status = 'upcoming';
+                        $sortPriority = 2;
+                    } else {
+                        $status = 'missed';
+                        $sortPriority = 4;
+                    }
+
+                    $maxScore = (float) ($row['total_score'] ?? 0);
+                    $earnedScore = ($attempt && $attempt->is_completed && $attempt->status !== 'absent')
+                        ? (float) $attempt->score
+                        : null;
+
+                    return [
+                        'id' => $row['id'],
+                        'subject_id' => $row['subject_id'],
+                        'subject_name' => $subjectsById->get($row['subject_id'])?->name ?? '',
+                        'title' => $row['title'],
+                        'duration_minutes' => $row['duration_minutes'],
+                        'total_score' => $maxScore,
+                        'earned_score' => $earnedScore,
+                        'attempt_id' => $attempt?->id,
+                        'submitted_at' => $attempt?->submitted_at,
+                        'window_start' => $start,
+                        'window_end' => $end,
+                        'status' => $status,
+                        'sort_priority' => $sortPriority,
+                        'url' => ($status === 'completed' && $attempt)
+                            ? route('quizzes.result', [$row['subject_id'], $row['id'], $attempt->id])
+                            : route('student.quizzes.list', $row['subject_id']),
+                    ];
+                })
+                ->sortBy([
+                    ['sort_priority', 'asc'],
+                    fn (array $a, array $b) => ($a['window_start']?->timestamp ?? 0) <=> ($b['window_start']?->timestamp ?? 0),
+                ])
+                ->take(self::MAX_HUB_DISPLAY_ITEMS)
+                ->values();
+
+            $hubAssignments = $eligibleRawAssignments
+                ->map(function (array $row) use ($subjectsById, $submissionsByAssignment, $now) {
+                    $sub = $submissionsByAssignment->get($row['id']);
+                    $start = $row['start_at'];
+                    $due = $row['due_at'];
+
+                    if ($sub && $sub->status === 'graded') {
+                        $status = 'graded';
+                        $sortPriority = 3;
+                    } elseif ($sub && in_array($sub->status, ['pending', 'submitted', 'grading'], true)) {
+                        $status = 'submitted';
+                        $sortPriority = 2;
+                    } elseif ($sub && $sub->status === 'missed') {
+                        $status = 'missed';
+                        $sortPriority = 4;
+                    } elseif ($due && $now->gt($due)) {
+                        $status = 'missed';
+                        $sortPriority = 4;
+                    } elseif ($start && $now->lt($start)) {
+                        $status = 'upcoming';
+                        $sortPriority = 2;
+                    } else {
+                        $status = 'open';
+                        $sortPriority = 1;
+                    }
+
+                    return [
+                        'id' => $row['id'],
+                        'subject_id' => $row['subject_id'],
+                        'subject_name' => $subjectsById->get($row['subject_id'])?->name ?? '',
+                        'title' => $row['title'],
+                        'total_points' => (float) ($row['total_points'] ?? 0),
+                        'score' => ($sub && $sub->status === 'graded' && $sub->score !== null)
+                            ? (float) $sub->score
+                            : null,
+                        'start_at' => $start,
+                        'due_at' => $due,
+                        'submitted_at' => $sub?->submitted_at,
+                        'status' => $status,
+                        'sort_priority' => $sortPriority,
+                        'url' => route('student.assignments.show', [$row['subject_id'], $row['id']]),
+                    ];
+                })
+                ->sortBy([
+                    ['sort_priority', 'asc'],
+                    fn (array $a, array $b) => ($a['due_at']?->timestamp ?? 0) <=> ($b['due_at']?->timestamp ?? 0),
+                ])
+                ->take(self::MAX_HUB_DISPLAY_ITEMS)
+                ->values();
+
+            // Build combined recent grades list in memory (zero extra DB queries!)
+            $gradeItems = collect();
+
+            foreach ($hubQuizzes->where('status', 'completed') as $q) {
+                $pct = ($q['total_score'] > 0 && $q['earned_score'] !== null)
+                    ? min(100, (int) round(($q['earned_score'] / $q['total_score']) * 100))
+                    : null;
+
+                $gradeItems->push([
+                    'type' => 'quiz',
+                    'subject_id' => $q['subject_id'],
+                    'subject_name' => $q['subject_name'],
+                    'title' => $q['title'],
+                    'score' => $q['earned_score'],
+                    'max_score' => $q['total_score'],
+                    'percentage' => $pct,
+                    'date' => $q['submitted_at'] ?? $q['window_end'],
+                    'url' => $q['url'],
+                ]);
+            }
+
+            foreach ($hubAssignments->where('status', 'graded') as $a) {
+                $pct = ($a['total_points'] > 0 && $a['score'] !== null)
+                    ? min(100, (int) round(($a['score'] / $a['total_points']) * 100))
+                    : null;
+
+                $gradeItems->push([
+                    'type' => 'assignment',
+                    'subject_id' => $a['subject_id'],
+                    'subject_name' => $a['subject_name'],
+                    'title' => $a['title'],
+                    'score' => $a['score'],
+                    'max_score' => $a['total_points'],
+                    'percentage' => $pct,
+                    'date' => $a['submitted_at'] ?? $a['due_at'],
+                    'url' => $a['url'],
+                ]);
+            }
+
+            $hubGrades = $gradeItems
+                ->sortByDesc(fn (array $item) => $item['date']?->timestamp ?? 0)
+                ->take(self::MAX_HUB_GRADES)
+                ->values();
+
+            $pctValues = $hubGrades->pluck('percentage')->filter(fn ($v) => $v !== null);
+            $averageGradePct = $pctValues->isNotEmpty() ? (int) round($pctValues->avg()) : null;
         }
 
         $quizNotification = StudentPortalCache::quizNotificationSummary($student);
@@ -116,7 +329,11 @@ class StudentDashboardController extends Controller
             'pendingAssignmentCounts',
             'quizNotification',
             'upcomingQuizCounts',
-            'dashboardStats'
+            'dashboardStats',
+            'hubQuizzes',
+            'hubAssignments',
+            'hubGrades',
+            'averageGradePct'
         ));
     }
 
@@ -168,7 +385,6 @@ class StudentDashboardController extends Controller
             ->unique()
             ->toArray();
 
-        // ── Quiz summary for this subject ──────────────────────────────────
         $now = now();
         $studentAttempts = QuizAttempt::where('student_id', $student->id)
             ->whereHas('quiz', fn ($q) => $q->where('subject_id', $subject->id))

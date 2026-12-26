@@ -218,3 +218,81 @@ it('does not leak classmates names inside showSubject playlists and blocks unenr
         ->get(route('student.subjects.show', $subject))
         ->assertForbidden();
 });
+
+it('shares subject quiz and assignment cache across students, filters by group, and invalidates on save', function () {
+    [$teacher, $subject, $groupA, $groupB, $student, $classmate] = makeDashboardFixture();
+
+    $quizA = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Hub Quiz A',
+        'start_time' => now()->subMinutes(10),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 20,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    DB::table('group_quiz')->insert([
+        'group_id' => $groupA->id,
+        'quiz_id' => $quizA->id,
+        'start_time' => now()->subMinutes(10),
+        'end_time' => now()->addHour(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $quizB = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Hub Quiz B Hidden',
+        'start_time' => now()->subMinutes(10),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 20,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    DB::table('group_quiz')->insert([
+        'group_id' => $groupB->id,
+        'quiz_id' => $quizB->id,
+        'start_time' => now()->subMinutes(10),
+        'end_time' => now()->addHour(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $assignment = \App\Models\Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Homework 1',
+        'start_time' => now()->subDay(),
+        'due_time' => now()->addDay(),
+        'total_points' => 20,
+        'is_active' => true,
+    ]);
+    \App\Models\AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $student->id,
+        'status' => 'graded',
+        'score' => 18,
+        'submitted_at' => now()->subHours(2),
+        'graded_at' => now()->subHour(),
+    ]);
+
+    $response = $this->actingAs($student, 'student')->get(route('student.dashboard'));
+    $response->assertOk();
+    $response->assertSee('Hub Quiz A');
+    $response->assertDontSee('Hub Quiz B Hidden');
+    $response->assertSee('Homework 1');
+    $response->assertViewHas('averageGradePct', 90);
+
+    // Shared caches must now be populated (reused by all other students in this subject)
+    expect(Cache::has("subject:{$subject->id}:active_quizzes_hub"))->toBeTrue();
+    expect(Cache::has("subject:{$subject->id}:active_assignments_hub"))->toBeTrue();
+
+    // Updating the quiz or assignment must immediately invalidate the shared cache
+    $quizA->update(['title' => 'Hub Quiz A Updated']);
+    expect(Cache::has("subject:{$subject->id}:active_quizzes_hub"))->toBeFalse();
+
+    $assignment->update(['title' => 'Homework 1 Updated']);
+    expect(Cache::has("subject:{$subject->id}:active_assignments_hub"))->toBeFalse();
+});

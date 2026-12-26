@@ -39,6 +39,18 @@ class Assignment extends Model
         'is_active' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        $flushCache = function (Assignment $assignment) {
+            if ($assignment->subject_id) {
+                \App\Services\StudentPortalCache::forgetSubjectAssignments((int) $assignment->subject_id);
+            }
+        };
+
+        static::saved($flushCache);
+        static::deleted($flushCache);
+    }
+
     public function teacher(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
