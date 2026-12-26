@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\GradeEssayQuestionsJob;
 use App\Models\Quiz;
-use App\Models\Subject;
-use App\Models\Student;
 use App\Models\QuizAttempt;
 use App\Models\QuizResponse;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Services\StudentPortalCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class StudentQuizController extends Controller
 {
@@ -20,32 +23,35 @@ class StudentQuizController extends Controller
     public function list(Subject $subject)
     {
         $student = $this->authorizedStudentForQuizSubject($subject);
+        $student->loadMissing('subjects');
 
         $now = now();
-        // Load attempts for this student in one query to avoid N+1
         $studentAttempts = QuizAttempt::where('student_id', $student->id)
-            ->whereHas('quiz', fn($q) => $q->where('subject_id', $subject->id))
-            ->get()
+            ->whereHas('quiz', fn ($q) => $q->where('subject_id', $subject->id))
+            ->get(['id', 'quiz_id', 'score', 'is_completed', 'status', 'submitted_at'])
             ->keyBy('quiz_id');
 
         $quizzes = $subject->quizzes()
             ->where('is_active', true)
             ->withCount('questions')
-            ->with(['groups'])
+            ->with(['groups:id'])
             ->get()
             ->filter(fn ($quiz) => $quiz->appliesToStudent($student))
             ->map(function ($quiz) use ($student, $now, $studentAttempts) {
                 $attempt = $studentAttempts->get($quiz->id);
                 $timing  = $quiz->getStudentTiming($student);
+                $isUpcoming = $timing->start_time && $timing->start_time->gt($now);
+                $isEnded = $timing->end_time && $timing->end_time->lt($now);
+                $isOngoing = $timing->start_time && $timing->end_time && $now->between($timing->start_time, $timing->end_time);
 
                 return [
                     'quiz'        => $quiz,
                     'attempt'     => $attempt,
                     'timing'      => $timing,
-                    'can_take'    => $quiz->isOngoing($student) && !$attempt,
-                    'has_taken'   => !!$attempt,
-                    'is_upcoming' => $timing->start_time > $now,
-                    'is_ended'    => $timing->end_time < $now,
+                    'can_take'    => $isOngoing && ! $attempt,
+                    'has_taken'   => (bool) $attempt,
+                    'is_upcoming' => $isUpcoming,
+                    'is_ended'    => $isEnded,
                 ];
             });
 
@@ -55,41 +61,52 @@ class StudentQuizController extends Controller
     public function start(Subject $subject, Quiz $quiz)
     {
         $student = $this->authorizedStudentForQuizSubject($subject, $quiz);
+        $student->loadMissing('subjects');
 
-        // Check if quiz is available
-        if (!$quiz->appliesToStudent($student) || !$quiz->isOngoing($student)) {
-            return back()->with('error', 'This quiz is not available at the moment.');
+        if (! $quiz->is_active || ! $quiz->appliesToStudent($student) || ! $quiz->isOngoing($student)) {
+            return back()->with('error', app()->getLocale() === 'ar'
+                ? 'هذا الاختبار غير متاح حالياً.'
+                : __('This quiz is not available at the moment.'));
         }
 
-        // Check if student already attempted
-        $existingAttempt = $quiz->attempts()
-            ->where('student_id', $student->id)
-            ->first();
+        $result = DB::transaction(function () use ($quiz, $subject, $student) {
+            $existingAttempt = $quiz->attempts()
+                ->where('student_id', $student->id)
+                ->first();
 
-        if ($existingAttempt) {
-            return back()->with('error', 'You have already taken this quiz.');
+            if ($existingAttempt) {
+                return null;
+            }
+
+            return $quiz->attempts()->create([
+                'student_id' => $student->id,
+                'user_id' => $subject->user_id ?? $quiz->user_id,
+                'started_at' => now(),
+            ]);
+        });
+
+        if (! $result) {
+            return back()->with('error', app()->getLocale() === 'ar'
+                ? 'لقد قمت بأداء هذا الاختبار بالفعل.'
+                : __('You have already taken this quiz.'));
         }
 
-        // Create attempt
-        $attempt = $quiz->attempts()->create([
-            'student_id' => $student->id,
-            'user_id' => $subject->user_id ?? $quiz->user_id,
-            'started_at' => now(),
-        ]);
-
-        return redirect()->route('quizzes.take', [$subject, $quiz, $attempt]);
+        return redirect()->route('quizzes.take', [$subject, $quiz, $result]);
     }
 
     public function take(Subject $subject, Quiz $quiz, QuizAttempt $attempt)
     {
         $student = $this->authorizedStudentForQuizSubject($subject, $quiz);
 
-        if ($attempt->student_id !== $student->id || $attempt->quiz_id !== $quiz->id) {
+        if ((int) $attempt->student_id !== (int) $student->id || (int) $attempt->quiz_id !== (int) $quiz->id) {
             abort(403, 'Unauthorized');
         }
 
-        // Check if attempt is still valid
-        $startedAt = $attempt->started_at;
+        if ($attempt->is_completed) {
+            return redirect()->route('quizzes.result', [$subject, $quiz, $attempt]);
+        }
+
+        $startedAt = $attempt->started_at ?? now();
         $minutesElapsed = $startedAt->diffInMinutes(now());
 
         if (now()->greaterThan($attempt->allowedUntil())) {
@@ -100,8 +117,12 @@ class StudentQuizController extends Controller
                 'status' => 'timed_out',
             ]);
 
+            StudentPortalCache::forgetStudent($student->id);
+
             return redirect()->route('quizzes.result', [$subject, $quiz, $attempt])
-                ->with('info', 'Time is up! Your responses have been submitted.');
+                ->with('info', app()->getLocale() === 'ar'
+                    ? 'انتهى الوقت! تم تسليم إجاباتك تلقائياً.'
+                    : __('Time is up! Your responses have been submitted.'));
         }
 
         $quiz->load(['questions.options']);
@@ -116,13 +137,15 @@ class StudentQuizController extends Controller
     {
         $student = $this->authorizedStudentForQuizSubject($subject, $quiz);
 
-        if ($attempt->student_id !== $student->id || $attempt->quiz_id !== $quiz->id) {
+        if ((int) $attempt->student_id !== (int) $student->id || (int) $attempt->quiz_id !== (int) $quiz->id) {
             abort(403, 'Unauthorized');
         }
 
-        // Check if attempt already submitted
         if ($attempt->is_completed) {
-            return back()->with('error', 'This attempt has already been submitted.');
+            return redirect()->route('quizzes.result', [$subject, $quiz, $attempt])
+                ->with('info', app()->getLocale() === 'ar'
+                    ? 'تم تسليم هذه المحاولة بالفعل.'
+                    : __('This attempt has already been submitted.'));
         }
 
         if (now()->greaterThan($attempt->allowedUntil())) {
@@ -133,48 +156,66 @@ class StudentQuizController extends Controller
                 'status' => 'timed_out',
             ]);
 
+            StudentPortalCache::forgetStudent($student->id);
+
             return redirect()->route('quizzes.result', [$subject, $quiz, $attempt])
-                ->with('info', 'Time is up! Your responses have been submitted.');
+                ->with('info', app()->getLocale() === 'ar'
+                    ? 'انتهى الوقت! تم تسليم إجاباتك تلقائياً.'
+                    : __('Time is up! Your responses have been submitted.'));
         }
 
         $validated = $request->validate([
-            'responses'        => 'array',
-            'responses.*'      => 'nullable', // Can be integer or array of integers
-            'text_responses'   => 'array',
-            'text_responses.*' => 'nullable|string|max:5000',
+            'responses'        => ['sometimes', 'array', 'max:300'],
+            'responses.*'      => ['nullable'],
+            'text_responses'   => ['sometimes', 'array', 'max:100'],
+            'text_responses.*' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        $now = now();
+        // Security: strictly whitelist question IDs and option IDs belonging to THIS quiz only (prevents option-injection cheating)
+        $quizQuestions = $quiz->questions()->with('options:id,quiz_question_id')->get(['id', 'type']);
+        $validOptionsByQuestion = [];
+        $essayQuestionIds = [];
+        $choiceQuestionIds = [];
 
-        // Delete old responses and bulk-insert new ones
-        $attempt->responses()->delete();
-        $rows = [];
-        foreach ($validated['responses'] ?? [] as $questionId => $optionData) {
-            if ($optionData) {
-                $optionIds = is_array($optionData) ? $optionData : [$optionData];
-                foreach ($optionIds as $optionId) {
-                    if (is_numeric($optionId)) {
-                        $rows[] = [
-                            'quiz_attempt_id'  => $attempt->id,
-                            'quiz_question_id' => $questionId,
-                            'quiz_option_id'   => (int) $optionId,
-                            'text_response'    => null,
-                            'score'            => 0,
-                            'created_at'       => $now,
-                            'updated_at'       => $now,
-                        ];
-                    }
-                }
+        foreach ($quizQuestions as $question) {
+            if ($question->type === 'essay') {
+                $essayQuestionIds[$question->id] = true;
+            } else {
+                $choiceQuestionIds[$question->id] = true;
+                $validOptionsByQuestion[$question->id] = $question->options
+                    ->pluck('id')
+                    ->mapWithKeys(fn ($id) => [(int) $id => true])
+                    ->all();
             }
         }
 
-        foreach ($validated['text_responses'] ?? [] as $questionId => $text) {
-            if ($text !== null && trim($text) !== '') {
+        $now = now();
+        $rows = [];
+
+        foreach ($validated['responses'] ?? [] as $questionId => $optionData) {
+            $qId = (int) $questionId;
+            if (! isset($choiceQuestionIds[$qId]) || ! $optionData) {
+                continue;
+            }
+
+            $optionIds = is_array($optionData) ? $optionData : [$optionData];
+            $seenOptions = [];
+
+            foreach ($optionIds as $optionId) {
+                if (! is_numeric($optionId)) {
+                    continue;
+                }
+                $optId = (int) $optionId;
+                if (! isset($validOptionsByQuestion[$qId][$optId]) || isset($seenOptions[$optId])) {
+                    continue;
+                }
+                $seenOptions[$optId] = true;
+
                 $rows[] = [
                     'quiz_attempt_id'  => $attempt->id,
-                    'quiz_question_id' => $questionId,
-                    'quiz_option_id'   => null,
-                    'text_response'    => trim($text),
+                    'quiz_question_id' => $qId,
+                    'quiz_option_id'   => $optId,
+                    'text_response'    => null,
                     'score'            => 0,
                     'created_at'       => $now,
                     'updated_at'       => $now,
@@ -182,48 +223,92 @@ class StudentQuizController extends Controller
             }
         }
 
-        if (!empty($rows)) {
-            QuizResponse::insert($rows);
+        foreach ($validated['text_responses'] ?? [] as $questionId => $text) {
+            $qId = (int) $questionId;
+            if (! isset($essayQuestionIds[$qId]) || ! is_string($text)) {
+                continue;
+            }
+            $trimmed = trim($text);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            $rows[] = [
+                'quiz_attempt_id'  => $attempt->id,
+                'quiz_question_id' => $qId,
+                'quiz_option_id'   => null,
+                'text_response'    => $trimmed,
+                'score'            => 0,
+                'created_at'       => $now,
+                'updated_at'       => $now,
+            ];
         }
 
-        $hasEssay = $quiz->questions()->where('type', 'essay')->exists();
+        $hasEssay = ! empty($essayQuestionIds);
         $gradingStatus = $hasEssay ? 'pending' : 'not_needed';
 
-        // Calculate score (single join query)
-        $attempt->update([
-            'score'                => $attempt->calculateScore(),
-            'is_completed'         => true,
-            'submitted_at'         => $now,
-            'status'               => 'submitted',
-            'essay_grading_status' => $gradingStatus,
-        ]);
+        DB::transaction(function () use ($attempt, $rows, $now, $gradingStatus) {
+            $attempt->responses()->delete();
+
+            if (! empty($rows)) {
+                QuizResponse::insert($rows);
+            }
+
+            $attempt->update([
+                'score'                => $attempt->calculateScore(),
+                'is_completed'         => true,
+                'submitted_at'         => $now,
+                'status'               => 'submitted',
+                'essay_grading_status' => $gradingStatus,
+            ]);
+        });
 
         if ($hasEssay) {
-            \App\Jobs\GradeEssayQuestionsJob::dispatch($attempt);
+            GradeEssayQuestionsJob::dispatch($attempt);
         }
 
-        \App\Services\StudentPortalCache::forgetStudent($student->id);
+        StudentPortalCache::forgetStudent($student->id);
 
         return redirect()->route('quizzes.result', [$subject, $quiz, $attempt])
-            ->with('success', 'Quiz submitted successfully!');
+            ->with('success', app()->getLocale() === 'ar'
+                ? 'تم تسليم الاختبار بنجاح!'
+                : __('Quiz submitted successfully!'));
     }
 
     public function result(Subject $subject, Quiz $quiz, QuizAttempt $attempt)
     {
         $student = $this->authorizedStudentForQuizSubject($subject, $quiz);
 
-        if ($attempt->student_id !== $student->id || $attempt->quiz_id !== $quiz->id) {
+        if ((int) $attempt->student_id !== (int) $student->id || (int) $attempt->quiz_id !== (int) $quiz->id) {
             abort(403, 'Unauthorized');
         }
 
-        if (!$attempt->is_completed) {
+        if (! $attempt->is_completed) {
             return redirect()->route('quizzes.take', [$subject, $quiz, $attempt]);
         }
 
-        $attempt->load(['responses.option.question']);
-        $quiz->load(['questions.options']);
+        $student->loadMissing('subjects');
+        $attempt->load(['responses']);
+        $quiz->load(['questions.options', 'groups:id']);
 
-        return view('student.quizzes.result', compact('subject', 'quiz', 'attempt'));
+        $timing = $quiz->getStudentTiming($student);
+        // Anti-cheat: only reveal correct answers AFTER the quiz window closes for this student/group
+        $canRevealAnswers = $timing->end_time ? now()->gt($timing->end_time) : true;
+
+        $scoringResults = $attempt->questionScoringResults()->keyBy('question_id');
+        $correctCount = $scoringResults->where('is_correct', true)->count();
+        $totalQuestions = $quiz->questions->count();
+
+        return view('student.quizzes.result', compact(
+            'subject',
+            'quiz',
+            'attempt',
+            'canRevealAnswers',
+            'scoringResults',
+            'correctCount',
+            'totalQuestions',
+            'timing'
+        ));
     }
 
     private function authorizedStudentForQuizSubject(Subject $subject, ?Quiz $quiz = null): Student
@@ -231,9 +316,9 @@ class StudentQuizController extends Controller
         $student = Auth::guard('student')->user();
 
         if (
-            !$student
-            || !$student->isEnrolledInSubject($subject)
-            || ($quiz && $quiz->subject_id !== $subject->id)
+            ! $student
+            || ! $student->isEnrolledInSubject($subject)
+            || ($quiz && (int) $quiz->subject_id !== (int) $subject->id)
         ) {
             abort(403, 'Unauthorized');
         }
