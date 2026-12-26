@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AssignmentSubmission;
+use App\Models\Material;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\Subject;
@@ -10,6 +11,7 @@ use App\Services\StudentPortalCache;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class StudentDashboardController extends Controller
@@ -373,43 +375,48 @@ class StudentDashboardController extends Controller
             },
         ]);
 
-        $availablePlaylists = $subject->playlists->filter(
-            fn ($playlist) => $student->canAccessPlaylist($playlist)
-        );
+        $availablePlaylists = $subject->playlists->filter(function ($playlist) use ($student, $subject) {
+            // Avoid N+1 loadMissing('subject') inside Student::canAccessPlaylist()
+            $playlist->setRelation('subject', $subject);
+
+            return $student->canAccessPlaylist($playlist);
+        });
 
         $availableGeneralMaterials = $paidThisMonth ? $subject->materials : collect();
 
         $watchedMaterialIds = $student->videoViews()
             ->whereHas('material', fn ($query) => $query->where('subject_id', $subject->id))
+            ->distinct()
             ->pluck('material_id')
-            ->unique()
-            ->toArray();
+            ->all();
 
         $now = now();
         $studentAttempts = QuizAttempt::where('student_id', $student->id)
             ->whereHas('quiz', fn ($q) => $q->where('subject_id', $subject->id))
-            ->with('quiz:id,title,start_time,end_time,duration_minutes,total_score')
-            ->get()
+            ->get(['id', 'quiz_id', 'score', 'is_completed', 'status', 'submitted_at'])
             ->keyBy('quiz_id');
 
         $quizzes = $subject->quizzes()
             ->where('is_active', true)
             ->withCount('questions')
-            ->with(['groups'])
+            ->with(['groups:id'])
             ->get()
             ->filter(fn ($quiz) => $quiz->appliesToStudent($student))
             ->map(function ($quiz) use ($student, $now, $studentAttempts) {
                 $attempt = $studentAttempts->get($quiz->id);
                 $timing  = $quiz->getStudentTiming($student);
+                $isUpcoming = $timing->start_time && $timing->start_time->gt($now);
+                $isEnded = $timing->end_time && $timing->end_time->lt($now);
+                $isOngoing = $timing->start_time && $timing->end_time && $now->between($timing->start_time, $timing->end_time);
 
                 return [
                     'quiz'        => $quiz,
                     'attempt'     => $attempt,
                     'timing'      => $timing,
-                    'can_take'    => $quiz->isOngoing($student) && ! $attempt,
+                    'can_take'    => $isOngoing && ! $attempt,
                     'has_taken'   => (bool) $attempt,
-                    'is_upcoming' => $timing->start_time > $now,
-                    'is_ended'    => $timing->end_time < $now,
+                    'is_upcoming' => $isUpcoming,
+                    'is_ended'    => $isEnded,
                 ];
             })->values();
 
@@ -429,6 +436,14 @@ class StudentDashboardController extends Controller
             ->orderBy('due_time', 'asc')
             ->get();
 
+        // Build material -> playlist name map in memory (eliminates N+1 on $material->playlist in Blade)
+        $playlistNamesByMaterialId = [];
+        foreach ($availablePlaylists as $playlist) {
+            foreach ($playlist->materials as $mat) {
+                $playlistNamesByMaterialId[$mat->id] = $playlist->name;
+            }
+        }
+
         return view('student.subjects.show', compact(
             'subject',
             'student',
@@ -436,8 +451,54 @@ class StudentDashboardController extends Controller
             'availableGeneralMaterials',
             'paidThisMonth',
             'watchedMaterialIds',
+            'playlistNamesByMaterialId',
             'quizzes',
             'assignments',
         ));
+    }
+
+    /**
+     * Authorized file download for students (closes direct storage URL paywall bypass
+     * and works on shared hosting without requiring a storage symlink).
+     */
+    public function downloadMaterial(Material $material)
+    {
+        $student = Auth::guard('student')->user();
+        abort_unless($student, 403);
+
+        abort_if($material->isVideo(), 404, 'File not found.');
+
+        $material->loadMissing(['subject:id,user_id', 'playlist:id,subject_id,access_scope,requires_payment,is_active']);
+        abort_unless($material->subject, 404, 'File not found.');
+        abort_unless($student->canWatchMaterial($material), 403, 'Unauthorized access to this file.');
+
+        abort_unless(
+            ! empty($material->file_path)
+            && ! str_contains($material->file_path, '..')
+            && Storage::disk('public')->exists($material->file_path),
+            404,
+            'File not found.'
+        );
+
+        $ext = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', (string) $material->file_type) ?? 'bin');
+        if ($ext === '') {
+            $ext = 'bin';
+        }
+
+        $safeBase = preg_replace('/[\r\n"\\\\\/]+/', '', (string) $material->name) ?? 'file';
+        $safeBase = trim($safeBase) !== '' ? trim($safeBase) : 'file';
+        $filename = "{$safeBase}.{$ext}";
+        $asciiFallback = trim((string) (preg_replace('/[^\x20-\x7E]/', '', $safeBase) ?? ''), ' .-_');
+        $asciiFilename = ($asciiFallback !== '' ? $asciiFallback : 'material') . ".{$ext}";
+        $encodedUtf8 = rawurlencode($filename);
+
+        return Storage::disk('public')->response(
+            $material->file_path,
+            $filename,
+            [
+                'Content-Disposition' => "attachment; filename=\"{$asciiFilename}\"; filename*=UTF-8''{$encodedUtf8}",
+                'X-Content-Type-Options' => 'nosniff',
+            ]
+        );
     }
 }

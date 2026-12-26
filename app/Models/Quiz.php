@@ -99,9 +99,13 @@ class Quiz extends Model
             return true;
         }
 
-        $groupId = $student->subjects()
-            ->whereKey($this->subject_id)
-            ->value('student_subjects.group_id');
+        if ($student->relationLoaded('subjects')) {
+            $groupId = $student->subjects->firstWhere('id', $this->subject_id)?->pivot?->group_id;
+        } else {
+            $groupId = $student->subjects()
+                ->whereKey($this->subject_id)
+                ->value('student_subjects.group_id');
+        }
 
         return $groupId && $this->groups->contains('id', $groupId);
     }
