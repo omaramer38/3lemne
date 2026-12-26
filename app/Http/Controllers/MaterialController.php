@@ -4,43 +4,68 @@ namespace App\Http\Controllers;
 
 use App\Models\Material;
 use App\Models\Subject;
+use App\Models\TeacherVideoUsage;
+use App\Services\BunnyStreamService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class MaterialController extends Controller
 {
+    private const SAFE_INLINE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+
     public function store(Request $request, Subject $subject)
     {
         $this->authorize('update', $subject);
 
+        foreach (['name', 'video_url'] as $field) {
+            $raw = $request->input($field);
+            if (is_string($raw)) {
+                $request->merge([$field => trim($raw)]);
+            }
+        }
+
+        $uploadType = $request->input('upload_type');
+        if (! in_array($uploadType, ['file', 'video'], true)) {
+            $uploadType = $request->hasFile('file') ? 'file' : 'video';
+        }
+
         $request->validate([
-            'name'        => 'required|string|max:255',
-            'upload_type' => 'nullable|in:file,video',
-            'file'        => 'required_without:video_url|file|mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar|max:50000',
-            'video_url'   => 'required_without:file|string|max:500',
+            'name'        => ['required', 'string', 'max:255'],
+            'upload_type' => ['nullable', 'in:file,video'],
+            'file'        => [
+                Rule::requiredIf($uploadType === 'file'),
+                'file',
+                'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,jpg,jpeg,png,webp,zip,rar',
+                'max:50000',
+            ],
+            'video_url'   => [
+                Rule::requiredIf($uploadType === 'video'),
+                'nullable',
+                'string',
+                'max:500',
+            ],
             'playlist_id' => [
                 'nullable',
+                'integer',
                 Rule::exists('playlists', 'id')->where(fn ($query) => $query->where('subject_id', $subject->id)),
             ],
         ]);
 
-        $uploadType = $request->upload_type ?? ($request->hasFile('file') ? 'file' : 'video');
-
         if ($uploadType === 'video') {
-            $rawUrl = trim((string) $request->video_url);
-            if (!preg_match('/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i', $rawUrl, $match)) {
+            $rawUrl = (string) $request->input('video_url', '');
+            if (! preg_match('/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i', $rawUrl, $match)) {
                 return back()->withErrors([
                     'video_url' => app()->getLocale() === 'ar'
                         ? 'يرجى إدخال رابط يوتيوب صحيح.'
-                        : 'Please enter a valid YouTube URL.',
+                        : __('Please enter a valid YouTube URL.'),
                 ])->withInput();
             }
             $videoId = $match[1];
 
             $material = $subject->materials()->create([
-                'playlist_id' => $request->playlist_id,
-                'name'        => $request->name,
+                'playlist_id' => $request->input('playlist_id'),
+                'name'        => $request->input('name'),
                 'file_path'   => $videoId,
                 'file_type'   => 'youtube_video',
             ]);
@@ -52,45 +77,72 @@ class MaterialController extends Controller
             $teacher->checkStorageLimit($fileSize);
 
             $path = $file->store("subjects/{$subject->id}", 'public');
-            $ext  = $file->getClientOriginalExtension();
+            $ext  = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', (string) ($file->getClientOriginalExtension() ?: $file->guessExtension())) ?? 'bin');
+            if ($ext === '') {
+                $ext = 'bin';
+            }
 
-            $material = $subject->materials()->create([
-                'playlist_id'     => $request->playlist_id,
-                'name'            => $request->name,
-                'file_path'       => $path,
-                'file_size_bytes' => $fileSize,
-                'file_type'       => $ext,
-            ]);
+            try {
+                $material = $subject->materials()->create([
+                    'playlist_id'     => $request->input('playlist_id'),
+                    'name'            => $request->input('name'),
+                    'file_path'       => $path,
+                    'file_size_bytes' => $fileSize,
+                    'file_type'       => $ext,
+                ]);
+            } catch (\Throwable $e) {
+                Storage::disk('public')->delete($path);
+                throw $e;
+            }
         }
+
+        $message = app()->getLocale() === 'ar'
+            ? 'تمت إضافة المحتوى بنجاح.'
+            : __('Material added successfully.');
 
         if ($request->wantsJson()) {
             return response()->json([
                 'material' => $material,
-                'message'  => 'Material added successfully.',
+                'message'  => $message,
             ], 201);
         }
 
-        return back()->with('success', 'Material added successfully.');
+        $anchor = $request->filled('playlist_id') ? '#playlists' : '#materials';
+
+        return redirect()
+            ->to(route('subjects.show', $subject) . $anchor)
+            ->with('success', $message);
     }
 
-    public function destroy(Material $material, \App\Services\BunnyStreamService $bunnyStream)
+    public function destroy(Material $material, BunnyStreamService $bunnyStream)
     {
+        $material->loadMissing('subject:id,user_id');
         $subject = $material->subject;
+        abort_unless($subject, 404);
+
         $this->authorize('update', $subject);
 
+        $anchor = $material->playlist_id ? '#playlists' : '#materials';
+
         if ($material->isBunnyVideo()) {
-            $bunnyStream->deleteVideo($material->external_video_id);
-            $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($subject->user_id);
-            $usage->update([
-                'storage_bytes' => max(0, (int) $usage->storage_bytes - (int) $material->file_size_bytes),
-            ]);
-        } elseif ($material->file_type !== 'youtube_video' && Storage::disk('public')->exists($material->file_path)) {
+            $deletedRemote = $bunnyStream->deleteVideo($material->external_video_id);
+            if ($deletedRemote) {
+                $usage = TeacherVideoUsage::forTeacherCurrentMonth($subject->user_id);
+                $usage->update([
+                    'storage_bytes' => max(0, (int) $usage->storage_bytes - (int) $material->file_size_bytes),
+                ]);
+            }
+        } elseif ($material->file_type !== 'youtube_video' && ! empty($material->file_path)) {
             Storage::disk('public')->delete($material->file_path);
         }
 
         $material->delete();
 
-        return redirect()->route('subjects.show', $subject)->with('success', 'Material deleted successfully.');
+        return redirect()
+            ->to(route('subjects.show', $subject) . $anchor)
+            ->with('success', app()->getLocale() === 'ar'
+                ? 'تم حذف المحتوى بنجاح.'
+                : __('Material deleted successfully.'));
     }
 
     /**
@@ -103,25 +155,37 @@ class MaterialController extends Controller
      */
     public function serve(Request $request, Material $material)
     {
+        $material->loadMissing('subject:id,user_id');
         $subject = $material->subject;
+        abort_unless($subject, 404);
+
         $this->authorize('update', $subject);
 
+        abort_if($material->isVideo(), 404, 'File not found.');
+
         abort_unless(
-            Storage::disk('public')->exists($material->file_path),
+            ! empty($material->file_path) && Storage::disk('public')->exists($material->file_path),
             404,
             'File not found.'
         );
 
-        $forceDownload = $request->boolean('download');
+        $ext = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', (string) $material->file_type) ?? 'bin');
+        $canInline = in_array($ext, self::SAFE_INLINE_EXTENSIONS, true);
+        $forceDownload = $request->boolean('download') || ! $canInline;
 
-        // Strip double-quotes to keep Content-Disposition header valid
-        $filename    = str_replace('"', '', $material->name . '.' . $material->file_type);
+        // Strip CR/LF, quotes, and path separators to prevent header injection
+        $safeBase = preg_replace('/[\r\n"\\\\\/]+/', '', (string) $material->name) ?? 'file';
+        $safeBase = trim($safeBase) !== '' ? trim($safeBase) : 'file';
+        $filename = "{$safeBase}.{$ext}";
         $disposition = ($forceDownload ? 'attachment' : 'inline') . '; filename="' . $filename . '"';
 
         return Storage::disk('public')->response(
             $material->file_path,
             $filename,
-            ['Content-Disposition' => $disposition]
+            [
+                'Content-Disposition' => $disposition,
+                'X-Content-Type-Options' => 'nosniff',
+            ]
         );
     }
 }

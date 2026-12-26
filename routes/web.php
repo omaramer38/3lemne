@@ -174,7 +174,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Teacher routes
     Route::middleware(['role:teacher', 'subscribed'])->group(function () {
         Route::get('/how-to-use', [\App\Http\Controllers\TutorialController::class, 'index'])->name('tutorials.index');
-        Route::post('/tutorials/dismiss', [\App\Http\Controllers\TutorialController::class, 'dismiss'])->name('tutorials.dismiss');
+        Route::post('/tutorials/dismiss', [\App\Http\Controllers\TutorialController::class, 'dismiss'])->name('tutorials.dismiss')->middleware('throttle:20,1');
         
         Route::get('/weekly-schedule', [TeacherScheduleController::class, 'index'])->name('schedule.weekly');
         Route::resource('subjects', SubjectController::class)->except(['create', 'edit', 'store']);
@@ -184,13 +184,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::resource('sessions', SessionController::class)->except(['create', 'show', 'store', 'update']);
             Route::post('/sessions', [SessionController::class, 'store'])->name('sessions.store')->middleware('throttle:20,1');
             Route::match(['put', 'patch'], '/sessions/{session}', [SessionController::class, 'update'])->name('sessions.update')->middleware('throttle:20,1');
-            Route::resource('students', StudentController::class);
+            Route::resource('students', StudentController::class)->except(['store', 'update', 'destroy']);
+            Route::post('/students', [StudentController::class, 'store'])->name('students.store')->middleware('throttle:30,1');
+            Route::match(['put', 'patch'], '/students/{student}', [StudentController::class, 'update'])->name('students.update')->middleware('throttle:30,1');
+            Route::delete('/students/{student}', [StudentController::class, 'destroy'])->name('students.destroy')->middleware('throttle:20,1');
             Route::get('/subjects/{subject}/students/{student}', [StudentController::class, 'showForSubject'])->name('subject.students.show');
-            Route::patch('/subjects/{subject}/students/{student}', [StudentController::class, 'updateForSubject'])->name('subject.students.update');
-            Route::post('/subjects/{subject}/students/{student}/payments', [StudentController::class, 'storePayment'])->name('subject.students.payments.store');
-            Route::post('/subjects/{subject}/students/{student}/playlist-payments', [StudentController::class, 'storePlaylistPayment'])->name('subject.students.playlist-payments.store');
-            Route::patch('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'updatePlaylistPayment'])->name('subject.students.playlist-payments.update');
-            Route::delete('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'destroyPlaylistPayment'])->name('subject.students.playlist-payments.destroy');
+            Route::patch('/subjects/{subject}/students/{student}', [StudentController::class, 'updateForSubject'])->name('subject.students.update')->middleware('throttle:30,1');
+            Route::post('/subjects/{subject}/students/{student}/payments', [StudentController::class, 'storePayment'])->name('subject.students.payments.store')->middleware('throttle:30,1');
+            Route::post('/subjects/{subject}/students/{student}/playlist-payments', [StudentController::class, 'storePlaylistPayment'])->name('subject.students.playlist-payments.store')->middleware('throttle:30,1');
+            Route::patch('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'updatePlaylistPayment'])->name('subject.students.playlist-payments.update')->middleware('throttle:30,1');
+            Route::delete('/subjects/{subject}/students/{student}/playlist-payments/{playlistPayment}', [StudentController::class, 'destroyPlaylistPayment'])->name('subject.students.playlist-payments.destroy')->middleware('throttle:20,1');
             Route::post('/subjects/{subject}/materials', [MaterialController::class, 'store'])->name('materials.store')->middleware('throttle:15,1');
             Route::post('/subjects/{subject}/materials/bunny/init', [\App\Http\Controllers\BunnyVideoController::class, 'initUpload'])->name('materials.bunny.init')->middleware('throttle:10,1');
             Route::post('/materials/{material}/bunny/complete', [\App\Http\Controllers\BunnyVideoController::class, 'completeUpload'])->name('materials.bunny.complete')->middleware('throttle:20,1');

@@ -198,7 +198,15 @@
                                 <div class="mt-2 text-sm text-gray-500 space-y-1">
                                     <p>{{ $playlist->materials_count }} {{ __('Videos') }} · {{ __('Subscribers') }}: {{ $playlist->students_count }} · {{ __('Views') }}: {{ $playlist->views_count }}</p>
                                     <p>{{ __('Scope') }}: {{ __(['all' => 'All Students', 'groups' => 'Groups', 'students' => 'Students'][$playlist->access_scope] ?? $playlist->access_scope) }} · {{ __('Created') }}: {{ $playlist->created_at->translatedFormat('d M Y') }}</p>
-                                    <p>{{ __('Price') }}: {{ number_format($playlist->price ?? 0) }} {{ __('EGP') }} · {{ __('Target') }}: {{ $playlist->groups->isNotEmpty() ? $playlist->groups->pluck('name')->join(', ') : __('All groups') }}</p>
+                                    <p>{{ __('Price') }}: {{ number_format($playlist->price ?? 0) }} {{ __('EGP') }} · {{ __('Target') }}:
+                                        @if($playlist->access_scope === 'groups')
+                                            {{ $playlist->groups->isNotEmpty() ? $playlist->groups->pluck('name')->join(', ') : __('No groups selected') }}
+                                        @elseif($playlist->access_scope === 'students')
+                                            {{ app()->getLocale() === 'ar' ? 'طلاب محددون' : __('Selected students') }} ({{ $playlist->students_count }})
+                                        @else
+                                            {{ __('All groups') }}
+                                        @endif
+                                    </p>
                                 </div>
                             </div>
                             <div class="flex flex-wrap gap-2 items-center">
@@ -212,7 +220,12 @@
                                     {{ __('Edit') }}
                                 </button>
                                 <button onclick="openAddVideoToPlaylistModal({{ $playlist->id }})" class="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700">{{ __('Add Video') }}</button>
-                                <form action="{{ route('playlists.destroy', $playlist) }}" method="POST" onsubmit="return confirm(@json(__('Are you sure you want to delete this playlist?')))">
+                                @php
+                                    $playlistDeleteWarning = app()->getLocale() === 'ar'
+                                        ? "هل أنت متأكد من حذف قائمة التشغيل ({$playlist->name})؟\nسيتم فك ارتباط {$playlist->materials_count} فيديو/ملف (لن يتم حذفها من المادة)، لكن سيتم حذف سجل مدفوعات وصلاحيات هذه القائمة نهائياً."
+                                        : "Are you sure you want to delete playlist ({$playlist->name})?\n{$playlist->materials_count} material(s) will be unlinked (not deleted), and all payment/access records for this playlist will be permanently deleted.";
+                                @endphp
+                                <form action="{{ route('playlists.destroy', $playlist) }}" method="POST" data-confirm-message="{{ $playlistDeleteWarning }}" onsubmit="return confirm(this.dataset.confirmMessage)">
                                     @csrf @method('DELETE')
                                     <button type="submit" class="p-2 text-gray-400 hover:text-red-600"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
                                 </form>

@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 class Playlist extends Model
 {
+    public const DEFAULT_MAX_PER_SUBJECT = 100;
+
     protected $fillable = [
         'subject_id',
         'name',
@@ -17,6 +19,11 @@ class Playlist extends Model
         'requires_payment',
         'is_active',
     ];
+
+    public static function maxPerSubject(): int
+    {
+        return max(1, (int) config('saas.max_playlists_per_subject', self::DEFAULT_MAX_PER_SUBJECT));
+    }
 
     protected $casts = [
         'price' => 'integer',
@@ -109,7 +116,11 @@ class Playlist extends Model
                         ->from('student_subjects')
                         ->whereColumn('student_subjects.student_id', 'students.id')
                         ->where('student_subjects.subject_id', $this->subject_id)
-                        ->whereIn('student_subjects.group_id', $this->groups()->pluck('groups.id'));
+                        ->whereIn('student_subjects.group_id', function ($sub) {
+                            $sub->select('group_id')
+                                ->from('group_playlist')
+                                ->where('playlist_id', $this->id);
+                        });
                 }),
 
             'students' => $this->students()->getQuery(),

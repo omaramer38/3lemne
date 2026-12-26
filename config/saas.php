@@ -13,4 +13,5 @@ return [
     */
     'max_students_per_group' => max(1, (int) env('MAX_STUDENTS_PER_GROUP', 100)),
     'max_groups_per_subject' => max(1, (int) env('MAX_GROUPS_PER_SUBJECT', 50)),
+    'max_playlists_per_subject' => max(1, (int) env('MAX_PLAYLISTS_PER_SUBJECT', 100)),
 ];

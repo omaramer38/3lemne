@@ -952,7 +952,11 @@ class QuizController extends Controller
         abort_unless((int) $quiz->subject_id === (int) $subject->id, 404);
         abort_unless((int) $attempt->quiz_id === (int) $quiz->id, 404);
 
-        $attempt->load(['student:id,full_name,phone,parents_phone', 'responses']);
+        $attempt->load([
+            'student:id,full_name,phone,parents_phone',
+            'student.subjects' => fn ($q) => $q->where('subjects.id', $subject->id)->select('subjects.id'),
+            'responses',
+        ]);
         $questions = $attempt->randomizedQuestions();
         $responses = $attempt->responses->groupBy('quiz_question_id');
 

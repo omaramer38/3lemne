@@ -30,7 +30,7 @@ class BunnyVideoController extends Controller
         $teacher = Auth::user()->loadMissing('plan');
         $plan = $teacher->plan;
 
-        if (!$plan || !$plan->has_protected_video) {
+        if (! $plan || ! $plan->has_protected_video) {
             return response()->json([
                 'message' => app()->getLocale() === 'ar'
                     ? 'باقتك الحالية تدعم يوتيوب فقط. قم بالترقية لباقة الفيديو المحمي (Bunny Stream).'
@@ -38,12 +38,17 @@ class BunnyVideoController extends Controller
             ], 403);
         }
 
-        if (!$this->bunnyStream->isConfigured()) {
+        if (! $this->bunnyStream->isConfigured()) {
             return response()->json([
                 'message' => app()->getLocale() === 'ar'
                     ? 'خدمة الفيديو المحمي غير مفعّلة حالياً من الإدارة.'
                     : 'Protected video hosting is not configured yet.',
             ], 503);
+        }
+
+        $rawName = $request->input('name');
+        if (is_string($rawName)) {
+            $request->merge(['name' => trim($rawName)]);
         }
 
         $validated = $request->validate([
@@ -87,25 +92,31 @@ class BunnyVideoController extends Controller
             ], 502);
         }
 
-        $material = DB::transaction(function () use ($subject, $teacher, $validated, $upload) {
-            $mat = $subject->materials()->create([
-                'playlist_id' => $validated['playlist_id'] ?? null,
-                'name' => $validated['name'],
-                'file_path' => $upload['video_id'],
-                'file_size_bytes' => (int) $validated['file_size_bytes'],
-                'file_type' => 'bunny_video',
-                'provider' => 'bunny',
-                'external_video_id' => $upload['video_id'],
-                'video_status' => 'pending',
-                'max_views_per_student' => $validated['max_views_per_student'] ?? null,
-                'is_active' => true,
-            ]);
+        try {
+            $material = DB::transaction(function () use ($subject, $teacher, $validated, $upload) {
+                $mat = $subject->materials()->create([
+                    'playlist_id' => $validated['playlist_id'] ?? null,
+                    'name' => $validated['name'],
+                    'file_path' => $upload['video_id'],
+                    'file_size_bytes' => (int) $validated['file_size_bytes'],
+                    'file_type' => 'bunny_video',
+                    'provider' => 'bunny',
+                    'external_video_id' => $upload['video_id'],
+                    'video_status' => 'pending',
+                    'max_views_per_student' => $validated['max_views_per_student'] ?? null,
+                    'is_active' => true,
+                ]);
 
-            $usage = TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
-            $usage->increment('storage_bytes', (int) $validated['file_size_bytes']);
+                $usage = TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
+                $usage->increment('storage_bytes', (int) $validated['file_size_bytes']);
 
-            return $mat;
-        });
+                return $mat;
+            });
+        } catch (\Throwable $e) {
+            // Avoid leaving an orphaned video slot on Bunny Stream if local DB fails
+            $this->bunnyStream->deleteVideo($upload['video_id']);
+            throw $e;
+        }
 
         return response()->json([
             'material_id' => $material->id,
@@ -122,7 +133,11 @@ class BunnyVideoController extends Controller
      */
     public function completeUpload(Request $request, Material $material): JsonResponse
     {
-        $this->authorize('update', $material->subject);
+        $material->loadMissing('subject:id,user_id');
+        $subject = $material->subject;
+        abort_unless($subject, 404);
+
+        $this->authorize('update', $subject);
         abort_unless($material->isBunnyVideo(), 404);
 
         $details = $this->bunnyStream->getVideoDetails($material->external_video_id);
@@ -139,7 +154,7 @@ class BunnyVideoController extends Controller
             ]);
 
             if ($delta !== 0) {
-                $usage = TeacherVideoUsage::forTeacherCurrentMonth(Auth::id());
+                $usage = TeacherVideoUsage::forTeacherCurrentMonth($subject->user_id);
                 $usage->update([
                     'storage_bytes' => max(0, (int) $usage->storage_bytes + $delta),
                 ]);
