@@ -568,6 +568,20 @@ class StudentController extends Controller
                 'group_id' => $groupRule,
             ]);
 
+            if ($request->has('group_id') && ! empty($validatedShared['group_id'])) {
+                $targetGroup = \App\Models\Group::where('subject_id', $subject->id)->find((int) $validatedShared['group_id']);
+                $maxGroupStudents = \App\Models\Group::maxStudents();
+                if (! $targetGroup || ! $targetGroup->hasCapacityFor($student->id)) {
+                    $msg = app()->getLocale() === 'ar'
+                        ? "هذه المجموعة ممتلئة (الحد الأقصى {$maxGroupStudents} طالب للمجموعة الواحدة لحماية سرعة الاختبارات والسيرفر)."
+                        : __('This group is full (maximum :max students per group).', ['max' => $maxGroupStudents]);
+                    return redirect()
+                        ->route('subject.students.show', [$subject, $student])
+                        ->withErrors(['group_id' => $msg])
+                        ->with('error', $msg);
+                }
+            }
+
             $pivotUpdates = [];
             if ($request->has('group_id')) {
                 $pivotUpdates['group_id'] = $validatedShared['group_id'] ?? null;
@@ -592,6 +606,20 @@ class StudentController extends Controller
         $validatedGroup = $request->validate([
             'group_id' => $groupRule,
         ]);
+
+        if ($request->has('group_id') && ! empty($validatedGroup['group_id'])) {
+            $targetGroup = \App\Models\Group::where('subject_id', $subject->id)->find((int) $validatedGroup['group_id']);
+            $maxGroupStudents = \App\Models\Group::maxStudents();
+            if (! $targetGroup || ! $targetGroup->hasCapacityFor($student->id)) {
+                $msg = app()->getLocale() === 'ar'
+                    ? "هذه المجموعة ممتلئة (الحد الأقصى {$maxGroupStudents} طالب للمجموعة الواحدة لحماية سرعة الاختبارات والسيرفر)."
+                    : __('This group is full (maximum :max students per group).', ['max' => $maxGroupStudents]);
+                return redirect()
+                    ->route('subject.students.show', [$subject, $student])
+                    ->withErrors(['group_id' => $msg])
+                    ->with('error', $msg);
+            }
+        }
 
         $student->update($validated);
 

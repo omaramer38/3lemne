@@ -200,6 +200,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             // Groups
             Route::post('/subjects/{subject}/groups', [\App\Http\Controllers\GroupController::class, 'store'])->name('groups.store')->middleware('throttle:20,1');
+            Route::patch('/groups/{group}', [\App\Http\Controllers\GroupController::class, 'update'])->name('groups.update')->middleware('throttle:20,1');
             Route::delete('/groups/{group}', [\App\Http\Controllers\GroupController::class, 'destroy'])->name('groups.destroy')->middleware('throttle:20,1');
 
             // Playlists

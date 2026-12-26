@@ -328,73 +328,154 @@
 
         
         <!-- Groups -->
+        @php
+            $maxGroupStudents = \App\Models\Group::maxStudents();
+            $maxGroupsPerSubject = \App\Models\Group::maxGroupsPerSubject();
+            $isAr = app()->getLocale() === 'ar';
+        @endphp
         <div id="groups" class="tab-content hidden space-y-4">
 
-            <div class="flex justify-between items-center mb-6">
-                <h2 class="text-xl font-bold">{{ __('Groups') }}</h2>
-                <button onclick="openAddGroupModal()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
+                <div>
+                    <h2 class="text-xl font-bold">{{ __('Groups') }}</h2>
+                    <p class="text-xs text-gray-500 mt-1">
+                        {{ $isAr
+                            ? "الحد الأقصى {$maxGroupStudents} طالب لكل مجموعة • {$subject->groups->count()} / {$maxGroupsPerSubject} مجموعة في المادة"
+                            : "Max {$maxGroupStudents} students per group • {$subject->groups->count()} / {$maxGroupsPerSubject} groups used" }}
+                    </p>
+                </div>
+                <button type="button"
+                        onclick="openAddGroupModal()"
+                        @if($subject->groups->count() >= $maxGroupsPerSubject) disabled @endif
+                        class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition text-sm font-medium">
                     {{ __('New Group') }}
                 </button>
             </div>
 
-            <div class="grid md:grid-cols-3 gap-4">
+            @if($subject->groups->isEmpty())
+                <div class="bg-white rounded-2xl border border-dashed border-gray-200 p-10 text-center">
+                    <div class="mx-auto w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center mb-3">
+                        <i data-lucide="users" class="w-6 h-6 text-indigo-600"></i>
+                    </div>
+                    <h3 class="font-bold text-gray-800 mb-1">
+                        {{ $isAr ? 'لا توجد مجموعات بعد' : __('No groups yet') }}
+                    </h3>
+                    <p class="text-sm text-gray-500 mb-4">
+                        {{ $isAr
+                            ? "أنشئ مجموعات لتنظيم طلابك وحصصك واختباراتك (الحد الأقصى {$maxGroupStudents} طالب لكل مجموعة)."
+                            : "Create groups to organize students, sessions, and quizzes (max {$maxGroupStudents} students per group)." }}
+                    </p>
+                    <button type="button" onclick="openAddGroupModal()" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition text-sm font-medium">
+                        {{ __('New Group') }}
+                    </button>
+                </div>
+            @else
+                <div class="grid md:grid-cols-3 gap-4">
 
-                @foreach($subject->groups as $group)
-                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition p-5">
+                    @foreach($subject->groups as $group)
+                        @php
+                            $gStudents = (int) ($group->students_count ?? 0);
+                            $gSessions = (int) ($group->sessions_count ?? 0);
+                            $gQuizzes = (int) ($group->quizzes_count ?? 0);
+                            $gAssignments = (int) ($group->assignments_count ?? 0);
+                            $gPlaylists = (int) ($group->playlists_count ?? 0);
+                            $capacityPct = min(100, (int) round(($gStudents / max(1, $maxGroupStudents)) * 100));
+                            $isFull = $gStudents >= $maxGroupStudents;
+                            $isNearFull = !$isFull && $capacityPct >= 80;
+                            $barColor = $isFull ? 'bg-red-500' : ($isNearFull ? 'bg-amber-500' : 'bg-indigo-600');
+                            $badgeColor = $isFull
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : ($isNearFull ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200');
+                            $deleteWarning = $isAr
+                                ? "هل أنت متأكد من حذف المجموعة ({$group->name})؟\nسيتم:\n- حذف {$gSessions} حصة مرتبطة بهذه المجموعة نهائياً.\n- فك ارتباط {$gStudents} طالب (سيبقون في المادة بدون مجموعة).\n- إزالة ارتباط {$gQuizzes} اختبار و {$gAssignments} واجب و {$gPlaylists} بلاي ليست."
+                                : "Are you sure you want to delete group ({$group->name})?\nThis will:\n- Permanently delete {$gSessions} session(s).\n- Unassign {$gStudents} student(s) (kept in subject).\n- Detach {$gQuizzes} quiz(zes), {$gAssignments} assignment(s), and {$gPlaylists} playlist(s).";
+                        @endphp
+                        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition p-5">
 
-                        <!-- Header -->
-                        <div class="flex justify-between items-center mb-4">
-                            <h3 class="font-bold text-lg text-gray-800">{{ $group->name }}</h3>
+                            <!-- Header -->
+                            <div class="flex justify-between items-start gap-2 mb-4">
+                                <h3 class="font-bold text-lg text-gray-800 break-words">{{ $group->name }}</h3>
 
-                            <form action="{{ route('groups.destroy', $group) }}" method="POST" onsubmit="return confirm(@json(app()->getLocale() === 'ar' ? 'هل أنت متأكد من حذف هذه المجموعة؟' : __('Are you sure you want to delete this group?')))">
-                                @csrf @method('DELETE')
-                                <button type="submit" class="text-red-500 hover:text-red-700 transition">
-                                    <i data-lucide="trash-2" class="w-5 h-5"></i>
-                                </button>
-                            </form>
-                        </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button type="button"
+                                            data-group-id="{{ $group->id }}"
+                                            data-group-name="{{ $group->name }}"
+                                            data-update-url="{{ route('groups.update', $group) }}"
+                                            onclick="openEditGroupModal(this)"
+                                            title="{{ $isAr ? 'تعديل اسم المجموعة' : __('Edit Group') }}"
+                                            class="text-gray-400 hover:text-indigo-600 transition">
+                                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                                    </button>
 
-                        <!-- Students -->
-                        <div class="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3 mb-4">
-                            <div class="flex items-center gap-3">
-                                <div class="p-2 bg-blue-50 rounded-lg">
-                                    <i data-lucide="users" class="w-5 h-5 text-blue-600"></i>
-                                </div>
-
-                                <div>
-                                    <p class="text-xs text-gray-500">{{ __('Students') }}</p>
-                                    <p class="text-sm font-bold text-gray-800">
-                                        {{ $group->students_count ?? 0 }}
-                                    </p>
+                                    <form action="{{ route('groups.destroy', $group) }}"
+                                          method="POST"
+                                          data-confirm-message="{{ $deleteWarning }}"
+                                          onsubmit="return confirm(this.dataset.confirmMessage)">
+                                        @csrf @method('DELETE')
+                                        <button type="submit"
+                                                title="{{ $isAr ? 'حذف المجموعة' : __('Delete Group') }}"
+                                                class="text-red-500 hover:text-red-700 transition">
+                                            <i data-lucide="trash-2" class="w-5 h-5"></i>
+                                        </button>
+                                    </form>
                                 </div>
                             </div>
+
+                            <!-- Students & Capacity -->
+                            <div class="bg-gray-50 rounded-xl px-4 py-3 mb-4 space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-3">
+                                        <div class="p-2 bg-blue-50 rounded-lg">
+                                            <i data-lucide="users" class="w-5 h-5 text-blue-600"></i>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-gray-500">{{ __('Students') }}</p>
+                                            <p class="text-sm font-bold text-gray-800" dir="ltr">
+                                                {{ $gStudents }} / {{ $maxGroupStudents }}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border {{ $badgeColor }}">
+                                        @if($isFull)
+                                            {{ $isAr ? 'ممتلئة' : __('Full') }}
+                                        @elseif($isNearFull)
+                                            {{ $isAr ? 'قريبة من الامتلاء' : __('Almost Full') }}
+                                        @else
+                                            {{ $capacityPct }}%
+                                        @endif
+                                    </span>
+                                </div>
+                                <div class="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                                    <div class="h-full {{ $barColor }} rounded-full transition-all" style="width: {{ $capacityPct }}%"></div>
+                                </div>
+                            </div>
+
+                            <!-- Profits -->
+                            <div class="text-xs text-gray-400 font-bold uppercase tracking-widest mb-2">
+                                {{ __('Profits') }}
+                            </div>
+
+                            <div class="space-y-2 text-sm">
+                                <p class="flex justify-between">
+                                    <span class="text-gray-500">{{ __('This Month') }}</span>
+                                    <span class="text-green-600 font-bold">
+                                        {{ number_format($group->current_month_profit ?? 0) }} {{ __('EGP') }}
+                                    </span>
+                                </p>
+
+                                <p class="flex justify-between">
+                                    <span class="text-gray-500">{{ __('Last Month') }}</span>
+                                    <span class="text-blue-600 font-bold">
+                                        {{ number_format($group->last_month_profit ?? 0) }} {{ __('EGP') }}
+                                    </span>
+                                </p>
+                            </div>
+
                         </div>
+                    @endforeach
 
-                        <!-- Profits -->
-                        <div class="text-xs text-gray-400 font-bold uppercase tracking-widest mb-2">
-                            {{ __('Profits') }}
-                        </div>
-
-                        <div class="space-y-2 text-sm">
-                            <p class="flex justify-between">
-                                <span class="text-gray-500">{{ __('This Month') }}</span>
-                                <span class="text-green-600 font-bold">
-                                    {{ number_format($group->current_month_profit ?? 0) }} {{ __('EGP') }}
-                                </span>
-                            </p>
-
-                            <p class="flex justify-between">
-                                <span class="text-gray-500">{{ __('Last Month') }}</span>
-                                <span class="text-blue-600 font-bold">
-                                    {{ number_format($group->last_month_profit ?? 0) }} {{ __('EGP') }}
-                                </span>
-                            </p>
-                        </div>
-
-                    </div>
-                @endforeach
-
-            </div>
+                </div>
+            @endif
         </div>
 
         <!-- Quizzes -->
@@ -987,13 +1068,93 @@
 
 <!-- add group modal -->
 <div id="addGroupModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl p-6 w-full max-w-md">
-        <h3 class="text-xl font-bold mb-4">{{ __('Add Group') }}</h3>
-        <form action="{{ route('groups.store', $subject) }}" method="POST" class="space-y-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md relative shadow-lg">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-xl font-bold">{{ __('Add Group') }}</h3>
+            <button type="button" onclick="closeAddGroupModal()" class="text-gray-400 hover:text-red-500 transition">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <div class="mb-4 rounded-xl bg-indigo-50 border border-indigo-100 p-3 text-xs text-indigo-800 leading-relaxed">
+            <p class="font-semibold mb-0.5">
+                {{ $isAr
+                    ? "الحد الأقصى للمجموعة الواحدة: {$maxGroupStudents} طالب"
+                    : "Maximum capacity per group: {$maxGroupStudents} students" }}
+            </p>
+            <p class="text-indigo-700/90">
+                {{ $isAr
+                    ? 'لضمان سرعة واستقرار الاختبارات لجميع الطلاب أثناء وقت الذروة، يمكنك إنشاء أكثر من مجموعة وتوزيع الطلاب عليها.'
+                    : 'To keep quizzes fast and stable for all students during peak times, create additional groups to split larger classes.' }}
+            </p>
+        </div>
+
+        <form action="{{ route('groups.store', $subject) }}"
+              method="POST"
+              class="space-y-4"
+              onsubmit="const btn = this.querySelector('button[type=submit]'); if (btn) { btn.disabled = true; btn.classList.add('opacity-60'); }">
             @csrf
-            <input type="text" name="name" placeholder="{{ __('Group Name') }}" required class="w-full px-3 py-2 border rounded-lg">
-            <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded-lg">{{ __('Add') }}</button>
+            <input type="hidden" name="group_form_mode" value="create">
+            <div>
+                <input type="text"
+                       name="name"
+                       value="{{ old('group_form_mode') === 'create' ? old('name') : '' }}"
+                       maxlength="255"
+                       placeholder="{{ __('Group Name') }}"
+                       required
+                       class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400">
+                @if(old('group_form_mode') === 'create')
+                    @error('name')
+                        <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
+                    @enderror
+                @endif
+            </div>
+            <button type="submit" class="w-full bg-indigo-600 text-white py-3 rounded-lg font-medium hover:bg-indigo-700 transition">{{ __('Add') }}</button>
             <button type="button" onclick="closeAddGroupModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- edit group modal -->
+<div id="editGroupModal" class="fixed inset-0 bg-black/50 hidden z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md relative shadow-lg">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-xl font-bold">{{ $isAr ? 'تعديل اسم المجموعة' : __('Edit Group') }}</h3>
+            <button type="button" onclick="closeEditGroupModal()" class="text-gray-400 hover:text-red-500 transition">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        @php
+            $oldEditGroupId = old('edit_group_id');
+            $oldEditGroup = is_numeric($oldEditGroupId) ? $subject->groups->firstWhere('id', (int) $oldEditGroupId) : null;
+        @endphp
+        <form id="editGroupForm"
+              action="{{ $oldEditGroup ? route('groups.update', $oldEditGroup) : '' }}"
+              method="POST"
+              class="space-y-4"
+              onsubmit="const btn = this.querySelector('button[type=submit]'); if (btn) { btn.disabled = true; btn.classList.add('opacity-60'); }">
+            @csrf
+            @method('PATCH')
+            <input type="hidden" name="group_form_mode" value="edit">
+            <input type="hidden" name="edit_group_id" id="editGroupIdInput" value="{{ $oldEditGroup?->id ?? '' }}">
+            <div>
+                <input type="text"
+                       id="editGroupNameInput"
+                       name="name"
+                       value="{{ old('group_form_mode') === 'edit' ? old('name') : '' }}"
+                       maxlength="255"
+                       placeholder="{{ __('Group Name') }}"
+                       required
+                       class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400">
+                @if(old('group_form_mode') === 'edit')
+                    @error('name')
+                        <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
+                    @enderror
+                @endif
+            </div>
+            <button type="submit" class="w-full bg-indigo-600 text-white py-3 rounded-lg font-medium hover:bg-indigo-700 transition">{{ __('Save Changes') }}</button>
+            <button type="button" onclick="closeEditGroupModal()" class="w-full text-gray-500 py-2">{{ __('Cancel') }}</button>
         </form>
     </div>
 </div>
@@ -1230,6 +1391,7 @@
             closeAddVideoModal();
             closeEditModal();
             closeAddGroupModal();
+            closeEditGroupModal();
         }
     });
 
@@ -1241,6 +1403,7 @@
         ['addVideoModal', closeAddVideoModal],
         ['editSubjectModal', closeEditModal],
         ['addGroupModal', closeAddGroupModal],
+        ['editGroupModal', closeEditGroupModal],
     ].forEach(([modalId, closer]) => {
         document.getElementById(modalId)?.addEventListener('click', function (e) {
             if (e.target === this) {
@@ -1318,6 +1481,27 @@
 
     function openAddGroupModal() { document.getElementById('addGroupModal').classList.remove('hidden'); }
     function closeAddGroupModal() { document.getElementById('addGroupModal').classList.add('hidden'); }
+    function openEditGroupModal(button) {
+        const form = document.getElementById('editGroupForm');
+        const nameInput = document.getElementById('editGroupNameInput');
+        const idInput = document.getElementById('editGroupIdInput');
+        if (!form || !nameInput) return;
+        const updateUrl = button.dataset.updateUrl || '';
+        form.action = updateUrl;
+        if (idInput) idInput.value = button.dataset.groupId || '';
+        nameInput.value = button.dataset.groupName || '';
+        document.getElementById('editGroupModal').classList.remove('hidden');
+        nameInput.focus();
+    }
+    function closeEditGroupModal() { document.getElementById('editGroupModal').classList.add('hidden'); }
+
+    @if($errors->has('name') && old('group_form_mode') === 'create')
+        document.addEventListener('DOMContentLoaded', () => openAddGroupModal());
+    @elseif($errors->has('name') && old('group_form_mode') === 'edit' && $oldEditGroup)
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('editGroupModal')?.classList.remove('hidden');
+        });
+    @endif
 
 
     function applyStudentFilters() {

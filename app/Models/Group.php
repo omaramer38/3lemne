@@ -9,10 +9,33 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Group extends Model
 {
+    public const DEFAULT_MAX_STUDENTS = 100;
+    public const DEFAULT_MAX_PER_SUBJECT = 50;
+
     protected $fillable = [
         'subject_id',
         'name',
     ];
+
+    public static function maxStudents(): int
+    {
+        return max(1, (int) config('saas.max_students_per_group', self::DEFAULT_MAX_STUDENTS));
+    }
+
+    public static function maxGroupsPerSubject(): int
+    {
+        return max(1, (int) config('saas.max_groups_per_subject', self::DEFAULT_MAX_PER_SUBJECT));
+    }
+
+    public function hasCapacityFor(?int $excludeStudentId = null): bool
+    {
+        $query = $this->students();
+        if ($excludeStudentId !== null) {
+            $query->where('students.id', '!=', $excludeStudentId);
+        }
+
+        return $query->count() < self::maxStudents();
+    }
 
     public function subject(): BelongsTo
     {
@@ -41,5 +64,11 @@ class Group extends Model
     public function playlists(): BelongsToMany
     {
         return $this->belongsToMany(Playlist::class, 'group_playlist');
+    }
+
+    public function assignments(): BelongsToMany
+    {
+        return $this->belongsToMany(Assignment::class, 'assignment_group')
+                    ->withTimestamps();
     }
 }

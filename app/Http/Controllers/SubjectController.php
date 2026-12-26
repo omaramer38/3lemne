@@ -226,7 +226,9 @@ class SubjectController extends Controller
                     $q->whereIn('status', ['graded', 'missed']);
                 }])->latest('due_time');
             },
-            'groups' => fn ($query) => $query->withCount('students'),
+            'groups' => fn ($query) => $query
+                ->withCount(['students', 'sessions', 'quizzes', 'assignments', 'playlists'])
+                ->orderBy('name'),
             'playlists' => function ($query) {
                 $query->withCount([
                     'materials',
@@ -508,6 +510,12 @@ class SubjectController extends Controller
 
         $teacher = $subject->user;
 
+        $targetGroupId = $request->filled('group_id') ? (int) $request->input('group_id') : null;
+        $maxGroupStudents = \App\Models\Group::maxStudents();
+        $groupFullError = app()->getLocale() === 'ar'
+            ? "هذه المجموعة ممتلئة (الحد الأقصى {$maxGroupStudents} طالب للمجموعة الواحدة لحماية سرعة الاختبارات والسيرفر). اختر مجموعة أخرى أو أنشئ مجموعة جديدة."
+            : __('This group is full (maximum :max students per group). Please choose another group or create a new one.', ['max' => $maxGroupStudents]);
+
         // Find existing student by phone (including soft-deleted)
         $student = Student::withTrashed()->where('phone', $phone)->first();
 
@@ -524,10 +532,28 @@ class SubjectController extends Controller
 
             // Check if already enrolled in this exact subject
             if ($subject->students()->whereKey($student->id)->exists()) {
-                if ($request->filled('group_id')) {
-                    $subject->students()->updateExistingPivot($student->id, ['group_id' => $request->group_id]);
+                if ($targetGroupId !== null) {
+                    $targetGroup = \App\Models\Group::where('subject_id', $subject->id)->find($targetGroupId);
+                    if (! $targetGroup || ! $targetGroup->hasCapacityFor($student->id)) {
+                        return redirect()
+                            ->to(route('subjects.show', $subject) . '#students')
+                            ->withErrors(['group_id' => $groupFullError])
+                            ->with('error', $groupFullError);
+                    }
+                    $subject->students()->updateExistingPivot($student->id, ['group_id' => $targetGroupId]);
                 }
                 return redirect()->route('subjects.show', $subject)->with('info', __('Student is already enrolled in this subject.'));
+            }
+
+            // Check target group capacity before enrolling a new student into it
+            if ($targetGroupId !== null) {
+                $targetGroup = \App\Models\Group::where('subject_id', $subject->id)->find($targetGroupId);
+                if (! $targetGroup || ! $targetGroup->hasCapacityFor($student->id)) {
+                    return redirect()
+                        ->to(route('subjects.show', $subject) . '#students')
+                        ->withErrors(['group_id' => $groupFullError])
+                        ->with('error', $groupFullError);
+                }
             }
 
             // If brand-new to this teacher, verify teacher's plan limit
@@ -553,6 +579,17 @@ class SubjectController extends Controller
                 }
             }
         } else {
+            // Check target group capacity before creating & attaching a brand-new student
+            if ($targetGroupId !== null) {
+                $targetGroup = \App\Models\Group::where('subject_id', $subject->id)->find($targetGroupId);
+                if (! $targetGroup || ! $targetGroup->hasCapacityFor()) {
+                    return redirect()
+                        ->to(route('subjects.show', $subject) . '#students')
+                        ->withErrors(['group_id' => $groupFullError])
+                        ->with('error', $groupFullError);
+                }
+            }
+
             // Brand new student: check teacher limit first
             $teacher->checkStudentLimit();
 
