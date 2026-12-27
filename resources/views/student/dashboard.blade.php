@@ -194,8 +194,9 @@
                                 </span>
                             @endif
                             <h3 class="text-lg font-bold text-white leading-tight break-words">{{ $subject->name }}</h3>
-                            <p class="text-white/85 text-xs mt-0.5">
-                                {{ $isAr ? 'أ.' : __('Mr./Ms.') }} <bdi dir="auto">{{ $teacherName }}</bdi>
+                            <p class="text-white/85 text-xs mt-0.5 flex items-center gap-1">
+                                <span>{{ $isAr ? 'أ.' : __('Mr./Ms.') }}</span>
+                                <bdi dir="auto">{{ $teacherName }}</bdi>
                             </p>
                         </div>
 
@@ -256,7 +257,7 @@
                class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 overflow-hidden shadow-sm hover:shadow-md transition block">
                 <div class="h-28 bg-gradient-to-r {{ $color }} p-5 flex flex-col justify-end">
                     <h3 class="text-lg font-bold text-white leading-tight break-words">{{ $subject->name }}</h3>
-                    <p class="text-white/85 text-xs mt-0.5">{{ $isAr ? 'أ.' : __('Mr./Ms.') }} <bdi dir="auto">{{ $teacherName }}</bdi></p>
+                    <p class="text-white/85 text-xs mt-0.5 flex items-center gap-1"><span>{{ $isAr ? 'أ.' : __('Mr./Ms.') }}</span><bdi dir="auto">{{ $teacherName }}</bdi></p>
                 </div>
                 <div class="p-4 flex items-center justify-between text-sm font-bold text-indigo-600 dark:text-indigo-300">
                     <span>{{ $isAr ? 'افتح الدروس والمحتوى' : __('Open lessons & materials') }}</span>
@@ -295,7 +296,7 @@
                     ];
                     [$badgeClass, $badgeLabel] = $badgeMap[$q['status']] ?? ['bg-slate-100 text-slate-600', $q['status']];
                 @endphp
-                <div x-show="subjectFilter === 'all' || subjectFilter === '{{ $q['subject_id'] }}'"
+                <div x-show="subjectFilter === 'all' || subjectFilter === @js((string) $q['subject_id'])"
                      class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-5 shadow-sm flex flex-col gap-3">
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
@@ -360,7 +361,7 @@
                     ];
                     [$aBadgeClass, $aBadgeLabel] = $aBadgeMap[$a['status']] ?? ['bg-slate-100 text-slate-600', $a['status']];
                 @endphp
-                <div x-show="subjectFilter === 'all' || subjectFilter === '{{ $a['subject_id'] }}'"
+                <div x-show="subjectFilter === 'all' || subjectFilter === @js((string) $a['subject_id'])"
                      class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 p-5 shadow-sm flex flex-col gap-3">
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">

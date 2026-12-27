@@ -296,3 +296,158 @@ it('shares subject quiz and assignment cache across students, filters by group, 
     $assignment->update(['title' => 'Homework 1 Updated']);
     expect(Cache::has("subject:{$subject->id}:active_assignments_hub"))->toBeFalse();
 });
+
+it('counts open unsubmitted assignments, excludes absent from upcoming check, uses weighted average, and avoids per-student cache keys', function () {
+    [$teacher, $subject, $groupA, $groupB, $student] = makeDashboardFixture();
+
+    // 1. Open unsubmitted assignment -> MUST count as pending (open)
+    \App\Models\Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Open Unsubmitted HW',
+        'start_time' => now()->subHour(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'is_active' => true,
+    ]);
+
+    // 2. Submitted assignment awaiting grading (status = pending) -> MUST NOT count as open unsubmitted
+    $submittedHw = \App\Models\Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Submitted HW',
+        'start_time' => now()->subDay(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'is_active' => true,
+    ]);
+    \App\Models\AssignmentSubmission::create([
+        'assignment_id' => $submittedHw->id,
+        'student_id' => $student->id,
+        'status' => 'pending',
+        'submitted_at' => now()->subHour(),
+    ]);
+
+    // 3. Quiz where base end_time expired, BUT group_quiz.end_time is still live -> MUST appear in upcoming & banner
+    $extendedQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Extended Group A Quiz',
+        'start_time' => now()->subDays(2),
+        'end_time' => now()->subDay(),
+        'duration_minutes' => 15,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    DB::table('group_quiz')->insert([
+        'group_id' => $groupA->id,
+        'quiz_id' => $extendedQuiz->id,
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHours(2),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    // 4. Weighted average check: 5/5 quiz (100%) + 50/100 assignment (50%) = 55/105 = 52% (NOT 75%)
+    $smallQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Small Quiz',
+        'start_time' => now()->subDays(5),
+        'end_time' => now()->subDays(4),
+        'duration_minutes' => 10,
+        'total_score' => 5,
+        'is_active' => true,
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $smallQuiz->id,
+        'student_id' => $student->id,
+        'score' => 5,
+        'is_completed' => true,
+        'status' => 'submitted',
+        'started_at' => now()->subDays(5),
+        'submitted_at' => now()->subDays(5)->addMinutes(5),
+    ]);
+
+    $bigHw = \App\Models\Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Big Exam HW',
+        'start_time' => now()->subDays(3),
+        'due_time' => now()->subDays(2),
+        'total_points' => 100,
+        'is_active' => true,
+    ]);
+    \App\Models\AssignmentSubmission::create([
+        'assignment_id' => $bigHw->id,
+        'student_id' => $student->id,
+        'status' => 'graded',
+        'score' => 50,
+        'submitted_at' => now()->subDays(2),
+        'graded_at' => now()->subDay(),
+    ]);
+
+    $response = $this->actingAs($student, 'student')->get(route('student.dashboard'));
+    $response->assertOk();
+    $response->assertViewHas('dashboardStats', [
+        'subjects_count' => 1,
+        'upcoming_quizzes_count' => 1,
+        'completed_quizzes_count' => 1,
+        'pending_assignments_count' => 1,
+    ]);
+    $response->assertViewHas('quizNotification', fn ($notif) => ($notif['count'] ?? 0) === 1 && ($notif['next_quiz']['title'] ?? '') === 'Extended Group A Quiz');
+    $response->assertViewHas('averageGradePct', 52);
+
+    // Must NOT create per-student cache key (database cache explosion prevention)
+    expect(Cache::has("student:{$student->id}:quiz_badge_summary"))->toBeFalse();
+});
+
+it('sorts completed quizzes most recent first in the dashboard hub', function () {
+    [$teacher, $subject, $groupA, $groupB, $student] = makeDashboardFixture();
+
+    $olderQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Older Completed Quiz',
+        'start_time' => now()->subDays(10),
+        'end_time' => now()->subDays(9),
+        'duration_minutes' => 15,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $olderQuiz->id,
+        'student_id' => $student->id,
+        'score' => 7,
+        'is_completed' => true,
+        'status' => 'submitted',
+        'started_at' => now()->subDays(10),
+        'submitted_at' => now()->subDays(10)->addMinutes(10),
+    ]);
+
+    $newerQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Newer Completed Quiz',
+        'start_time' => now()->subDays(2),
+        'end_time' => now()->subDay(),
+        'duration_minutes' => 15,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $newerQuiz->id,
+        'student_id' => $student->id,
+        'score' => 9,
+        'is_completed' => true,
+        'status' => 'submitted',
+        'started_at' => now()->subDays(2),
+        'submitted_at' => now()->subDays(2)->addMinutes(10),
+    ]);
+
+    $response = $this->actingAs($student, 'student')->get(route('student.dashboard'));
+    $response->assertOk();
+
+    $hubQuizzes = $response->viewData('hubQuizzes');
+    expect($hubQuizzes->pluck('title')->all())->toBe(['Newer Completed Quiz', 'Older Completed Quiz']);
+});

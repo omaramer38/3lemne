@@ -183,3 +183,105 @@ it('renders Arabic localized subject page without asset(storage/), fixes absent/
     $subjectSelects = $queries->filter(fn (string $sql) => str_contains($sql, 'from "subjects"') || str_contains($sql, 'from `subjects`'))->count();
     expect($subjectSelects)->toBeLessThanOrEqual(3);
 });
+
+it('handles missed assignment submissions, video-only progress, incomplete attempts, and ongoing absent quizzes accurately', function () {
+    [$teacher, $subject, $group, $paidStudent] = makeSubjectShowFixture();
+
+    $playlist = $subject->playlists()->create([
+        'name' => 'الوحدة الأولى',
+        'price' => 0,
+        'access_scope' => 'all',
+        'requires_payment' => false,
+        'is_active' => true,
+    ]);
+
+    $video = $subject->materials()->create([
+        'playlist_id' => $playlist->id,
+        'name' => 'شرح الدرس الأول',
+        'file_path' => 'dQw4w9WgXcQ',
+        'file_type' => 'youtube_video',
+        'is_active' => true,
+    ]);
+    $subject->materials()->create([
+        'playlist_id' => $playlist->id,
+        'name' => 'ملزمة PDF',
+        'file_path' => "subjects/{$subject->id}/notes.pdf",
+        'file_size_bytes' => 100,
+        'file_type' => 'pdf',
+        'is_active' => true,
+    ]);
+
+    \App\Models\VideoView::create([
+        'student_id' => $paidStudent->id,
+        'material_id' => $video->id,
+        'viewed_at' => now(),
+        'ip_address' => '127.0.0.1',
+    ]);
+
+    // Missed assignment submission -> must show فات الموعد, NOT عرض التسليم
+    $missedHw = Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'واجب فائت',
+        'start_time' => now()->subDays(3),
+        'due_time' => now()->subDay(),
+        'total_points' => 10,
+        'is_active' => true,
+    ]);
+    \App\Models\AssignmentSubmission::create([
+        'assignment_id' => $missedHw->id,
+        'student_id' => $paidStudent->id,
+        'status' => 'missed',
+    ]);
+
+    // Incomplete attempt during ongoing quiz -> must show استكمال الكويز, NOT عرض النتيجة
+    $inProgressQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'كويز قيد الحل',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 20,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $inProgressQuiz->id,
+        'student_id' => $paidStudent->id,
+        'score' => 0,
+        'is_completed' => false,
+        'started_at' => now()->subMinutes(5),
+    ]);
+
+    // Absent attempt on still-ongoing quiz -> student can still start it
+    $ongoingAbsentQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'كويز غياب ممتد',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 20,
+        'total_score' => 10,
+        'is_active' => true,
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $ongoingAbsentQuiz->id,
+        'student_id' => $paidStudent->id,
+        'score' => 0,
+        'is_completed' => true,
+        'status' => 'absent',
+        'started_at' => now()->subMinutes(30),
+        'submitted_at' => now()->subMinutes(20),
+    ]);
+
+    $response = $this->actingAs($paidStudent, 'student')
+        ->get(route('student.subjects.show', $subject));
+
+    $response->assertOk();
+    $response->assertSee('100%');
+    $response->assertSee('فات الموعد');
+    $response->assertDontSee('عرض التسليم');
+    $response->assertSee('استكمال الكويز');
+    $response->assertDontSee('عرض النتيجة');
+    $response->assertSee('ابدأ الكويز');
+});

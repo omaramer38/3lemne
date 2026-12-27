@@ -13,7 +13,10 @@
     $studentQuizBadge = 0;
     if ($isStudentGuard && $studentUser) {
         try {
-            $studentQuizBadge = \App\Services\StudentPortalCache::quizNotificationSummary($studentUser)['count'] ?? 0;
+            $sharedQuizNotif = request()->attributes->get('student_quiz_notification');
+            $studentQuizBadge = is_array($sharedQuizNotif)
+                ? ($sharedQuizNotif['count'] ?? 0)
+                : (\App\Services\StudentPortalCache::quizNotificationSummary($studentUser)['count'] ?? 0);
         } catch (\Throwable) {
             $studentQuizBadge = 0;
         }
@@ -165,7 +168,7 @@
 
                     <div class="mt-6 rounded-2xl bg-indigo-50/50 p-4 dark:bg-indigo-500/5 border border-indigo-100 dark:border-indigo-500/10">
                         <p class="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">{{ __('Support & Help') }}</p>
-                        <a href="https://wa.me/{{ \App\Models\Setting::get('support_whatsapp', '201067855817') }}" target="_blank" class="mt-3 flex items-center gap-3 text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 transition-colors">
+                        <a href="https://wa.me/{{ \App\Models\Setting::get('support_whatsapp', '201067855817') }}" target="_blank" rel="noopener noreferrer" class="mt-3 flex items-center gap-3 text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 transition-colors">
                             <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-white shadow-sm">
                                 <i data-lucide="phone" class="h-4 w-4"></i>
                             </div>

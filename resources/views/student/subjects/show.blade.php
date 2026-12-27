@@ -5,11 +5,11 @@
     $isAr = app()->getLocale() === 'ar';
     $t = fn (string $en, string $ar) => $isAr ? $ar : $en;
     $allAccessibleMaterials = $availablePlaylists->flatMap(fn ($p) => $p->materials)->concat($availableGeneralMaterials);
-    $totalMaterialsInSubject = $allAccessibleMaterials->count();
-    $totalWatchedInSubject = $watchedMaterialIds
-        ? count(array_intersect($watchedMaterialIds, $allAccessibleMaterials->pluck('id')->all()))
-        : 0;
-    $subjectPercentage = $totalMaterialsInSubject ? (int) round(($totalWatchedInSubject / $totalMaterialsInSubject) * 100) : 0;
+    $watchedSet = $watchedMaterialSet ?? array_flip($watchedMaterialIds ?? []);
+    $accessibleVideos = $allAccessibleMaterials->filter(fn ($m) => $m->isVideo());
+    $totalVideosInSubject = $accessibleVideos->count();
+    $totalWatchedInSubject = $accessibleVideos->filter(fn ($m) => isset($watchedSet[$m->id]))->count();
+    $subjectPercentage = $totalVideosInSubject > 0 ? (int) round(($totalWatchedInSubject / $totalVideosInSubject) * 100) : 0;
     $playlistNameMap = $playlistNamesByMaterialId ?? [];
 @endphp
 <div class="max-w-6xl mx-auto px-4 py-6 sm:py-8 pb-32">
@@ -73,9 +73,10 @@
                 @foreach($availablePlaylists as $playlist)
                     @php
                         $playlistMaterials = $playlist->materials;
-                        $watchedInPlaylist = $playlistMaterials->filter(fn ($m) => in_array($m->id, $watchedMaterialIds))->count();
-                        $totalInPlaylist = $playlistMaterials->count();
-                        $playlistPercentage = $totalInPlaylist ? (int) round(($watchedInPlaylist / $totalInPlaylist) * 100) : 0;
+                        $playlistVideos = $playlistMaterials->filter(fn ($m) => $m->isVideo());
+                        $watchedInPlaylist = $playlistVideos->filter(fn ($m) => isset($watchedSet[$m->id]))->count();
+                        $totalInPlaylist = $playlistVideos->count();
+                        $playlistPercentage = $totalInPlaylist > 0 ? (int) round(($watchedInPlaylist / $totalInPlaylist) * 100) : 0;
                     @endphp
                     <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
                         <div class="p-5 sm:p-6 bg-slate-50/80 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-700">
@@ -109,7 +110,7 @@
                             @if($playlist->materials->count() > 0)
                                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                                     @foreach($playlist->materials as $material)
-                                        @php $isWatched = in_array($material->id, $watchedMaterialIds); @endphp
+                                        @php $isWatched = isset($watchedSet[$material->id]); @endphp
                                         <div class="group relative bg-white dark:bg-slate-900/40 rounded-xl border {{ $isWatched ? 'border-emerald-200 dark:border-emerald-500/40' : 'border-slate-200 dark:border-slate-700' }} p-4 hover:border-indigo-400 dark:hover:border-indigo-500 hover:shadow-md transition flex flex-col">
                                             @if($isWatched)
                                                 <div class="absolute -top-2 -end-2 w-6 h-6 bg-emerald-500 text-white rounded-full flex items-center justify-center shadow-sm z-10">
@@ -176,7 +177,7 @@
                 </h2>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     @foreach($availableGeneralMaterials as $material)
-                        @php $isWatched = in_array($material->id, $watchedMaterialIds); @endphp
+                        @php $isWatched = isset($watchedSet[$material->id]); @endphp
                         <div class="group relative bg-white dark:bg-slate-800 rounded-xl border {{ $isWatched ? 'border-emerald-200 dark:border-emerald-500/40' : 'border-slate-200 dark:border-slate-700' }} p-4 hover:border-indigo-400 dark:hover:border-indigo-500 hover:shadow-md transition flex flex-col">
                             @if($isWatched)
                                 <div class="absolute -top-2 -end-2 w-6 h-6 bg-emerald-500 text-white rounded-full flex items-center justify-center shadow-sm z-10">
@@ -237,7 +238,7 @@
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                         @forelse($allAccessibleMaterials as $material)
                             @php
-                                $isWatched = in_array($material->id, $watchedMaterialIds);
+                                $isWatched = isset($watchedSet[$material->id]);
                                 $pName = $playlistNameMap[$material->id] ?? null;
                             @endphp
                             <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-700/30 transition">
@@ -306,10 +307,12 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     @foreach($quizzes as $item)
                         @php
-                            $quiz    = $item['quiz'];
-                            $attempt = $item['attempt'];
-                            $isAbsent = $attempt && $attempt->status === 'absent';
-                            $isCompleted = $attempt && ! $isAbsent;
+                            $quiz         = $item['quiz'];
+                            $attempt      = $item['attempt'];
+                            $isAbsent     = (bool) ($item['is_absent'] ?? ($attempt && $attempt->status === 'absent'));
+                            $isInProgress = (bool) ($item['is_in_progress'] ?? ($attempt && ! $attempt->is_completed && ! $isAbsent));
+                            $isCompleted  = (bool) ($item['is_completed'] ?? ($attempt && $attempt->is_completed && ! $isAbsent));
+                            $hasMaxScore  = $quiz->total_score !== null && (float) $quiz->total_score > 0;
                         @endphp
                         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 flex flex-col gap-3 shadow-sm">
                             <div class="flex items-start justify-between gap-2">
@@ -317,7 +320,7 @@
                                 @if($item['can_take'])
                                     <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold rounded-full">
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                                        {{ $t('Open', 'مفتوح') }}
+                                        {{ $isInProgress ? $t('In Progress', 'قيد الحل') : $t('Open', 'مفتوح') }}
                                     </span>
                                 @elseif($isAbsent)
                                     <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-bold rounded-full">
@@ -327,6 +330,10 @@
                                     <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold rounded-full">
                                         <i data-lucide="check-circle" class="w-3 h-3"></i>
                                         {{ $t('Completed', 'تم') }}
+                                    </span>
+                                @elseif($isInProgress)
+                                    <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-bold rounded-full">
+                                        {{ $t('Incomplete', 'غير مكتمل') }}
                                     </span>
                                 @elseif($item['is_upcoming'])
                                     <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-bold rounded-full">
@@ -350,7 +357,11 @@
                                 @if($isCompleted && $attempt->score !== null)
                                     <span class="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-bold" dir="ltr">
                                         <i data-lucide="award" class="w-3.5 h-3.5"></i>
-                                        {{ number_format((float) $attempt->score, 1) }} / {{ number_format((float) ($quiz->total_score ?? $quiz->questions_count), 1) }}
+                                        @if($hasMaxScore)
+                                            {{ number_format((float) $attempt->score, 1) }} / {{ number_format((float) $quiz->total_score, 1) }}
+                                        @else
+                                            {{ number_format((float) $attempt->score, 1) }}
+                                        @endif
                                     </span>
                                 @endif
                             </div>
@@ -360,7 +371,7 @@
                                     @csrf
                                     <button type="submit"
                                             class="w-full py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-sm hover:bg-indigo-700 transition inline-flex items-center justify-center gap-1.5">
-                                        <span>{{ $t('Start Quiz', 'ابدأ الكويز') }}</span>
+                                        <span>{{ $isInProgress ? $t('Resume Quiz', 'استكمال الكويز') : $t('Start Quiz', 'ابدأ الكويز') }}</span>
                                         <i data-lucide="{{ $isAr ? 'arrow-left' : 'arrow-right' }}" class="w-4 h-4"></i>
                                     </button>
                                 </form>
@@ -371,7 +382,7 @@
                                 </a>
                             @else
                                 <div class="w-full py-2.5 text-center bg-slate-100 dark:bg-slate-700/70 text-slate-500 dark:text-slate-300 rounded-xl text-sm font-medium">
-                                    {{ $isAbsent ? $t('Absent', 'لم تحضر الاختبار') : ($item['is_upcoming'] ? $t('Not started yet', 'لم يبدأ بعد') : $t('Ended', 'انتهى')) }}
+                                    {{ $isAbsent ? $t('Absent', 'لم تحضر الاختبار') : ($isInProgress ? $t('Incomplete', 'محاولة غير مكتملة') : ($item['is_upcoming'] ? $t('Not started yet', 'لم يبدأ بعد') : $t('Ended', 'انتهى'))) }}
                                 </div>
                             @endif
                         </div>
@@ -400,18 +411,20 @@
                 <div class="space-y-3">
                     @foreach($assignments as $assignment)
                         @php
-                            $submission = $assignment->submissions->first();
-                            $now        = now();
-                            $hasWindow  = $assignment->start_time && $assignment->due_time;
-                            $isOpen     = $hasWindow && $now->between($assignment->start_time, $assignment->due_time);
-                            $isLate     = $assignment->due_time && $now->gt($assignment->due_time);
-                            $isUpcoming = $assignment->start_time && $now->lt($assignment->start_time);
+                            $submission   = $assignment->submissions->first();
+                            $isMissedSub  = $submission && $submission->status === 'missed';
+                            $hasSubmitted = $submission && ! $isMissedSub;
+                            $now          = now();
+                            $hasWindow    = $assignment->start_time && $assignment->due_time;
+                            $isOpen       = $hasWindow && $now->between($assignment->start_time, $assignment->due_time);
+                            $isLate       = $isMissedSub || ($assignment->due_time && $now->gt($assignment->due_time));
+                            $isUpcoming   = ! $isMissedSub && $assignment->start_time && $now->lt($assignment->start_time);
                         @endphp
                         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex items-center gap-4 shadow-sm">
                             <div class="w-10 h-10 rounded-xl
-                                {{ $submission ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300' : ($isLate ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-500 dark:text-rose-300' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300') }}
+                                {{ $hasSubmitted ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300' : ($isLate ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-500 dark:text-rose-300' : 'bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300') }}
                                 flex items-center justify-center shrink-0">
-                                <i data-lucide="{{ $submission ? 'check-circle' : ($isLate ? 'x-circle' : 'clock') }}" class="w-5 h-5"></i>
+                                <i data-lucide="{{ $hasSubmitted ? 'check-circle' : ($isLate ? 'x-circle' : 'clock') }}" class="w-5 h-5"></i>
                             </div>
                             <div class="flex-1 min-w-0">
                                 <p class="font-bold app-title truncate text-sm">{{ $assignment->title }}</p>
@@ -419,22 +432,24 @@
                                     @if($assignment->due_time)
                                         {{ $t('Due:', 'الموعد النهائي:') }} <span dir="ltr">{{ $assignment->due_time->format('d M Y H:i') }}</span>
                                     @endif
-                                    @if($submission && $submission->score !== null)
+                                    @if($hasSubmitted && $submission->score !== null)
                                         · <span class="text-indigo-600 dark:text-indigo-400 font-bold" dir="ltr">{{ number_format((float) $submission->score, 1) }} / {{ number_format((float) $assignment->total_points, 1) }}</span>
                                     @endif
                                 </p>
                             </div>
                             <a href="{{ route('student.assignments.show', [$subject, $assignment]) }}"
                                class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition
-                                   {{ $submission
+                                   {{ $hasSubmitted
                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                        : ($isLate
-                                           ? 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                           ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300'
                                            : ($isUpcoming
                                                ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                                : 'bg-indigo-600 text-white hover:bg-indigo-700')) }}">
-                                @if($submission)
+                                @if($hasSubmitted)
                                     {{ $t('View Submission', 'عرض التسليم') }}
+                                @elseif($isMissedSub)
+                                    {{ $t('Missed', 'فات الموعد') }}
                                 @elseif($isLate)
                                     {{ $t('Deadline Passed', 'انتهى الموعد') }}
                                 @elseif($isUpcoming)
