@@ -90,7 +90,7 @@ Route::get('/q/{token}/attempt/{attemptToken}/result', [PublicQuizController::cl
 Route::get('/v/{token}', [PublicVideoController::class, 'entry'])->name('public.videos.entry');
 Route::post('/v/{token}/verify', [PublicVideoController::class, 'verify'])->name('public.videos.verify')->middleware('throttle:10,1');
 Route::get('/v/{token}/watch', [PublicVideoController::class, 'watch'])->name('public.videos.watch');
-Route::get('/student/playlists/{playlist}', [StudentPlaylistController::class, 'show'])->name('student.playlists.show');
+Route::get('/student/playlists/{playlist}', [StudentPlaylistController::class, 'show'])->name('student.playlists.show')->middleware('throttle:60,1');
 Route::post('/student/playlists/{playlist}/verify', [StudentPlaylistController::class, 'verify'])->name('student.playlists.verify')->middleware('throttle:10,1');
 Route::get('/student/materials/{material}/watch', [StudentPlaylistController::class, 'watch'])->name('student.materials.watch')->middleware('throttle:30,1');
 

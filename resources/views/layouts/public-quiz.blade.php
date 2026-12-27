@@ -16,7 +16,17 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+    <style>
+        .public-shell {
+            background: radial-gradient(circle at top right, #eef2ff, #f8fafc 45%, #f1f5f9);
+            color: #0f172a;
+        }
+        html.dark .public-shell {
+            background: radial-gradient(circle at top right, #1e1b4b, #0f172a, #020617);
+            color: #f8fafc;
+        }
+    </style>
 </head>
 <body class="public-shell min-h-screen antialiased">
     <main class="min-h-screen px-3 pt-4 pb-16 sm:px-6 sm:pt-8 sm:pb-24">
@@ -40,5 +50,12 @@
             @yield('content')
         </div>
     </main>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+        });
+    </script>
 </body>
 </html>

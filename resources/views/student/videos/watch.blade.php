@@ -133,13 +133,4 @@
         moveWatermark();
     }
 </script>
-
-<style>
-    .public-shell {
-        background: radial-gradient(circle at top right, #eef2ff, #f8fafc 45%, #f1f5f9);
-    }
-    html.dark .public-shell {
-        background: radial-gradient(circle at top right, #1e1b4b, #0f172a, #020617);
-    }
-</style>
 @endsection

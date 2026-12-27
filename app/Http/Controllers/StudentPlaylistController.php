@@ -18,11 +18,8 @@ class StudentPlaylistController extends Controller
         $playlist->load([
             'subject:id,name',
             'groups:id',
-            'materials' => function ($query) {
-                $query->where('is_active', true)
-                    ->select(['id', 'subject_id', 'playlist_id', 'name', 'file_type', 'created_at'])
-                    ->orderBy('created_at');
-            },
+        ])->loadCount([
+            'materials as active_materials_count' => fn ($query) => $query->where('is_active', true),
         ]);
 
         $student = $this->resolveStudent($request, $playlist);
@@ -41,18 +38,39 @@ class StudentPlaylistController extends Controller
             return view('student.playlists.entry', compact('playlist'));
         }
 
+        // Only load active material rows AFTER access is verified
+        $playlist->load([
+            'materials' => function ($query) {
+                $query->where('is_active', true)
+                    ->select(['id', 'subject_id', 'playlist_id', 'name', 'file_type', 'created_at'])
+                    ->orderBy('created_at');
+            },
+        ]);
+
         $isPublicAccess = !$this->resolveAuthenticatedStudent($request);
 
-        $materialIds = $playlist->materials->pluck('id')->all();
-        $watchedMaterialIds = empty($materialIds)
+        $videoIds = $playlist->materials
+            ->filter(fn (Material $m) => $m->isVideo())
+            ->pluck('id')
+            ->all();
+
+        $watchedMaterialIds = empty($videoIds)
             ? []
             : $student->videoViews()
-                ->whereIn('material_id', $materialIds)
+                ->whereIn('material_id', $videoIds)
                 ->distinct()
                 ->pluck('material_id')
+                ->map(fn ($id) => (int) $id)
                 ->all();
+        $watchedMaterialSet = array_flip($watchedMaterialIds);
 
-        return view('student.playlists.show', compact('playlist', 'student', 'isPublicAccess', 'watchedMaterialIds'));
+        return view('student.playlists.show', compact(
+            'playlist',
+            'student',
+            'isPublicAccess',
+            'watchedMaterialIds',
+            'watchedMaterialSet'
+        ));
     }
 
     public function verify(Request $request, Playlist $playlist): RedirectResponse
