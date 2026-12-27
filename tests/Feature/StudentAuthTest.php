@@ -22,11 +22,11 @@ function makeAuthStudent(string $phone = '01012345678', string $password = 'secr
     ]);
 }
 
-it('renders student login page with student-focused copy, indigo theme, and teacher login link', function () {
+it('renders student login page with student-focused copy, indigo theme, and no teacher login link', function () {
     $response = $this->get(route('student.login'));
 
     $response->assertOk();
-    $response->assertSee(route('login'));
+    $response->assertDontSee('هل أنت معلم؟ دخول المعلمين');
     $response->assertSee('inputmode="numeric"', false);
     $response->assertSee('maxlength="255"', false);
     $response->assertDontSee('teacher@example.com');

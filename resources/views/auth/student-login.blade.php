@@ -99,12 +99,5 @@
         <p class="text-center text-xs leading-relaxed text-slate-600 dark:text-slate-300 mt-4">
             {{ __('في حالة نسيان كلمة السر أو وجود مشكلة في الدخول، تواصل مع الدعم أو مدرسك.') }}
         </p>
-
-        <div class="mt-5 pt-4 border-t border-slate-200/80 dark:border-slate-700/70 text-center">
-            <a href="{{ route('login') }}"
-               class="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 transition">
-                <span>{{ app()->getLocale() === 'ar' ? 'هل أنت معلم؟ دخول المعلمين' : __('Are you a teacher? Teacher Login') }}</span>
-            </a>
-        </div>
     </form>
 </x-guest-layout>
