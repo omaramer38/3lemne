@@ -43,6 +43,8 @@
     $fontRegularPath = str_replace('\\', '/', public_path('fonts/Tajawal-Regular.ttf'));
     $fontBoldPath = str_replace('\\', '/', public_path('fonts/Tajawal-Bold.ttf'));
     $hasTajawal = is_file(public_path('fonts/Tajawal-Regular.ttf')) && is_file(public_path('fonts/Tajawal-Bold.ttf'));
+    $fontRegularUrl = 'file://' . (str_starts_with($fontRegularPath, '/') ? '' : '/') . $fontRegularPath;
+    $fontBoldUrl = 'file://' . (str_starts_with($fontBoldPath, '/') ? '' : '/') . $fontBoldPath;
 
     if ($overallPct === null) {
         $tierLabel = $t('Pending Evaluation', 'قيد التقييم');
@@ -88,15 +90,15 @@
         @if($hasTajawal)
         @font-face {
             font-family: 'Tajawal';
-            src: url('file:///{{ $fontRegularPath }}') format('truetype');
-            font-weight: normal;
             font-style: normal;
+            font-weight: 400;
+            src: url('{{ $fontRegularUrl }}') format('truetype');
         }
         @font-face {
             font-family: 'Tajawal';
-            src: url('file:///{{ $fontBoldPath }}') format('truetype');
-            font-weight: bold;
             font-style: normal;
+            font-weight: 700;
+            src: url('{{ $fontBoldUrl }}') format('truetype');
         }
         @endif
         @page { margin: 18px 20px; }
