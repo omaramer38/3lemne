@@ -104,7 +104,7 @@
         @page { margin: 18px 20px; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            font-family: {{ $hasTajawal ? "'Tajawal', 'DejaVu Sans', sans-serif" : "'DejaVu Sans', sans-serif" }};
+            font-family: 'Tajawal', 'DejaVu Sans', sans-serif;
             color: #0f172a;
             background: #ffffff;
             font-size: 10.5px;
