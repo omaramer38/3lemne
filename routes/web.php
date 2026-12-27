@@ -58,9 +58,9 @@ Route::middleware('auth:student')->group(function () {
     Route::get('/subjects/{subject}/my-assignments/{assignment}/my-submission', [StudentAssignmentController::class, 'downloadMySubmission'])->name('student.assignments.my-submission')->middleware('throttle:30,1');
 
     // Student profile & analytics
-    Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');
+    Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile')->middleware('throttle:60,1');
     Route::put('/student/profile/password', [StudentProfileController::class, 'updatePassword'])->name('student.profile.password')->middleware('throttle:5,1');
-    Route::get('/student/profile/export-pdf', [StudentProfileController::class, 'exportPdf'])->name('student.profile.export-pdf');
+    Route::get('/student/profile/export-pdf', [StudentProfileController::class, 'exportPdf'])->name('student.profile.export-pdf')->middleware('throttle:10,1');
 });
 
 // Shared authenticated certificate PDF download (teacher, student, or admin)

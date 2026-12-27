@@ -15,7 +15,7 @@
             'total'   => $total,
             'pct'     => $pct,
             'date'    => $attempt->submitted_at?->format('d M Y') ?? '—',
-            'url'     => ($attempt->quiz && $attempt->quiz->subject) ? route('quizzes.result', [$attempt->quiz->subject, $attempt->quiz, $attempt]) : null,
+            'url'     => ($attempt->quiz && $attempt->quiz->subject) ? route('quizzes.result', [$attempt->quiz->subject, $attempt->quiz, $attempt]) . '?from=profile' : null,
         ];
     })->values();
 
@@ -43,7 +43,7 @@
             'total'       => $total,
             'pct'         => $pct,
             'date'        => $sub->submitted_at?->format('d M Y') ?? '—',
-            'url'         => ($sub->assignment && $sub->assignment->subject) ? route('student.assignments.show', [$sub->assignment->subject, $sub->assignment]) : null,
+            'url'         => ($sub->assignment && $sub->assignment->subject) ? route('student.assignments.show', [$sub->assignment->subject, $sub->assignment]) . '?from=profile' : null,
         ];
     })->values();
 @endphp
@@ -55,7 +55,7 @@
         <div class="flex items-center gap-3">
             <a href="{{ route('student.dashboard') }}"
                class="w-10 h-10 rounded-2xl bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 flex items-center justify-center text-gray-500 hover:bg-gray-50 transition shadow-sm">
-                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                <i data-lucide="{{ app()->getLocale() === 'ar' ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
             </a>
             <div>
                 <h1 class="text-2xl font-black app-title leading-tight">{{ __('ملفي الأكاديمي') }}</h1>
@@ -76,13 +76,6 @@
         </div>
     </div>
 
-    {{-- Flash Message --}}
-    @if(session('success'))
-        <div class="mb-4 px-4 py-3 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-xl text-emerald-700 dark:text-emerald-300 text-sm font-medium">
-            {{ session('success') }}
-        </div>
-    @endif
-
     {{-- Stats Cards --}}
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3.5 mb-6">
         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 text-center shadow-sm">
@@ -90,7 +83,9 @@
             <p class="text-[11px] font-bold app-muted uppercase tracking-wide mt-1">{{ __('كويزات تم دخولها') }}</p>
         </div>
         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 text-center shadow-sm">
-            <p class="text-2xl font-black text-emerald-600">{{ $overallQuizAvg ? round($overallQuizAvg, 1) . '%' : '—' }}</p>
+            <p class="text-2xl font-black text-emerald-600">
+                <span dir="ltr" class="inline-block">{{ $overallQuizAvg !== null ? $overallQuizAvg . '%' : '—' }}</span>
+            </p>
             <p class="text-[11px] font-bold app-muted uppercase tracking-wide mt-1">{{ __('متوسط الكويزات') }}</p>
         </div>
         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 text-center shadow-sm">
@@ -98,7 +93,9 @@
             <p class="text-[11px] font-bold app-muted uppercase tracking-wide mt-1">{{ __('واجبات تم تسليمها') }}</p>
         </div>
         <div class="bg-white dark:bg-slate-800 rounded-2xl border border-gray-100 dark:border-slate-700 p-4 text-center shadow-sm">
-            <p class="text-2xl font-black text-violet-600">{{ $overallAssignmentAvg ? round($overallAssignmentAvg, 1) . '%' : '—' }}</p>
+            <p class="text-2xl font-black text-violet-600">
+                <span dir="ltr" class="inline-block">{{ $overallAssignmentAvg !== null ? $overallAssignmentAvg . '%' : '—' }}</span>
+            </p>
             <p class="text-[11px] font-bold app-muted uppercase tracking-wide mt-1">{{ __('متوسط الواجبات') }}</p>
         </div>
     </div>
@@ -134,9 +131,17 @@
                 <h2 class="mt-1 text-xl font-black">{{ $evalTier }}</h2>
                 <p class="mt-1 text-xs font-medium opacity-90">{{ $evalNote }}</p>
             </div>
-            <div class="rounded-2xl bg-white/70 px-5 py-3 text-center dark:bg-slate-900/50">
-                <p class="text-2xl font-black" dir="ltr">{{ $overallWeightedPct !== null ? $overallWeightedPct . '%' : '—' }}</p>
-                <p class="text-[10px] font-bold opacity-75">{{ __('المعدل العام') }}</p>
+            <div class="flex flex-wrap items-center gap-3">
+                @if(isset($completionRate) && $completionRate !== null)
+                    <div class="rounded-2xl bg-white/70 px-5 py-3 text-center dark:bg-slate-900/50">
+                        <p class="text-2xl font-black" dir="ltr">{{ $completionRate }}%</p>
+                        <p class="text-[10px] font-bold opacity-75">{{ __('نسبة الالتزام') }}</p>
+                    </div>
+                @endif
+                <div class="rounded-2xl bg-white/70 px-5 py-3 text-center dark:bg-slate-900/50">
+                    <p class="text-2xl font-black" dir="ltr">{{ $overallWeightedPct !== null ? $overallWeightedPct . '%' : '—' }}</p>
+                    <p class="text-[10px] font-bold opacity-75">{{ __('المعدل العام') }}</p>
+                </div>
             </div>
         </div>
     </div>
@@ -157,26 +162,66 @@
                             <th class="px-3 py-2 text-xs font-bold">{{ __('الاختبارات (تم / فائت)') }}</th>
                             <th class="px-3 py-2 text-xs font-bold">{{ __('متوسط الاختبارات') }}</th>
                             <th class="px-3 py-2 text-xs font-bold">{{ __('الواجبات') }}</th>
+                            <th class="px-3 py-2 text-xs font-bold">{{ __('معدل المادة') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                         @foreach($subjectSummaries as $row)
                             <tr>
                                 <td class="px-3 py-3 font-bold app-title">{{ $row['subject_name'] }}</td>
-                                <td class="px-3 py-3 text-xs app-muted">أ. {{ $row['teacher_name'] }}</td>
+                                <td class="px-3 py-3 text-xs app-muted">
+                                    <span class="inline-flex items-center gap-1">
+                                        <span>{{ app()->getLocale() === 'ar' ? 'أ.' : __('Mr./Ms.') }}</span>
+                                        <bdi dir="auto">{{ $row['teacher_name'] }}</bdi>
+                                    </span>
+                                </td>
                                 <td class="px-3 py-3 text-xs">
                                     <span class="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{{ $row['quizzes_taken'] }}</span>
                                     @if($row['quizzes_missed'] > 0)
                                         <span class="rounded-full bg-rose-100 px-2 py-0.5 font-bold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">{{ $row['quizzes_missed'] }}</span>
                                     @endif
                                 </td>
-                                <td class="px-3 py-3 font-bold app-title">{{ $row['quiz_avg_pct'] !== null ? $row['quiz_avg_pct'] . '%' : '—' }}</td>
-                                <td class="px-3 py-3 text-xs app-muted">{{ $row['assignments_count'] }} {{ $row['assign_avg_pct'] !== null ? '(' . $row['assign_avg_pct'] . '%)' : '' }}</td>
+                                <td class="px-3 py-3 font-bold app-title">
+                                    <span dir="ltr" class="inline-block">{{ $row['quiz_avg_pct'] !== null ? $row['quiz_avg_pct'] . '%' : '—' }}</span>
+                                </td>
+                                <td class="px-3 py-3 text-xs app-muted">
+                                    {{ $row['assignments_count'] }}
+                                    @if($row['assign_avg_pct'] !== null)
+                                        <span dir="ltr" class="inline-block ms-1">({{ $row['assign_avg_pct'] }}%)</span>
+                                    @endif
+                                </td>
+                                <td class="px-3 py-3 font-black text-indigo-600 dark:text-indigo-400">
+                                    <span dir="ltr" class="inline-block">{{ ($row['overall_pct'] ?? null) !== null ? $row['overall_pct'] . '%' : '—' }}</span>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
+
+            @if(!empty($smartNotes))
+                <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700 space-y-2">
+                    <p class="text-xs font-black app-title flex items-center gap-1.5">
+                        <i data-lucide="sparkles" class="w-4 h-4 text-indigo-500"></i>
+                        <span>{{ app()->getLocale() === 'ar' ? 'تحليل وملاحظات مخصصة لك' : __('Personalized Study Notes') }}</span>
+                    </p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        @foreach($smartNotes as $note)
+                            @php
+                                $noteClasses = match ($note['type']) {
+                                    'positive' => 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200',
+                                    'warning' => 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200',
+                                    'alert' => 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200',
+                                    default => 'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200',
+                                };
+                            @endphp
+                            <div class="rounded-xl border px-3.5 py-2.5 text-xs font-semibold {{ $noteClasses }}">
+                                {{ $note['text'] }}
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
         </div>
     @endif
 

@@ -26,6 +26,7 @@
     [$backUrl, $backLabel] = match (request('from')) {
         'dashboard-grades' => [route('student.dashboard') . '#grades', $t('Back to Grades', 'العودة لدرجاتي')],
         'dashboard-quizzes' => [route('student.dashboard') . '#quizzes', $t('Back to My Quizzes', 'العودة لكويزاتي')],
+        'profile' => [route('student.profile'), $t('Back to Profile', 'العودة لبروفايلي')],
         'subject' => [route('student.subjects.show', $subject), $t('Back to Subject', 'العودة للمادة')],
         default => [route('student.quizzes.list', $subject), $t('Back to Quizzes', 'العودة للكويزات')],
     };

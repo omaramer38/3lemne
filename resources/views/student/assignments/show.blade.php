@@ -13,6 +13,7 @@
     [$backUrl, $backLabel] = match (request('from')) {
         'dashboard-grades' => [route('student.dashboard') . '#grades', $t('Back to Grades', 'العودة لدرجاتي')],
         'dashboard-assignments' => [route('student.dashboard') . '#assignments', $t('Back to My Assignments', 'العودة لواجباتي')],
+        'profile' => [route('student.profile'), $t('Back to Profile', 'العودة لبروفايلي')],
         'subject' => [route('student.subjects.show', $subject), $t('Back to Subject', 'العودة للمادة')],
         default => [route('student.assignments.index', $subject), $t('Back to Assignments', 'العودة لقائمة الواجبات')],
     };

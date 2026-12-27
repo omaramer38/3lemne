@@ -31,26 +31,33 @@ class StudentProfileController extends Controller
         }
 
         // All subjects the student is enrolled in (with teacher)
-        $subjects = $student->subjects()->with('teacher:id,name')->get();
+        $subjects = $student->subjects()
+            ->select(['subjects.id', 'subjects.name', 'subjects.user_id'])
+            ->with('teacher:id,name')
+            ->get();
+        $student->setRelation('subjects', $subjects);
 
-        // ── All quiz attempts (with quiz + subject + responses) ────────────
+        // ── All completed, non-absent quiz attempts (zero N+1) ─────────────
         $quizAttempts = QuizAttempt::where('student_id', $student->id)
             ->where('is_completed', true)
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'absent');
+            })
             ->with([
                 'quiz:id,title,subject_id,total_score',
                 'quiz.subject:id,name',
             ])
             ->orderByDesc('submitted_at')
-            ->get();
+            ->get(['id', 'quiz_id', 'student_id', 'score', 'is_completed', 'status', 'submitted_at']);
 
-        // ── All assignment submissions ──────────────────────────────────────
+        // ── All assignment submissions (explicit select, zero RAM bloat) ────
         $submissions = AssignmentSubmission::where('student_id', $student->id)
             ->with([
                 'assignment:id,title,subject_id,due_time,total_points',
                 'assignment.subject:id,name',
             ])
             ->orderByDesc('submitted_at')
-            ->get();
+            ->get(['id', 'assignment_id', 'student_id', 'status', 'score', 'submitted_at']);
 
         // ── Analytics ──────────────────────────────────────────────────────
 
@@ -60,7 +67,7 @@ class StudentProfileController extends Controller
             ->map(function ($attempts) {
                 $completed = $attempts->whereNotNull('score');
                 return [
-                    'subject_name' => $attempts->first()->quiz->subject->name ?? '—',
+                    'subject_name' => $attempts->first()->quiz?->subject?->name ?? '—',
                     'count'        => $completed->count(),
                     'avg_score'    => $completed->count() ? round($completed->avg('score'), 1) : null,
                     'max_score'    => $completed->max('score'),
@@ -68,35 +75,52 @@ class StudentProfileController extends Controller
                 ];
             })->values();
 
-        // Average assignment score per subject
+        // Average assignment score per subject (exclude missed)
         $assignmentStatsBySubject = $submissions
+            ->where('status', '!=', 'missed')
             ->whereNotNull('score')
             ->groupBy('assignment.subject_id')
             ->map(function ($subs) {
                 return [
-                    'subject_name' => $subs->first()->assignment->subject->name ?? '—',
+                    'subject_name' => $subs->first()->assignment?->subject?->name ?? '—',
                     'count'        => $subs->count(),
                     'avg_score'    => round($subs->avg('score'), 1),
                 ];
             })->values();
 
-        // Overall totals
-        $totalQuizzesTaken      = $quizAttempts->count();
-        $overallQuizAvg         = $quizAttempts->whereNotNull('score')->avg('score');
-        $totalAssignmentsSubmitted = $submissions->where('status', 'submitted')->count();
-        $overallAssignmentAvg   = $submissions->whereNotNull('score')->avg('score');
+        // Overall totals — weighted percentages (NOT raw scores!)
+        $totalQuizzesTaken = $quizAttempts->count();
+        $scoredQuizzes = $quizAttempts->filter(fn ($a) => $a->score !== null && (float) ($a->quiz?->total_score ?? 0) > 0);
+        $quizEarnedSum = (float) $scoredQuizzes->sum('score');
+        $quizMaxSum = (float) $scoredQuizzes->sum(fn ($a) => (float) $a->quiz->total_score);
+        $overallQuizAvg = $quizMaxSum > 0 ? round(min(100, ($quizEarnedSum / $quizMaxSum) * 100), 1) : null;
 
-        // ── Untaken / Upcoming / Missed quizzes (zero N+1) ─────────────────
-        $takenQuizIds = $quizAttempts->pluck('quiz_id')->all();
+        $totalAssignmentsSubmitted = $submissions->whereIn('status', ['submitted', 'graded'])->count();
+        $scoredSubs = $submissions->filter(fn ($s) => $s->status !== 'missed' && $s->score !== null && (float) ($s->assignment?->total_points ?? 0) > 0);
+        $assignEarnedSum = (float) $scoredSubs->sum('score');
+        $assignMaxSum = (float) $scoredSubs->sum(fn ($s) => (float) $s->assignment->total_points);
+        $overallAssignmentAvg = $assignMaxSum > 0 ? round(min(100, ($assignEarnedSum / $assignMaxSum) * 100), 1) : null;
+
+        // ── Untaken / Upcoming / Missed quizzes (whereNotExists, zero N+1) ─
         $subjectIds = $subjects->pluck('id');
 
         $untakenQuizzes = $subjectIds->isNotEmpty()
             ? Quiz::whereIn('subject_id', $subjectIds)
                 ->where('is_active', true)
-                ->whereNotIn('id', $takenQuizIds)
-                ->with(['subject:id,name,user_id', 'subject.teacher:id,name', 'groups'])
+                ->whereNotExists(function ($sub) use ($student) {
+                    $sub->select(\Illuminate\Support\Facades\DB::raw(1))
+                        ->from('quiz_attempts')
+                        ->whereColumn('quiz_attempts.quiz_id', 'quizzes.id')
+                        ->where('quiz_attempts.student_id', $student->id)
+                        ->where('quiz_attempts.is_completed', true)
+                        ->where(function ($q) {
+                            $q->whereNull('quiz_attempts.status')
+                                ->orWhere('quiz_attempts.status', '!=', 'absent');
+                        });
+                })
+                ->with(['subject:id,name,user_id', 'subject.teacher:id,name', 'groups:id'])
                 ->orderByDesc('start_time')
-                ->get()
+                ->get(['id', 'subject_id', 'title', 'start_time', 'end_time', 'duration_minutes', 'total_score', 'is_active'])
                 ->filter(fn (Quiz $quiz) => $quiz->appliesToStudent($student))
                 ->values()
             : collect();
@@ -105,7 +129,7 @@ class StudentProfileController extends Controller
         $certificates = StudentCertificate::where('student_id', $student->id)
             ->with(['teacher:id,name', 'subject:id,name', 'template:id,title'])
             ->latest('issued_at')
-            ->get();
+            ->get(['id', 'student_id', 'teacher_id', 'subject_id', 'certificate_template_id', 'title', 'issued_at', 'pdf_path']);
 
         $reportExtras = $this->buildReportExtras($student, $subjects, $quizAttempts, $submissions, $untakenQuizzes);
 
@@ -132,30 +156,45 @@ class StudentProfileController extends Controller
         $attemptsBySubject = $quizAttempts->groupBy(fn ($a) => $a->quiz?->subject_id);
         $untakenBySubject = $untakenQuizzes->groupBy('subject_id');
         $subsBySubject = $submissions->groupBy(fn ($s) => $s->assignment?->subject_id);
+        $now = now();
+        $totalMissedQuizzes = 0;
 
-        $subjectSummaries = $subjects->map(function ($sub) use ($attemptsBySubject, $untakenBySubject, $subsBySubject) {
+        $subjectSummaries = $subjects->map(function ($sub) use ($student, $attemptsBySubject, $untakenBySubject, $subsBySubject, $now, &$totalMissedQuizzes) {
             $subAttempts = $attemptsBySubject->get($sub->id, collect());
             $subUntaken = $untakenBySubject->get($sub->id, collect());
             $subAssignments = $subsBySubject->get($sub->id, collect());
 
-            $quizPctList = $subAttempts->map(function ($a) {
-                $total = (float) ($a->quiz?->total_score ?? 0);
-                return ($a->score !== null && $total > 0) ? ($a->score / $total) * 100 : null;
-            })->filter(fn ($v) => $v !== null);
+            $scoredQuiz = $subAttempts->filter(fn ($a) => $a->score !== null && (float) ($a->quiz?->total_score ?? 0) > 0);
+            $qEarned = (float) $scoredQuiz->sum('score');
+            $qMax = (float) $scoredQuiz->sum(fn ($a) => (float) $a->quiz->total_score);
+            $quizAvgPct = $qMax > 0 ? round(min(100, ($qEarned / $qMax) * 100), 1) : null;
 
-            $assignPctList = $subAssignments->map(function ($s) {
-                $total = (float) ($s->assignment?->total_points ?? 0);
-                return ($s->score !== null && $total > 0) ? ($s->score / $total) * 100 : null;
-            })->filter(fn ($v) => $v !== null);
+            $scoredAssign = $subAssignments->filter(fn ($s) => $s->status !== 'missed' && $s->score !== null && (float) ($s->assignment?->total_points ?? 0) > 0);
+            $aEarned = (float) $scoredAssign->sum('score');
+            $aMax = (float) $scoredAssign->sum(fn ($s) => (float) $s->assignment->total_points);
+            $assignAvgPct = $aMax > 0 ? round(min(100, ($aEarned / $aMax) * 100), 1) : null;
+
+            // Respect per-group end_time override (zero N+1 since groups:id & student->subjects are preloaded)
+            $missedCount = $subUntaken->filter(function (Quiz $q) use ($student, $now) {
+                $end = $q->getStudentTiming($student)->end_time;
+                return $end && $end->lt($now);
+            })->count();
+            $totalMissedQuizzes += $missedCount;
+
+            $subTotalEarned = $qEarned + $aEarned;
+            $subTotalMax = $qMax + $aMax;
+            $subOverallPct = $subTotalMax > 0 ? round(min(100, ($subTotalEarned / $subTotalMax) * 100), 1) : null;
 
             return [
+                'subject_id' => (int) $sub->id,
                 'subject_name' => $sub->name,
                 'teacher_name' => $sub->teacher?->name ?? '—',
                 'quizzes_taken' => $subAttempts->count(),
-                'quizzes_missed' => $subUntaken->filter(fn ($q) => $q->end_time && $q->end_time->isPast())->count(),
-                'quiz_avg_pct' => $quizPctList->isNotEmpty() ? round($quizPctList->avg(), 1) : null,
+                'quizzes_missed' => $missedCount,
+                'quiz_avg_pct' => $quizAvgPct,
                 'assignments_count' => $subAssignments->whereIn('status', ['submitted', 'graded'])->count(),
-                'assign_avg_pct' => $assignPctList->isNotEmpty() ? round($assignPctList->avg(), 1) : null,
+                'assign_avg_pct' => $assignAvgPct,
+                'overall_pct' => $subOverallPct,
             ];
         });
 
@@ -169,6 +208,10 @@ class StudentProfileController extends Controller
                 ->join('subjects', 'units.subject_id', '=', 'subjects.id')
                 ->where('quiz_attempts.student_id', $student->id)
                 ->where('quiz_attempts.is_completed', true)
+                ->where(function ($q) {
+                    $q->whereNull('quiz_attempts.status')
+                        ->orWhere('quiz_attempts.status', '!=', 'absent');
+                })
                 ->selectRaw('units.id as unit_id, units.name as unit_name, subjects.name as subject_name, COUNT(*) as total_answered, SUM(CASE WHEN COALESCE(quiz_options.is_correct, 0) = 1 OR COALESCE(quiz_responses.score, 0) > 0 THEN 1 ELSE 0 END) as correct_count')
                 ->groupBy('units.id', 'units.name', 'subjects.name')
                 ->orderBy('subjects.name')
@@ -186,24 +229,91 @@ class StudentProfileController extends Controller
                 })
             : collect();
 
-        $pctItems = collect();
+        // Truly weighted overall percentage: SUM(earned) / SUM(max) * 100
+        $totalEarned = 0.0;
+        $totalMax = 0.0;
         foreach ($quizAttempts as $a) {
             $tot = (float) ($a->quiz?->total_score ?? 0);
             if ($a->score !== null && $tot > 0) {
-                $pctItems->push(min(100, ($a->score / $tot) * 100));
+                $totalEarned += (float) $a->score;
+                $totalMax += $tot;
             }
         }
         foreach ($submissions as $s) {
             $tot = (float) ($s->assignment?->total_points ?? 0);
-            if ($s->score !== null && $tot > 0) {
-                $pctItems->push(min(100, ($s->score / $tot) * 100));
+            if ($s->status !== 'missed' && $s->score !== null && $tot > 0) {
+                $totalEarned += (float) $s->score;
+                $totalMax += $tot;
             }
+        }
+
+        $totalDueQuizzes = $quizAttempts->count() + $totalMissedQuizzes;
+        $completionRate = $totalDueQuizzes > 0
+            ? (int) round(($quizAttempts->count() / $totalDueQuizzes) * 100)
+            : null;
+
+        // Cross-subject smart insights (computed purely in memory — ZERO extra SQL queries!)
+        $scoredSubjects = $subjectSummaries->filter(fn (array $row) => $row['overall_pct'] !== null)->values();
+        $strongestSubject = $scoredSubjects->sortByDesc('overall_pct')->first();
+        $weakestSubject = $scoredSubjects->count() > 1
+            ? $scoredSubjects->sortBy('overall_pct')->first()
+            : ($scoredSubjects->first() && $scoredSubjects->first()['overall_pct'] < 75 ? $scoredSubjects->first() : null);
+        $weakestUnit = $unitEvaluations->filter(fn (array $u) => $u['pct'] < 75)->sortBy('pct')->first();
+
+        $smartNotes = [];
+        $isAr = app()->getLocale() === 'ar';
+
+        if ($strongestSubject && $strongestSubject['overall_pct'] >= 75) {
+            $smartNotes[] = [
+                'type' => 'positive',
+                'text' => $isAr
+                    ? "أداء ممتاز في مادة «{$strongestSubject['subject_name']}» بنسبة {$strongestSubject['overall_pct']}% — استمر على هذا المستوى!"
+                    : "Strong performance in {$strongestSubject['subject_name']} ({$strongestSubject['overall_pct']}%) — keep it up!",
+            ];
+        }
+
+        if ($weakestSubject && $weakestSubject['subject_id'] !== ($strongestSubject['subject_id'] ?? null)) {
+            $smartNotes[] = [
+                'type' => 'warning',
+                'text' => $isAr
+                    ? "مادة «{$weakestSubject['subject_name']}» تحتاج تركيز أكبر حالياً (معدلك {$weakestSubject['overall_pct']}%)."
+                    : "{$weakestSubject['subject_name']} needs more focus right now (average {$weakestSubject['overall_pct']}%).",
+            ];
+        } elseif ($weakestSubject && $weakestSubject['overall_pct'] < 75) {
+            $smartNotes[] = [
+                'type' => 'warning',
+                'text' => $isAr
+                    ? "ننصح بمراجعة مادة «{$weakestSubject['subject_name']}» لرفع معدلك من {$weakestSubject['overall_pct']}%."
+                    : "Review {$weakestSubject['subject_name']} to raise your average above {$weakestSubject['overall_pct']}%.",
+            ];
+        }
+
+        if ($totalMissedQuizzes > 0) {
+            $smartNotes[] = [
+                'type' => 'alert',
+                'text' => $isAr
+                    ? "لديك {$totalMissedQuizzes} اختبار فائت — حاول الالتزام بمواعيد الاختبارات القادمة."
+                    : "You have {$totalMissedQuizzes} missed quiz(zes) — try to complete upcoming quizzes on time.",
+            ];
+        }
+
+        if ($weakestUnit) {
+            $smartNotes[] = [
+                'type' => 'info',
+                'text' => $isAr
+                    ? "أكثر وحدة تحتاج مراجعة: «{$weakestUnit['unit_name']}» في مادة «{$weakestUnit['subject_name']}» ({$weakestUnit['pct']}%)."
+                    : "Unit needing review: {$weakestUnit['unit_name']} in {$weakestUnit['subject_name']} ({$weakestUnit['pct']}%).",
+            ];
         }
 
         return [
             'subjectSummaries' => $subjectSummaries,
             'unitEvaluations' => $unitEvaluations,
-            'overallWeightedPct' => $pctItems->isNotEmpty() ? round($pctItems->avg(), 1) : null,
+            'overallWeightedPct' => $totalMax > 0 ? round(min(100, ($totalEarned / $totalMax) * 100), 1) : null,
+            'completionRate' => $completionRate,
+            'strongestSubject' => $strongestSubject,
+            'weakestSubject' => $weakestSubject,
+            'smartNotes' => $smartNotes,
         ];
     }
 
@@ -214,8 +324,8 @@ class StudentProfileController extends Controller
         $student = Auth::guard('student')->user();
 
         $request->validate([
-            'current_password' => ['required', 'string'],
-            'password'         => ['required', 'min:6', 'confirmed'],
+            'current_password' => ['required', 'string', 'max:255'],
+            'password'         => ['required', 'string', 'min:6', 'max:255', 'confirmed'],
         ], [
             'password.min'       => __('كلمة السر لازم تكون 6 حروف على الأقل.'),
             'password.confirmed' => __('تأكيد كلمة السر مش متطابق.'),
@@ -343,16 +453,24 @@ class StudentProfileController extends Controller
                 return ($a->score !== null && $total > 0) ? ($a->score / $total) * 100 : null;
             })->filter(fn ($v) => $v !== null);
 
-            $assignPctList = $subAssignments->map(function ($s) {
-                $total = (float) ($s->assignment?->total_points ?? 0);
-                return ($s->score !== null && $total > 0) ? ($s->score / $total) * 100 : null;
-            })->filter(fn ($v) => $v !== null);
+            $scoredQuiz = $subAttempts->filter(fn ($a) => $a->score !== null && (float) ($a->quiz?->total_score ?? 0) > 0);
+            $qEarned = (float) $scoredQuiz->sum('score');
+            $qMax = (float) $scoredQuiz->sum(fn ($a) => (float) $a->quiz->total_score);
+            $quizAvgPct = $qMax > 0 ? round(min(100, ($qEarned / $qMax) * 100), 1) : null;
 
-            $quizAvgPct = $quizPctList->isNotEmpty() ? round($quizPctList->avg(), 1) : null;
-            $assignAvgPct = $assignPctList->isNotEmpty() ? round($assignPctList->avg(), 1) : null;
+            $scoredAssign = $subAssignments->filter(fn ($s) => $s->status !== 'missed' && $s->score !== null && (float) ($s->assignment?->total_points ?? 0) > 0);
+            $aEarned = (float) $scoredAssign->sum('score');
+            $aMax = (float) $scoredAssign->sum(fn ($s) => (float) $s->assignment->total_points);
+            $assignAvgPct = $aMax > 0 ? round(min(100, ($aEarned / $aMax) * 100), 1) : null;
+
             $missedCount = $subUntaken->filter(fn ($q) => $q->end_time && $q->end_time->isPast())->count();
 
+            $subTotalEarned = $qEarned + $aEarned;
+            $subTotalMax = $qMax + $aMax;
+            $subOverallPct = $subTotalMax > 0 ? round(min(100, ($subTotalEarned / $subTotalMax) * 100), 1) : null;
+
             return [
+                'subject_id' => (int) $sub->id,
                 'subject_name' => $sub->name,
                 'teacher_name' => $sub->teacher?->name ?? '—',
                 'quizzes_taken' => $subAttempts->count(),
@@ -360,6 +478,7 @@ class StudentProfileController extends Controller
                 'quiz_avg_pct' => $quizAvgPct,
                 'assignments_count' => $subAssignments->whereIn('status', ['submitted', 'graded'])->count(),
                 'assign_avg_pct' => $assignAvgPct,
+                'overall_pct' => $subOverallPct,
             ];
         });
 
