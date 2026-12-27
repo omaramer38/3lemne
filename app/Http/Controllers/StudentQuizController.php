@@ -26,36 +26,156 @@ class StudentQuizController extends Controller
         $student->loadMissing('subjects');
 
         $now = now();
-        $studentAttempts = QuizAttempt::where('student_id', $student->id)
-            ->whereHas('quiz', fn ($q) => $q->where('subject_id', $subject->id))
-            ->get(['id', 'quiz_id', 'score', 'is_completed', 'status', 'submitted_at'])
-            ->keyBy('quiz_id');
-
-        $quizzes = $subject->quizzes()
+        $rawQuizzes = $subject->quizzes()
             ->where('is_active', true)
             ->withCount('questions')
             ->with(['groups:id'])
-            ->get()
+            ->orderByDesc('start_time')
+            ->get(['id', 'subject_id', 'title', 'description', 'start_time', 'end_time', 'duration_minutes', 'total_score', 'is_active'])
             ->filter(fn ($quiz) => $quiz->appliesToStudent($student))
-            ->map(function ($quiz) use ($student, $now, $studentAttempts) {
+            ->values();
+
+        $quizIds = $rawQuizzes->pluck('id')->all();
+        $studentAttempts = empty($quizIds)
+            ? collect()
+            : QuizAttempt::query()
+                ->where('student_id', $student->id)
+                ->whereIn('quiz_id', $quizIds)
+                ->get(['id', 'quiz_id', 'score', 'is_completed', 'status', 'submitted_at'])
+                ->keyBy('quiz_id');
+
+        // Batch-compute correct answers count across ALL completed attempts (ZERO N+1!)
+        $completedAttempts = $studentAttempts->filter(
+            fn (QuizAttempt $a) => $a->is_completed && $a->status !== 'absent'
+        );
+        $correctCountsByAttemptId = $this->batchCorrectCounts($completedAttempts);
+
+        $quizzes = $rawQuizzes
+            ->map(function ($quiz) use ($student, $now, $studentAttempts, $correctCountsByAttemptId) {
                 $attempt = $studentAttempts->get($quiz->id);
                 $timing  = $quiz->getStudentTiming($student);
                 $isUpcoming = $timing->start_time && $timing->start_time->gt($now);
                 $isEnded = $timing->end_time && $timing->end_time->lt($now);
                 $isOngoing = $timing->start_time && $timing->end_time && $now->between($timing->start_time, $timing->end_time);
 
+                $isCompleted = $attempt && $attempt->is_completed && $attempt->status !== 'absent';
+                $isInProgress = $attempt && ! $attempt->is_completed && $attempt->status !== 'absent';
+                $isAbsent = $attempt && $attempt->status === 'absent';
+                $canTake = $isOngoing && (! $attempt || $isAbsent || $isInProgress);
+                $isMissed = ! $isCompleted && ! $isInProgress && ! $isUpcoming && ! $isOngoing && ! $isAbsent;
+
+                // Cross-group anti-cheat reveal gate (same rule as result())
+                $revealAfter = $timing->end_time;
+                foreach ($quiz->groups as $group) {
+                    if ($group->pivot?->end_time) {
+                        $groupEnd = \Carbon\Carbon::parse($group->pivot->end_time);
+                        if (! $revealAfter || $groupEnd->gt($revealAfter)) {
+                            $revealAfter = $groupEnd;
+                        }
+                    }
+                }
+                $canRevealAnswers = $revealAfter ? $now->gt($revealAfter) : true;
+
                 return [
-                    'quiz'        => $quiz,
-                    'attempt'     => $attempt,
-                    'timing'      => $timing,
-                    'can_take'    => $isOngoing && ! $attempt,
-                    'has_taken'   => (bool) $attempt,
-                    'is_upcoming' => $isUpcoming,
-                    'is_ended'    => $isEnded,
+                    'quiz'               => $quiz,
+                    'attempt'            => $attempt,
+                    'timing'             => $timing,
+                    'can_take'           => (bool) $canTake,
+                    'has_taken'          => (bool) $isCompleted,
+                    'is_completed'       => (bool) $isCompleted,
+                    'is_in_progress'     => (bool) $isInProgress,
+                    'is_absent'          => (bool) $isAbsent,
+                    'is_missed'          => (bool) $isMissed,
+                    'is_upcoming'        => (bool) $isUpcoming,
+                    'is_ended'           => (bool) $isEnded,
+                    'can_reveal_answers' => (bool) $canRevealAnswers,
+                    'correct_count'      => $isCompleted ? (int) ($correctCountsByAttemptId[$attempt->id] ?? 0) : 0,
                 ];
-            });
+            })
+            ->values();
 
         return view('student.quizzes.list', compact('subject', 'quizzes'));
+    }
+
+    /**
+     * Compute exact correct-answer counts for a collection of attempts in 3 flat queries (ZERO N+1).
+     *
+     * @param  \Illuminate\Support\Collection<int, QuizAttempt>  $attempts
+     * @return array<int, int>
+     */
+    private function batchCorrectCounts($attempts): array
+    {
+        if ($attempts->isEmpty()) {
+            return [];
+        }
+
+        $attemptIds = $attempts->pluck('id')->all();
+        $quizIds = $attempts->pluck('quiz_id')->unique()->values()->all();
+
+        $questionsByQuiz = DB::table('quiz_questions')
+            ->whereIn('quiz_id', $quizIds)
+            ->select(['id', 'quiz_id', 'points', 'type'])
+            ->get()
+            ->groupBy('quiz_id');
+
+        $allQuestionIds = $questionsByQuiz->flatten(1)->pluck('id')->all();
+        if (empty($allQuestionIds)) {
+            return [];
+        }
+
+        $correctOptionsByQuestion = DB::table('quiz_options')
+            ->whereIn('quiz_question_id', $allQuestionIds)
+            ->where('is_correct', true)
+            ->select(['quiz_question_id', 'id'])
+            ->orderBy('id')
+            ->get()
+            ->groupBy('quiz_question_id')
+            ->map(fn ($opts) => $opts->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all());
+
+        $responsesByAttempt = DB::table('quiz_responses')
+            ->whereIn('quiz_attempt_id', $attemptIds)
+            ->select(['quiz_attempt_id', 'quiz_question_id', 'quiz_option_id', 'score'])
+            ->get()
+            ->groupBy('quiz_attempt_id');
+
+        $counts = [];
+        foreach ($attempts as $attempt) {
+            $questions = $questionsByQuiz->get($attempt->quiz_id) ?? collect();
+            $responsesByQ = ($responsesByAttempt->get($attempt->id) ?? collect())->groupBy('quiz_question_id');
+            $correct = 0;
+
+            foreach ($questions as $q) {
+                $qResponses = $responsesByQ->get($q->id);
+                if (! $qResponses || $qResponses->isEmpty()) {
+                    continue;
+                }
+
+                if ($q->type === 'essay') {
+                    $maxPts = (float) ($q->points ?? 0);
+                    $earned = (float) ($qResponses->first()->score ?? 0);
+                    if ($maxPts > 0 && $earned >= $maxPts) {
+                        $correct++;
+                    }
+                    continue;
+                }
+
+                $expected = $correctOptionsByQuestion->get($q->id) ?? [];
+                $selected = $qResponses->pluck('quiz_option_id')
+                    ->filter()
+                    ->map(fn ($id) => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                if (! empty($expected) && $selected === $expected) {
+                    $correct++;
+                }
+            }
+
+            $counts[$attempt->id] = $correct;
+        }
+
+        return $counts;
     }
 
     public function start(Subject $subject, Quiz $quiz)
@@ -72,9 +192,27 @@ class StudentQuizController extends Controller
         $result = DB::transaction(function () use ($quiz, $subject, $student) {
             $existingAttempt = $quiz->attempts()
                 ->where('student_id', $student->id)
+                ->lockForUpdate()
                 ->first();
 
             if ($existingAttempt) {
+                // Allow resuming an incomplete attempt or taking after teacher extended an absent quiz
+                if (! $existingAttempt->is_completed && $existingAttempt->status !== 'absent') {
+                    return $existingAttempt;
+                }
+
+                if ($existingAttempt->status === 'absent') {
+                    $existingAttempt->update([
+                        'status' => null,
+                        'is_completed' => false,
+                        'started_at' => now(),
+                        'submitted_at' => null,
+                        'score' => 0,
+                    ]);
+
+                    return $existingAttempt;
+                }
+
                 return null;
             }
 

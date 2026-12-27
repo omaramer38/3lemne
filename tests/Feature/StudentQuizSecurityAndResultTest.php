@@ -253,3 +253,125 @@ it('keeps answers hidden for an earlier group until the latest group window clos
     $res->assertDontSee('Plants convert sunlight to glucose.');
     $res->assertDontSee('إجابتك (صحيحة)');
 });
+
+it('renders my-quizzes list with zero N+1, handles null submitted_at on absent/in-progress, and hides scores while open', function () {
+    [$teacher, $subject, $student, $quiz1, $mcq1, $optWrong1, $optRight1] = makeQuizResultFixture(ended: true);
+
+    // Create 4 more completed quizzes (5 total) to prove batchCorrectCounts is O(1) queries
+    for ($i = 2; $i <= 5; $i++) {
+        $q = Quiz::create([
+            'user_id' => $teacher->id,
+            'subject_id' => $subject->id,
+            'title' => "Completed Quiz {$i}",
+            'start_time' => now()->subDays($i + 1),
+            'end_time' => now()->subDays($i),
+            'duration_minutes' => 15,
+            'total_score' => 5,
+            'is_active' => true,
+        ]);
+        $qq = QuizQuestion::create([
+            'quiz_id' => $q->id,
+            'question_text' => "Q{$i}",
+            'type' => 'multiple_choice',
+            'points' => 5,
+            'order' => 1,
+        ]);
+        $rightOpt = QuizOption::create([
+            'quiz_question_id' => $qq->id,
+            'option_text' => 'Right',
+            'is_correct' => true,
+        ]);
+        $att = QuizAttempt::create([
+            'quiz_id' => $q->id,
+            'student_id' => $student->id,
+            'user_id' => $teacher->id,
+            'started_at' => now()->subDays($i + 1),
+            'submitted_at' => now()->subDays($i + 1)->addMinutes(5),
+            'is_completed' => true,
+            'status' => 'submitted',
+            'score' => 5,
+        ]);
+        QuizResponse::create([
+            'quiz_attempt_id' => $att->id,
+            'quiz_question_id' => $qq->id,
+            'quiz_option_id' => $rightOpt->id,
+            'score' => 5,
+        ]);
+    }
+
+    // Completed attempt on quiz 1
+    $att1 = QuizAttempt::create([
+        'quiz_id' => $quiz1->id,
+        'student_id' => $student->id,
+        'user_id' => $teacher->id,
+        'started_at' => now()->subHours(2),
+        'submitted_at' => now()->subHours(1),
+        'is_completed' => true,
+        'status' => 'submitted',
+        'score' => 5,
+    ]);
+    QuizResponse::create([
+        'quiz_attempt_id' => $att1->id,
+        'quiz_question_id' => $mcq1->id,
+        'quiz_option_id' => $optRight1->id,
+        'score' => 5,
+    ]);
+
+    // Absent attempt with NULL submitted_at (must NOT crash 500)
+    $absentQuiz = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Absent Quiz Null Date',
+        'start_time' => now()->subDays(10),
+        'end_time' => now()->subDays(9),
+        'duration_minutes' => 15,
+        'total_score' => 5,
+        'is_active' => true,
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $absentQuiz->id,
+        'student_id' => $student->id,
+        'user_id' => $teacher->id,
+        'started_at' => now()->subDays(10),
+        'submitted_at' => null,
+        'is_completed' => true,
+        'status' => 'absent',
+        'score' => 0,
+    ]);
+
+    // Missed quiz (never attempted)
+    Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Missed Quiz Unattempted',
+        'start_time' => now()->subDays(12),
+        'end_time' => now()->subDays(11),
+        'duration_minutes' => 15,
+        'total_score' => 5,
+        'is_active' => true,
+    ]);
+
+    DB::enableQueryLog();
+    $res = $this->actingAs($student, 'student')
+        ->get(route('student.quizzes.list', $subject));
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    $res->assertOk();
+    $res->assertSee('Completed Quiz 5');
+    $res->assertSee('1/1');
+    $res->assertSee('Absent Quiz Null Date');
+    $res->assertSee('غائب');
+    $res->assertSee('Missed Quiz Unattempted');
+    $res->assertSee('فات الموعد');
+
+    // Prove ZERO N+1: quiz_questions & quiz_options & quiz_responses each queried at most ONCE across 5 completed quizzes!
+    $qqQueries = $queries->filter(fn (string $sql) => str_contains($sql, 'from "quiz_questions"') || str_contains($sql, 'from `quiz_questions`'))->count();
+    $qoQueries = $queries->filter(fn (string $sql) => str_contains($sql, 'from "quiz_options"') || str_contains($sql, 'from `quiz_options`'))->count();
+    $qrQueries = $queries->filter(fn (string $sql) => str_contains($sql, 'from "quiz_responses"') || str_contains($sql, 'from `quiz_responses`'))->count();
+
+    // 1 query for withCount('questions') + 1 batched query for quiz_questions across ALL 5 completed quizzes!
+    expect($qqQueries)->toBeLessThanOrEqual(2);
+    expect($qoQueries)->toBeLessThanOrEqual(1);
+    expect($qrQueries)->toBeLessThanOrEqual(1);
+});

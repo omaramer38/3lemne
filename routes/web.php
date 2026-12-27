@@ -44,7 +44,7 @@ Route::middleware('auth:student')->group(function () {
     Route::get('/student/dashboard', [\App\Http\Controllers\StudentDashboardController::class, 'index'])->name('student.dashboard')->middleware('throttle:60,1');
     Route::get('/my-subjects/{subject}', [\App\Http\Controllers\StudentDashboardController::class, 'showSubject'])->name('student.subjects.show')->middleware('throttle:60,1');
     Route::get('/my-materials/{material}/download', [\App\Http\Controllers\StudentDashboardController::class, 'downloadMaterial'])->name('student.materials.download')->middleware('throttle:60,1');
-    Route::get('/subjects/{subject}/my-quizzes', [StudentQuizController::class, 'list'])->name('student.quizzes.list');
+    Route::get('/subjects/{subject}/my-quizzes', [StudentQuizController::class, 'list'])->name('student.quizzes.list')->middleware('throttle:60,1');
     Route::post('/subjects/{subject}/my-quizzes/{quiz}/start', [StudentQuizController::class, 'start'])->name('quizzes.start')->middleware('throttle:15,1');
     Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}', [StudentQuizController::class, 'take'])->name('quizzes.take');
     Route::post('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/submit', [StudentQuizController::class, 'submit'])->name('quizzes.submit')->middleware('throttle:20,1');
