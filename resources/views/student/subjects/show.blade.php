@@ -376,7 +376,7 @@
                                     </button>
                                 </form>
                             @elseif($isCompleted)
-                                <a href="{{ route('quizzes.result', [$subject, $quiz, $attempt]) }}"
+                                <a href="{{ route('quizzes.result', [$subject, $quiz, $attempt]) }}?from=subject"
                                    class="block w-full py-2.5 text-center bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 rounded-xl font-bold text-sm hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition">
                                     {{ $t('View Result', 'عرض النتيجة') }}
                                 </a>
@@ -437,7 +437,7 @@
                                     @endif
                                 </p>
                             </div>
-                            <a href="{{ route('student.assignments.show', [$subject, $assignment]) }}"
+                            <a href="{{ route('student.assignments.show', [$subject, $assignment]) }}?from=subject"
                                class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold transition
                                    {{ $hasSubmitted
                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'

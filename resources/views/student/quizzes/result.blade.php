@@ -23,15 +23,21 @@
             : ($isAr ? "{$secs} ثانية" : "{$secs}s");
     }
     $responsesByQuestion = $attempt->responses->groupBy('quiz_question_id');
+    [$backUrl, $backLabel] = match (request('from')) {
+        'dashboard-grades' => [route('student.dashboard') . '#grades', $t('Back to Grades', 'العودة لدرجاتي')],
+        'dashboard-quizzes' => [route('student.dashboard') . '#quizzes', $t('Back to My Quizzes', 'العودة لكويزاتي')],
+        'subject' => [route('student.subjects.show', $subject), $t('Back to Subject', 'العودة للمادة')],
+        default => [route('student.quizzes.list', $subject), $t('Back to Quizzes', 'العودة للكويزات')],
+    };
 @endphp
 <div class="mx-auto max-w-4xl space-y-6 pb-20 px-4">
     {{-- Header with Score --}}
     <div class="surface-card rounded-2xl border border-slate-200 p-6 sm:p-8 dark:border-slate-700">
         <div class="flex items-center justify-between gap-3 mb-4">
-            <a href="{{ route('student.quizzes.list', $subject) }}"
+            <a href="{{ $backUrl }}"
                class="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition">
                 <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="h-4 w-4"></i>
-                <span>{{ $t('Back to Quizzes', 'العودة للكويزات') }}</span>
+                <span>{{ $backLabel }}</span>
             </a>
             <span class="text-sm font-bold text-indigo-700 dark:text-indigo-300 truncate">{{ $quiz->title }}</span>
         </div>

@@ -212,7 +212,7 @@
                                 <i data-lucide="megaphone" class="h-3.5 w-3.5"></i>
                                 <span>{{ __('Announcement from administration') }}</span>
                             </div>
-                        @else
+                        @elseif ($isTeacher)
                             <div class="hidden sm:flex items-center gap-2 rounded-full border border-emerald-200/70 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
                                 <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
                                 <span>{{ __('Workspace Ready') }}</span>

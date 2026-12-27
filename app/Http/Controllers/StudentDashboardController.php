@@ -205,7 +205,7 @@ class StudentDashboardController extends Controller
                         'status' => $status,
                         'sort_priority' => $sortPriority,
                         'url' => ($status === 'completed' && $attempt)
-                            ? route('quizzes.result', [$row['subject_id'], $row['id'], $attempt->id])
+                            ? route('quizzes.result', [$row['subject_id'], $row['id'], $attempt->id]) . '?from=dashboard-quizzes'
                             : route('student.quizzes.list', $row['subject_id']),
                     ];
                 })
@@ -287,7 +287,7 @@ class StudentDashboardController extends Controller
                         'submitted_at' => $sub?->submitted_at,
                         'status' => $status,
                         'sort_priority' => $sortPriority,
-                        'url' => route('student.assignments.show', [$row['subject_id'], $row['id']]),
+                        'url' => route('student.assignments.show', [$row['subject_id'], $row['id']]) . '?from=dashboard-assignments',
                     ];
                 })
                 ->sortBy([
@@ -321,7 +321,7 @@ class StudentDashboardController extends Controller
                     'max_score' => $q['total_score'],
                     'percentage' => $pct,
                     'date' => $q['submitted_at'] ?? $q['window_end'],
-                    'url' => $q['url'],
+                    'url' => route('quizzes.result', [$q['subject_id'], $q['id'], $q['attempt_id']]) . '?from=dashboard-grades',
                 ]);
             }
 
@@ -339,7 +339,7 @@ class StudentDashboardController extends Controller
                     'max_score' => $a['total_points'],
                     'percentage' => $pct,
                     'date' => $a['submitted_at'] ?? $a['due_at'],
-                    'url' => $a['url'],
+                    'url' => route('student.assignments.show', [$a['subject_id'], $a['id']]) . '?from=dashboard-grades',
                 ]);
             }
 

@@ -10,14 +10,20 @@
     $scoreVal = ($submission && $submission->score !== null) ? (float) $submission->score : null;
     $isPassing = $scoreVal !== null && ($maxPoints > 0 ? $scoreVal >= ($maxPoints * 0.5) : true);
     $isMissedSub = $submission && $submission->status === 'missed';
+    [$backUrl, $backLabel] = match (request('from')) {
+        'dashboard-grades' => [route('student.dashboard') . '#grades', $t('Back to Grades', 'العودة لدرجاتي')],
+        'dashboard-assignments' => [route('student.dashboard') . '#assignments', $t('Back to My Assignments', 'العودة لواجباتي')],
+        'subject' => [route('student.subjects.show', $subject), $t('Back to Subject', 'العودة للمادة')],
+        default => [route('student.assignments.index', $subject), $t('Back to Assignments', 'العودة لقائمة الواجبات')],
+    };
 @endphp
     <div class="max-w-4xl mx-auto space-y-6 sm:space-y-8 pb-24">
         <!-- Header & Back Link -->
         <div class="space-y-2 min-w-0">
-            <a href="{{ route('student.assignments.index', $subject) }}"
+            <a href="{{ $backUrl }}"
                class="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 transition">
                 <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="w-4 h-4"></i>
-                <span>{{ $t('Back to Assignments', 'العودة لقائمة الواجبات') }}</span>
+                <span>{{ $backLabel }}</span>
             </a>
             <h1 class="app-title text-2xl sm:text-3xl font-extrabold break-words">{{ $assignment->title }}</h1>
             <p class="app-muted text-sm">{{ $subject->name }}</p>
