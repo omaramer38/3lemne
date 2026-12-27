@@ -55,6 +55,7 @@ Route::middleware('auth:student')->group(function () {
     Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show')->middleware('throttle:60,1');
     Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit')->middleware('throttle:10,1');
     Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment')->middleware('throttle:30,1');
+    Route::get('/subjects/{subject}/my-assignments/{assignment}/my-submission', [StudentAssignmentController::class, 'downloadMySubmission'])->name('student.assignments.my-submission')->middleware('throttle:30,1');
 
     // Student profile & analytics
     Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');

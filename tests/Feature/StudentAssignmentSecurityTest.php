@@ -142,3 +142,66 @@ it('renders dark-mode classes, LTR scores/dates, pagination, and handles missed 
     $res->assertSee('عرض تفاصيل الواجب');
     $res->assertSee('فات الموعد');
 });
+
+it('serves own submitted homework via authorized route with nosniff and renders dark-mode show page cleanly', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+    [$teacher, $subject, $groupA, $groupB, $studentA] = makeAssignmentFixture();
+
+    $hw = Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'Sheet 2',
+        'start_time' => now()->subDays(2),
+        'due_time' => now()->addDay(),
+        'total_points' => 27,
+        'allowed_file_types' => 'pdf',
+        'max_file_size_mb' => 5,
+        'requires_monthly_payment' => false,
+        'is_active' => true,
+    ]);
+
+    $openRes = $this->actingAs($studentA, 'student')
+        ->get(route('student.assignments.show', [$subject, $hw]));
+    $openRes->assertOk();
+    $openRes->assertSee('surface-card', false);
+    $openRes->assertSee('accept=".pdf"', false);
+
+    $path = "assignments/{$hw->id}/submissions/{$studentA->id}/answer.pdf";
+    \Illuminate\Support\Facades\Storage::disk('public')->put($path, '%PDF-1.4 answer');
+
+    AssignmentSubmission::create([
+        'assignment_id' => $hw->id,
+        'student_id' => $studentA->id,
+        'file_path' => $path,
+        'original_filename' => 'answer.pdf',
+        'file_type' => 'pdf',
+        'file_size_kb' => 12,
+        'status' => 'graded',
+        'score' => 21,
+        'submitted_at' => now()->subHour(),
+        'graded_at' => now(),
+    ]);
+
+    $showRes = $this->actingAs($studentA, 'student')
+        ->get(route('student.assignments.show', [$subject, $hw]));
+    $showRes->assertOk();
+    $showRes->assertDontSee('storage/assignments/', false);
+    $showRes->assertSee(route('student.assignments.my-submission', [$subject, $hw]), false);
+    $showRes->assertSee('dir="ltr"', false);
+
+    $downloadRes = $this->actingAs($studentA, 'student')
+        ->get(route('student.assignments.my-submission', [$subject, $hw]));
+    $downloadRes->assertOk();
+    $downloadRes->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    // Unenrolled outsider cannot download the file
+    $outsider = Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'Outsider',
+        'phone' => '01099998888',
+        'password' => Hash::make('secret123'),
+    ]);
+    $this->actingAs($outsider, 'student')
+        ->get(route('student.assignments.my-submission', [$subject, $hw]))
+        ->assertForbidden();
+});

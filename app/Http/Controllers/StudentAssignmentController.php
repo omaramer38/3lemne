@@ -159,6 +159,44 @@ class StudentAssignmentController extends Controller
     }
 
     /**
+     * Authorized download/preview for the authenticated student's OWN submitted file.
+     * Closes direct storage URL exposure and works on shared hosting without a symlink.
+     */
+    public function downloadMySubmission(Subject $subject, Assignment $assignment)
+    {
+        $student = $this->authorizeAssignmentAccess($subject, $assignment);
+
+        $submission = $assignment->submissions()
+            ->where('student_id', $student->id)
+            ->first();
+
+        abort_unless(
+            $submission && $submission->hasFile() && !str_contains($submission->file_path, '..'),
+            404,
+            __('الملف غير متوفر.')
+        );
+
+        $disk = Storage::disk('local')->exists($submission->file_path)
+            ? 'local'
+            : (Storage::disk('public')->exists($submission->file_path) ? 'public' : null);
+
+        abort_unless($disk, 404, __('الملف غير متوفر.'));
+
+        $ext = strtolower((string) pathinfo($submission->file_path, PATHINFO_EXTENSION));
+        $inline = in_array($ext, ['pdf', 'png', 'jpg', 'jpeg', 'webp'], true);
+
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($inline) {
+            return Storage::disk($disk)->response($submission->file_path, null, $headers);
+        }
+
+        return Storage::disk($disk)->download($submission->file_path, null, $headers);
+    }
+
+    /**
      * Enforce enrollment, subject ownership, active flag, and strict group isolation.
      */
     private function authorizeAssignmentAccess(Subject $subject, Assignment $assignment): \App\Models\Student
