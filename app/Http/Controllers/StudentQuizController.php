@@ -289,11 +289,25 @@ class StudentQuizController extends Controller
 
         $student->loadMissing('subjects');
         $attempt->load(['responses']);
-        $quiz->load(['questions.options', 'groups:id']);
+        $quiz->load([
+            'questions' => fn ($q) => $q->select(['id', 'quiz_id', 'question_text', 'type', 'points', 'model_answer', 'image_path', 'question_order']),
+            'questions.options:id,quiz_question_id,option_text,is_correct',
+            'groups:id',
+        ]);
 
         $timing = $quiz->getStudentTiming($student);
-        // Anti-cheat: only reveal correct answers AFTER the quiz window closes for this student/group
-        $canRevealAnswers = $timing->end_time ? now()->gt($timing->end_time) : true;
+        // Anti-cheat across ALL groups: wait until the LATEST group window closes so early groups cannot leak answers
+        $latestEndTime = $timing->end_time;
+        foreach ($quiz->groups as $group) {
+            if ($group->pivot?->end_time) {
+                $groupEnd = \Carbon\Carbon::parse($group->pivot->end_time);
+                if (! $latestEndTime || $groupEnd->gt($latestEndTime)) {
+                    $latestEndTime = $groupEnd;
+                }
+            }
+        }
+        $revealAfter = $latestEndTime;
+        $canRevealAnswers = $revealAfter ? now()->gt($revealAfter) : true;
 
         $scoringResults = $attempt->questionScoringResults()->keyBy('question_id');
         $correctCount = $scoringResults->where('is_correct', true)->count();
@@ -304,6 +318,7 @@ class StudentQuizController extends Controller
             'quiz',
             'attempt',
             'canRevealAnswers',
+            'revealAfter',
             'scoringResults',
             'correctCount',
             'totalQuestions',

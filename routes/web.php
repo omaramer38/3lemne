@@ -48,7 +48,7 @@ Route::middleware('auth:student')->group(function () {
     Route::post('/subjects/{subject}/my-quizzes/{quiz}/start', [StudentQuizController::class, 'start'])->name('quizzes.start')->middleware('throttle:15,1');
     Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}', [StudentQuizController::class, 'take'])->name('quizzes.take');
     Route::post('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/submit', [StudentQuizController::class, 'submit'])->name('quizzes.submit')->middleware('throttle:20,1');
-    Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/result', [StudentQuizController::class, 'result'])->name('quizzes.result');
+    Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/result', [StudentQuizController::class, 'result'])->name('quizzes.result')->middleware('throttle:60,1');
 
     // Student assignments
     Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index');

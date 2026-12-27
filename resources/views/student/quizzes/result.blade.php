@@ -6,6 +6,9 @@
     $t = fn (string $en, string $ar) => $isAr ? $ar : $en;
     $isAbsent = $attempt->status === 'absent';
     $totalScore = (float) ($quiz->total_score ?? 0);
+    if ($totalScore <= 0) {
+        $totalScore = (float) $quiz->questions->sum('points');
+    }
     $attemptScore = (float) ($attempt->score ?? 0);
     $percentage = $totalScore > 0 ? min(100, (int) round(($attemptScore / $totalScore) * 100)) : 0;
     $durationSeconds = ($attempt->started_at && $attempt->submitted_at)
@@ -30,7 +33,7 @@
                 <i data-lucide="{{ $isAr ? 'arrow-right' : 'arrow-left' }}" class="h-4 w-4"></i>
                 <span>{{ $t('Back to Quizzes', 'العودة للكويزات') }}</span>
             </a>
-            <span class="text-xs font-bold text-indigo-600 dark:text-indigo-400 truncate">{{ $quiz->title }}</span>
+            <span class="text-sm font-bold text-indigo-700 dark:text-indigo-300 truncate">{{ $quiz->title }}</span>
         </div>
 
         <div class="text-center">
@@ -75,7 +78,7 @@
                 <div class="surface-card-muted rounded-xl p-4">
                     <p class="app-muted text-xs font-semibold sm:text-sm">{{ $t('Submitted At', 'وقت التسليم') }}</p>
                     <p class="app-title mt-1 text-sm font-bold" dir="ltr">
-                        {{ $attempt->submitted_at?->format('d/m/Y H:i') ?? '—' }}
+                        {{ $attempt->submitted_at?->format('d/m/Y h:i A') ?? '—' }}
                     </p>
                 </div>
                 <div class="surface-card-muted rounded-xl p-4">
@@ -95,9 +98,10 @@
             <div class="text-sm text-amber-800 dark:text-amber-200">
                 <p class="font-bold">{{ $t('Correct answers are hidden until the quiz ends', 'الإجابات الصحيحة مخفية حتى انتهاء وقت الاختبار') }}</p>
                 <p class="text-xs mt-0.5 opacity-90">
-                    @if($timing?->end_time)
+                    @php $unlockAt = $revealAfter ?? $timing?->end_time; @endphp
+                    @if($unlockAt)
                         {{ $t('You can review model answers after', 'يمكنك مراجعة الإجابات النموذجية بعد') }}
-                        <strong dir="ltr">{{ $timing->end_time->format('d/m/Y H:i') }}</strong>.
+                        <strong dir="ltr">{{ $unlockAt->format('d/m/Y h:i A') }}</strong>.
                     @else
                         {{ $t('To protect exam integrity, model answers appear after the deadline.', 'لضمان نزاهة الاختبار، ستظهر الإجابات النموذجية بعد انتهاء الموعد.') }}
                     @endif
@@ -162,51 +166,75 @@
                     </div>
 
                     <div class="shrink-0 text-end">
-                        <p class="text-xs font-bold mb-1 {{ $isQuestionCorrect ? 'text-emerald-600' : ($isPartial ? 'text-amber-600' : 'app-muted') }}" dir="ltr">
-                            {{ number_format($earnedPoints, 1) }} / {{ number_format($maxPoints, 1) }}
-                        </p>
-                        @if ($isQuestionCorrect)
-                            <div class="flex items-center justify-end gap-1 text-emerald-600">
-                                <i data-lucide="check-circle" class="h-4 w-4"></i>
-                                <p class="text-xs font-bold">{{ $t('Correct', 'صحيح') }}</p>
-                            </div>
-                        @elseif ($isPartial)
-                            <div class="flex items-center justify-end gap-1 text-amber-600">
-                                <i data-lucide="alert-circle" class="h-4 w-4"></i>
-                                <p class="text-xs font-bold">{{ $t('Partial', 'صحيح جزئياً') }}</p>
-                            </div>
-                        @elseif ($isSkipped)
-                            <div class="flex items-center justify-end gap-1 text-slate-400">
-                                <i data-lucide="minus-circle" class="h-4 w-4"></i>
-                                <p class="text-xs font-bold">{{ $t('Skipped', 'متروك') }}</p>
-                            </div>
-                        @elseif ($isEssay && $attempt->essay_grading_status === 'pending')
-                            <div class="flex items-center justify-end gap-1 text-indigo-600">
-                                <i data-lucide="clock" class="h-4 w-4"></i>
-                                <p class="text-xs font-bold">{{ $t('Grading', 'قيد التصحيح') }}</p>
+                        @if(! $canRevealAnswers && ! $isAbsent)
+                            <p class="text-xs font-bold mb-1 app-muted" dir="ltr">
+                                {{ number_format($maxPoints, 1) }} {{ $t('pts', 'درجة') }}
+                            </p>
+                            @if($isSkipped)
+                                <div class="flex items-center justify-end gap-1 text-slate-400">
+                                    <i data-lucide="minus-circle" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Skipped', 'متروك') }}</p>
+                                </div>
+                            @else
+                                <div class="flex items-center justify-end gap-1 text-indigo-600 dark:text-indigo-300">
+                                    <i data-lucide="check" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Recorded', 'تم التسجيل') }}</p>
+                                </div>
+                            @endif
+                        @elseif($isAbsent)
+                            <div class="flex items-center justify-end gap-1 text-rose-500">
+                                <i data-lucide="x-circle" class="h-4 w-4"></i>
+                                <p class="text-xs font-bold">{{ $t('Absent', 'غائب') }}</p>
                             </div>
                         @else
-                            <div class="flex items-center justify-end gap-1 text-rose-600">
-                                <i data-lucide="x-circle" class="h-4 w-4"></i>
-                                <p class="text-xs font-bold">{{ $t('Incorrect', 'خطأ') }}</p>
-                            </div>
+                            <p class="text-xs font-bold mb-1 {{ $isQuestionCorrect ? 'text-emerald-600' : ($isPartial ? 'text-amber-600' : 'app-muted') }}" dir="ltr">
+                                {{ number_format($earnedPoints, 1) }} / {{ number_format($maxPoints, 1) }}
+                            </p>
+                            @if ($isQuestionCorrect)
+                                <div class="flex items-center justify-end gap-1 text-emerald-600">
+                                    <i data-lucide="check-circle" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Correct', 'صحيح') }}</p>
+                                </div>
+                            @elseif ($isPartial)
+                                <div class="flex items-center justify-end gap-1 text-amber-600">
+                                    <i data-lucide="alert-circle" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Partial', 'صحيح جزئياً') }}</p>
+                                </div>
+                            @elseif ($isSkipped)
+                                <div class="flex items-center justify-end gap-1 text-slate-400">
+                                    <i data-lucide="minus-circle" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Skipped', 'متروك') }}</p>
+                                </div>
+                            @elseif ($isEssay && $attempt->essay_grading_status === 'pending')
+                                <div class="flex items-center justify-end gap-1 text-indigo-600">
+                                    <i data-lucide="clock" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Grading', 'قيد التصحيح') }}</p>
+                                </div>
+                            @else
+                                <div class="flex items-center justify-end gap-1 text-rose-600">
+                                    <i data-lucide="x-circle" class="h-4 w-4"></i>
+                                    <p class="text-xs font-bold">{{ $t('Incorrect', 'خطأ') }}</p>
+                                </div>
+                            @endif
                         @endif
                     </div>
                 </div>
 
                 @if($isEssay)
                     <div class="space-y-3">
-                        <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-4">
-                            <p class="text-xs font-bold app-muted mb-1">{{ $t('Your Answer', 'إجابتك:') }}</p>
-                            <p class="text-sm app-title whitespace-pre-line">{{ $hasEssayAnswer ? $essayResponse->text_response : $t("You didn't answer this question", 'لم تقم بالإجابة على هذا السؤال') }}</p>
-                        </div>
+                        @if(! $isAbsent || $hasEssayAnswer)
+                            <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-4">
+                                <p class="text-xs font-bold app-muted mb-1">{{ $t('Your Answer', 'إجابتك:') }}</p>
+                                <p class="text-sm app-title whitespace-pre-line">{{ $hasEssayAnswer ? $essayResponse->text_response : $t("You didn't answer this question", 'لم تقم بالإجابة على هذا السؤال') }}</p>
+                            </div>
+                        @endif
 
-                        @if($essayResponse && $essayResponse->ai_feedback)
+                        @if($canRevealAnswers && $essayResponse && $essayResponse->ai_feedback)
                             <div class="rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/60 dark:bg-indigo-500/10 p-4">
                                 <p class="text-xs font-bold text-indigo-700 dark:text-indigo-300 mb-1">
                                     {{ $essayResponse->is_manually_graded ? $t('Teacher Feedback', 'ملاحظات المعلم:') : $t('Grading Feedback', 'ملاحظات التصحيح:') }}
                                 </p>
-                                <p class="text-sm app-title">{{ $essayResponse->ai_feedback }}</p>
+                                <p class="text-sm app-title whitespace-pre-line">{{ $essayResponse->ai_feedback }}</p>
                             </div>
                         @endif
 
@@ -273,7 +301,7 @@
                             @endif
                         @endforeach
 
-                        @if ($isSkipped)
+                        @if ($isSkipped && ! $isAbsent)
                             <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                                 <p class="text-sm font-semibold">ⓘ {{ $t("You didn't answer this question", 'لم تقم بالإجابة على هذا السؤال') }}</p>
                             </div>

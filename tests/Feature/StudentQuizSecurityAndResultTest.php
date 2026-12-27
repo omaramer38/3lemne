@@ -154,12 +154,13 @@ it('hides correct answers while quiz window is still open and reveals them after
     $openRes->assertSee('إجابتك المسجّلة');
     $openRes->assertDontSee('الإجابة الصحيحة');
     $openRes->assertDontSee('Plants convert sunlight to glucose.');
-    // Essay response renders cleanly (never "لم تقم بالإجابة")
+    // Essay response renders cleanly (never "لم تقم بالإجابة"), while AI feedback stays hidden until quiz ends
     $openRes->assertSee('Sunlight turns into chemical energy.');
-    $openRes->assertSee('Good core idea!');
+    $openRes->assertDontSee('Good core idea!');
+    $openRes->assertDontSee('0.0 / 5.0');
     $openRes->assertDontSee('لم تقم بالإجابة على هذا السؤال');
 
-    // After quiz ends -> MUST reveal correct answer & model answer
+    // After quiz ends -> MUST reveal correct answer, model answer, and AI feedback
     $quiz->update(['end_time' => now()->subMinute()]);
 
     $closedRes = $this->actingAs($student, 'student')
@@ -168,6 +169,7 @@ it('hides correct answers while quiz window is still open and reveals them after
     $closedRes->assertOk();
     $closedRes->assertSee('الإجابة الصحيحة');
     $closedRes->assertSee('Plants convert sunlight to glucose.');
+    $closedRes->assertSee('Good core idea!');
     $closedRes->assertSee('30%', false);
 });
 
@@ -193,7 +195,61 @@ it('renders absent attempt safely without null crash or duplicate questions coun
 
     $res->assertOk();
     $res->assertSee('غائب — لم تحضر الاختبار');
+    $res->assertDontSee('لم تقم بالإجابة على هذا السؤال');
 
     $countQueries = $queries->filter(fn (string $sql) => str_contains(strtolower($sql), 'count(*)'))->count();
     expect($countQueries)->toBe(0);
+});
+
+it('keeps answers hidden for an earlier group until the latest group window closes', function () {
+    [$teacher, $subject, $student, $quiz, $mcq, $optWrong, $optRight, $essay] = makeQuizResultFixture(ended: true);
+
+    $groupA = $subject->groups()->create(['name' => 'Group A']);
+    $groupB = $subject->groups()->create(['name' => 'Group B']);
+    $subject->students()->updateExistingPivot($student->id, ['group_id' => $groupA->id]);
+
+    // Group A already ended, Group B is still open!
+    DB::table('group_quiz')->insert([
+        [
+            'group_id' => $groupA->id,
+            'quiz_id' => $quiz->id,
+            'start_time' => now()->subHours(3),
+            'end_time' => now()->subHour(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ],
+        [
+            'group_id' => $groupB->id,
+            'quiz_id' => $quiz->id,
+            'start_time' => now()->subMinutes(10),
+            'end_time' => now()->addHours(2),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ],
+    ]);
+
+    $attempt = QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student->id,
+        'user_id' => $teacher->id,
+        'started_at' => now()->subHours(2),
+        'submitted_at' => now()->subMinutes(90),
+        'is_completed' => true,
+        'status' => 'submitted',
+        'score' => 5,
+    ]);
+    QuizResponse::create([
+        'quiz_attempt_id' => $attempt->id,
+        'quiz_question_id' => $mcq->id,
+        'quiz_option_id' => $optRight->id,
+        'score' => 5,
+    ]);
+
+    $res = $this->actingAs($student, 'student')
+        ->get(route('quizzes.result', [$subject, $quiz, $attempt]));
+
+    $res->assertOk();
+    $res->assertSee('الإجابات الصحيحة مخفية حتى انتهاء وقت الاختبار');
+    $res->assertDontSee('Plants convert sunlight to glucose.');
+    $res->assertDontSee('إجابتك (صحيحة)');
 });
