@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 class StudentAssignmentController extends Controller
 {
     /**
-     * Display a listing of assignments for the student in this subject.
+     * Display a paginated listing of assignments eligible for the student in this subject.
      */
     public function index(Subject $subject)
     {
@@ -21,26 +21,31 @@ class StudentAssignmentController extends Controller
             abort(403, 'Unauthorized access to this subject.');
         }
 
-        // Get student's group in this subject
-        $studentPivot = $subject->students()->whereKey($student->id)->first();
-        $groupId = $studentPivot ? $studentPivot->pivot->group_id : null;
+        // Reuse already-loaded subjects pivot to avoid a duplicate query
+        $student->loadMissing('subjects:id');
+        $groupId = $student->subjects->firstWhere('id', $subject->id)?->pivot?->group_id;
 
         $assignments = $subject->assignments()
             ->where('is_active', true)
             ->where(function ($query) use ($groupId) {
-                // Available to all groups or targeted to student's group
+                // Available to all groups OR strictly targeted to this student's group (never leak when group_id is null!)
                 $query->whereDoesntHave('groups')
                     ->orWhereHas('groups', function ($q) use ($groupId) {
                         if ($groupId) {
                             $q->where('groups.id', $groupId);
+                        } else {
+                            $q->whereRaw('0=1');
                         }
                     });
             })
             ->with(['submissions' => function ($q) use ($student) {
-                $q->where('student_id', $student->id);
+                $q->where('student_id', $student->id)
+                    ->select(['id', 'assignment_id', 'student_id', 'status', 'score', 'submitted_at']);
             }])
+            ->select(['id', 'subject_id', 'title', 'description', 'start_time', 'due_time', 'total_points', 'requires_monthly_payment', 'is_active'])
             ->orderBy('due_time', 'asc')
-            ->get();
+            ->paginate(15)
+            ->withQueryString();
 
         $paidThisMonth = $student->hasPaidForSubjectMonth($subject);
 
@@ -52,11 +57,7 @@ class StudentAssignmentController extends Controller
      */
     public function show(Subject $subject, Assignment $assignment)
     {
-        $student = Auth::guard('student')->user();
-        if (!$student || !$student->isEnrolledInSubject($subject)) {
-            abort(403, 'Unauthorized access to this subject.');
-        }
-        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        $student = $this->authorizeAssignmentAccess($subject, $assignment);
 
         $submission = $assignment->submissions()->where('student_id', $student->id)->first();
         $paidThisMonth = $student->hasPaidForSubjectMonth($subject);
@@ -69,11 +70,7 @@ class StudentAssignmentController extends Controller
      */
     public function submit(Request $request, Subject $subject, Assignment $assignment)
     {
-        $student = Auth::guard('student')->user();
-        if (!$student || !$student->isEnrolledInSubject($subject)) {
-            abort(403, 'Unauthorized access to this subject.');
-        }
-        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        $student = $this->authorizeAssignmentAccess($subject, $assignment);
 
         // Check if assignment is open
         if (!$assignment->isOpen()) {
@@ -142,13 +139,9 @@ class StudentAssignmentController extends Controller
      */
     public function downloadAttachment(Subject $subject, Assignment $assignment)
     {
-        $student = Auth::guard('student')->user();
-        if (!$student || !$student->isEnrolledInSubject($subject)) {
-            abort(403);
-        }
-        abort_unless((int) $assignment->subject_id === (int) $subject->id, 404);
+        $this->authorizeAssignmentAccess($subject, $assignment);
 
-        if (!$assignment->attachment_path) {
+        if (!$assignment->attachment_path || str_contains($assignment->attachment_path, '..')) {
             abort(404, __('الملف المرفق غير متوفر.'));
         }
 
@@ -163,5 +156,29 @@ class StudentAssignmentController extends Controller
         return Storage::disk($disk)->download($assignment->attachment_path, null, [
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * Enforce enrollment, subject ownership, active flag, and strict group isolation.
+     */
+    private function authorizeAssignmentAccess(Subject $subject, Assignment $assignment): \App\Models\Student
+    {
+        $student = Auth::guard('student')->user();
+        if (!$student || !$student->isEnrolledInSubject($subject)) {
+            abort(403, 'Unauthorized access to this subject.');
+        }
+
+        abort_unless((int) $assignment->subject_id === (int) $subject->id && $assignment->is_active, 404);
+
+        $assignment->loadMissing('groups:id');
+        if ($assignment->groups->isNotEmpty()) {
+            $student->loadMissing('subjects:id');
+            $groupId = $student->subjects->firstWhere('id', $subject->id)?->pivot?->group_id;
+            if (!$groupId || !$assignment->groups->contains('id', (int) $groupId)) {
+                abort(403, 'Unauthorized access to this assignment.');
+            }
+        }
+
+        return $student;
     }
 }

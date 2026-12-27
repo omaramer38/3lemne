@@ -51,10 +51,10 @@ Route::middleware('auth:student')->group(function () {
     Route::get('/subjects/{subject}/my-quizzes/{quiz}/attempt/{attempt}/result', [StudentQuizController::class, 'result'])->name('quizzes.result')->middleware('throttle:60,1');
 
     // Student assignments
-    Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index');
-    Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show');
+    Route::get('/subjects/{subject}/my-assignments', [StudentAssignmentController::class, 'index'])->name('student.assignments.index')->middleware('throttle:60,1');
+    Route::get('/subjects/{subject}/my-assignments/{assignment}', [StudentAssignmentController::class, 'show'])->name('student.assignments.show')->middleware('throttle:60,1');
     Route::post('/subjects/{subject}/my-assignments/{assignment}/submit', [StudentAssignmentController::class, 'submit'])->name('student.assignments.submit')->middleware('throttle:10,1');
-    Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment');
+    Route::get('/subjects/{subject}/my-assignments/{assignment}/attachment', [StudentAssignmentController::class, 'downloadAttachment'])->name('student.assignments.attachment')->middleware('throttle:30,1');
 
     // Student profile & analytics
     Route::get('/student/profile', [StudentProfileController::class, 'index'])->name('student.profile');
