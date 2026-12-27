@@ -17,7 +17,8 @@
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div class="flex flex-col items-center justify-between gap-8 md:flex-row">
             <a href="{{ route('landing') }}" class="flex items-center gap-3">
-                <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg">
+                <img src="{{ asset('images/3lemne-icon-light.jpg') }}" alt="3lemne" class="h-10 w-10 shrink-0 rounded-xl object-cover border border-slate-200/80 shadow-sm dark:hidden">
+                <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="hidden h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg dark:block">
                 <span class="text-xl font-black tracking-tight text-slate-900 dark:text-white">3lemne</span>
             </a>
 

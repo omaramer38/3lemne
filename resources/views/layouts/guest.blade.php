@@ -22,7 +22,8 @@
         <div class="relative flex min-h-screen flex-col overflow-hidden px-4 pt-6 pb-32 sm:px-6">
             <div class="mx-auto flex w-full max-w-5xl items-center justify-between pb-6">
                 <a href="{{ route('landing') }}" class="locale-aware-row">
-                    <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="h-12 w-12 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20">
+                    <img src="{{ asset('images/3lemne-icon-light.jpg') }}" alt="3lemne" class="h-12 w-12 shrink-0 rounded-2xl object-cover border border-slate-200/80 shadow-sm dark:hidden">
+                    <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="hidden h-12 w-12 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20 dark:block">
                     <div>
                         <p class="app-title text-lg font-extrabold tracking-tight">3lemne</p>
                         <p class="app-muted text-xs font-semibold">{{ __('Learning Platform') }}</p>

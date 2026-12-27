@@ -28,7 +28,8 @@
             <div class="border-b border-slate-200/70 px-6 py-6 dark:border-slate-800/80">
                 <div class="locale-aware-row justify-between">
                     <a href="{{ route('landing') }}" class="locale-aware-row no-underline">
-                        <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="h-11 w-11 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20">
+                        <img src="{{ asset('images/3lemne-icon-light.jpg') }}" alt="3lemne" class="h-11 w-11 shrink-0 rounded-2xl object-cover border border-slate-200/80 shadow-sm dark:hidden">
+                        <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="hidden h-11 w-11 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20 dark:block">
                         <div>
                             <p class="app-title text-lg font-extrabold tracking-tight">3Lemne</p>
                             <p class="app-muted text-xs font-semibold">{{ __('Control Center') }}</p>

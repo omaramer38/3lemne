@@ -11,8 +11,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('page_title', $title ?? __('Quiz Portal'))</title>
-    <link rel="icon" type="image/jpeg" href="{{ asset('images/3lemne-icon.jpg') }}">
-    <link rel="apple-touch-icon" href="{{ asset('images/3lemne-icon.jpg') }}">
+    <link rel="icon" type="image/jpeg" href="{{ asset('images/3lemne-icon-light.jpg') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/3lemne-icon-light.jpg') }}">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,7 +34,8 @@
     <main class="min-h-screen px-3 pt-4 pb-16 sm:px-6 sm:pt-8 sm:pb-24">
         <div class="mx-auto mb-6 sm:mb-8 flex max-w-5xl items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
-                <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="h-11 w-11 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20">
+                <img src="{{ asset('images/3lemne-icon-light.jpg') }}" alt="3lemne" class="h-11 w-11 shrink-0 rounded-2xl object-cover border border-slate-200/80 shadow-sm dark:hidden">
+                <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="hidden h-11 w-11 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20 dark:block">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-indigo-600 dark:text-sky-300">@yield('portal_label', __('Quiz Portal'))</p>
                     <h1 class="mt-0.5 text-xl sm:text-2xl font-black text-slate-900 dark:text-white">3lemne</h1>
