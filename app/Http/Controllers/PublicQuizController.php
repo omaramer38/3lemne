@@ -53,21 +53,21 @@ class PublicQuizController extends Controller
 
         if (!$student) {
             return back()->withErrors([
-                'phone' => __('This phone number is not registered in the platform.'),
+                'phone' => __('لا يمكن دخول هذا الاختبار بهذا الرقم. تأكد من تسجيلك في المادة والمجموعة المطلوبة.'),
             ])->withInput();
         }
 
         if (!$student->subjects()->whereKey($quiz->subject_id)->exists()) {
             \Illuminate\Support\Facades\Log::info("Quiz verification failed: Student not in subject", ['student_id' => $student->id, 'subject_id' => $quiz->subject_id]);
             return back()->withErrors([
-                'phone' => __('You are not registered in subject:') . ' ' . $quiz->subject->name,
+                'phone' => __('لا يمكن دخول هذا الاختبار بهذا الرقم. تأكد من تسجيلك في المادة والمجموعة المطلوبة.'),
             ])->withInput();
         }
 
         if (!$quiz->appliesToStudent($student)) {
             \Illuminate\Support\Facades\Log::info("Quiz verification failed: Quiz does not apply to student group", ['student_id' => $student->id, 'quiz_id' => $quiz->id]);
             return back()->withErrors([
-                'phone' => __('This quiz is for specific groups and you are not registered in any of them for this subject.'),
+                'phone' => __('لا يمكن دخول هذا الاختبار بهذا الرقم. تأكد من تسجيلك في المادة والمجموعة المطلوبة.'),
             ])->withInput();
         }
 
@@ -76,13 +76,13 @@ class PublicQuizController extends Controller
             \Illuminate\Support\Facades\Log::info("Quiz verification failed: Not ongoing", [
                 'student_id' => $student->id,
                 'now' => now()->toDateTimeString(),
-                'start' => $timing->start_time->toDateTimeString(),
-                'end' => $timing->end_time->toDateTimeString()
+                'start' => $timing->start_time?->toDateTimeString(),
+                'end' => $timing->end_time?->toDateTimeString(),
             ]);
             return back()->withErrors([
                 'phone' => $quiz->isEnded($student)
-                    ? __('This quiz already ended at:') . ' ' . $timing->end_time->format('H:i')
-                    : __('This quiz has not started yet. Starts at:') . ' ' . $timing->start_time->format('H:i'),
+                    ? __('This quiz already ended at:') . ' ' . ($timing->end_time?->format('h:i A') ?? '—')
+                    : __('This quiz has not started yet. Starts at:') . ' ' . ($timing->start_time?->format('h:i A') ?? '—'),
             ])->withInput();
         }
 
@@ -126,7 +126,7 @@ class PublicQuizController extends Controller
         $quiz = $this->getPublicQuiz($token);
         $attempt = $this->getAttempt($quiz, $attemptToken);
 
-        if ($attempt->is_completed) {
+        if ($attempt->is_completed || Cache::has("public_quiz_processing:{$attempt->id}")) {
             return redirect()->route('public.quizzes.result', [
                 'token' => $quiz->public_token,
                 'attemptToken' => $attempt->access_token,
@@ -147,11 +147,20 @@ class PublicQuizController extends Controller
             ])->with('info', __('Quiz time ended and your current score has been saved.'));
         }
 
-        $responses = $attempt->responses()->pluck('quiz_option_id', 'quiz_question_id')->toArray();
-        $secondsRemaining = max(0, now()->diffInSeconds($attempt->allowedUntil(), false));
+        $existingResponses = $attempt->responses()->get(['quiz_question_id', 'quiz_option_id', 'text_response']);
+        $responses = $existingResponses
+            ->whereNotNull('quiz_option_id')
+            ->groupBy('quiz_question_id')
+            ->map(fn ($items) => $items->pluck('quiz_option_id')->map(fn ($id) => (int) $id)->all())
+            ->all();
+        $textResponses = $existingResponses
+            ->whereNotNull('text_response')
+            ->pluck('text_response', 'quiz_question_id')
+            ->all();
+        $secondsRemaining = (int) max(0, now()->diffInSeconds($attempt->allowedUntil(), false));
         $questions = $attempt->randomizedQuestions();
 
-        return view('public.quizzes.take', compact('quiz', 'attempt', 'responses', 'secondsRemaining', 'questions'));
+        return view('public.quizzes.take', compact('quiz', 'attempt', 'responses', 'textResponses', 'secondsRemaining', 'questions'));
     }
 
     public function submit(Request $request, string $token, string $attemptToken): RedirectResponse
@@ -159,7 +168,7 @@ class PublicQuizController extends Controller
         $quiz = $this->getPublicQuiz($token);
         $attempt = $this->getAttempt($quiz, $attemptToken);
 
-        if ($attempt->is_completed || $attempt->status === 'processing') {
+        if ($attempt->is_completed || Cache::has("public_quiz_processing:{$attempt->id}")) {
             return redirect()->route('public.quizzes.result', [
                 'token' => $quiz->public_token,
                 'attemptToken' => $attempt->access_token,
@@ -176,20 +185,97 @@ class PublicQuizController extends Controller
         }
 
         $validated = $request->validate([
-            'responses'        => 'array',
-            'responses.*'      => 'nullable', // Can be integer or array of integers
-            'text_responses'   => 'array',
-            'text_responses.*' => 'nullable|string|max:5000',
+            'responses'        => ['sometimes', 'array', 'max:300'],
+            'responses.*'      => ['nullable'],
+            'text_responses'   => ['sometimes', 'array', 'max:100'],
+            'text_responses.*' => ['nullable', 'string', 'max:5000'],
         ]);
 
+        // Security: strictly whitelist question IDs and option IDs belonging to THIS cached quiz ONLY
+        // (zero extra DB query, closes option-injection & cross-quiz cheating!)
+        $validOptionsByQuestion = [];
+        $essayQuestionIds = [];
+        $choiceQuestionIds = [];
+
+        foreach ($quiz->questions as $question) {
+            if ($question->type === 'essay') {
+                $essayQuestionIds[$question->id] = true;
+            } else {
+                $choiceQuestionIds[$question->id] = true;
+                $validOptionsByQuestion[$question->id] = $question->options
+                    ->pluck('id')
+                    ->mapWithKeys(fn ($id) => [(int) $id => true])
+                    ->all();
+            }
+        }
+
         $now = now();
+        $sanitizedResponses = [];
+        $sanitizedTextResponses = [];
+        $rows = [];
+
+        foreach ($validated['responses'] ?? [] as $questionId => $optionData) {
+            $qId = (int) $questionId;
+            if (!isset($choiceQuestionIds[$qId]) || !$optionData) {
+                continue;
+            }
+
+            $optionIds = is_array($optionData) ? $optionData : [$optionData];
+            $seenOptions = [];
+
+            foreach ($optionIds as $optionId) {
+                if (!is_numeric($optionId)) {
+                    continue;
+                }
+                $optId = (int) $optionId;
+                if (!isset($validOptionsByQuestion[$qId][$optId]) || isset($seenOptions[$optId])) {
+                    continue;
+                }
+                $seenOptions[$optId] = true;
+                $sanitizedResponses[$qId][] = $optId;
+
+                $rows[] = [
+                    'quiz_attempt_id'  => $attempt->id,
+                    'quiz_question_id' => $qId,
+                    'quiz_option_id'   => $optId,
+                    'text_response'    => null,
+                    'score'            => 0,
+                    'created_at'       => $now,
+                    'updated_at'       => $now,
+                ];
+            }
+        }
+
+        foreach ($validated['text_responses'] ?? [] as $questionId => $text) {
+            $qId = (int) $questionId;
+            if (!isset($essayQuestionIds[$qId]) || !is_string($text)) {
+                continue;
+            }
+            $trimmed = trim($text);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            $sanitizedTextResponses[$qId] = $trimmed;
+            $rows[] = [
+                'quiz_attempt_id'  => $attempt->id,
+                'quiz_question_id' => $qId,
+                'quiz_option_id'   => null,
+                'text_response'    => $trimmed,
+                'score'            => 0,
+                'created_at'       => $now,
+                'updated_at'       => $now,
+            ];
+        }
 
         $status = app(\App\Services\SystemLoadMonitor::class)->getSystemLoadStatus();
 
         if ($status === \App\Services\SystemLoadMonitor::STATUS_CRITICAL) {
-            // Queue under extreme load
-            $attempt->update(['status' => 'processing']);
-            \App\Jobs\ProcessQuizSubmission::dispatch($attempt, $validated['responses'] ?? [], $validated['text_responses'] ?? []);
+            // Queue under extreme load using an atomic Cache flag (no invalid DB enum write & prevents double dispatch)
+            $processingKey = "public_quiz_processing:{$attempt->id}";
+            if (Cache::add($processingKey, true, now()->addMinutes(10))) {
+                \App\Jobs\ProcessQuizSubmission::dispatch($attempt, $sanitizedResponses, $sanitizedTextResponses);
+            }
 
             return redirect()->route('public.quizzes.result', [
                 'token'        => $quiz->public_token,
@@ -197,63 +283,44 @@ class PublicQuizController extends Controller
             ])->with('info', __('System is currently busy. Your quiz is queued for processing. Please refresh in a few moments.'));
         }
 
-        // Process synchronously for fast UX normally
-        DB::transaction(function () use ($attempt, $quiz, $validated, $now) {
-            $attempt->responses()->delete();
+        $hasEssay = !empty($essayQuestionIds);
+        $gradingStatus = $hasEssay ? 'pending' : 'not_needed';
+        $alreadySubmitted = false;
 
-            $rows = [];
-            foreach ($validated['responses'] ?? [] as $questionId => $optionData) {
-                if ($optionData) {
-                    $optionIds = is_array($optionData) ? $optionData : [$optionData];
-                    foreach ($optionIds as $optionId) {
-                        if (is_numeric($optionId)) {
-                            $rows[] = [
-                                'quiz_attempt_id'  => $attempt->id,
-                                'quiz_question_id' => $questionId,
-                                'quiz_option_id'   => (int) $optionId,
-                                'text_response'    => null,
-                                'score'            => 0,
-                                'created_at'       => $now,
-                                'updated_at'       => $now,
-                            ];
-                        }
-                    }
-                }
+        // Process synchronously with lockForUpdate to prevent double-submit race condition
+        DB::transaction(function () use ($attempt, $rows, $now, $gradingStatus, &$alreadySubmitted) {
+            $lockedAttempt = QuizAttempt::query()->whereKey($attempt->id)->lockForUpdate()->first();
+            if (!$lockedAttempt || $lockedAttempt->is_completed) {
+                $alreadySubmitted = true;
+                return;
             }
 
-            foreach ($validated['text_responses'] ?? [] as $questionId => $text) {
-                if ($text !== null && trim($text) !== '') {
-                    $rows[] = [
-                        'quiz_attempt_id'  => $attempt->id,
-                        'quiz_question_id' => $questionId,
-                        'quiz_option_id'   => null,
-                        'text_response'    => trim($text),
-                        'score'            => 0,
-                        'created_at'       => $now,
-                        'updated_at'       => $now,
-                    ];
-                }
-            }
+            $lockedAttempt->responses()->delete();
 
             if (!empty($rows)) {
                 QuizResponse::insert($rows);
             }
 
-            $hasEssay = $quiz->questions()->where('type', 'essay')->exists();
-            $gradingStatus = $hasEssay ? 'pending' : 'not_needed';
-
-            $attempt->update([
-                'score'                => $attempt->calculateScore(),
+            $lockedAttempt->update([
+                'score'                => $lockedAttempt->calculateScore(),
                 'is_completed'         => true,
                 'submitted_at'         => $now,
                 'status'               => 'submitted',
                 'essay_grading_status' => $gradingStatus,
             ]);
-
-            if ($hasEssay) {
-                \App\Jobs\GradeEssayQuestionsJob::dispatch($attempt);
-            }
         });
+
+        if ($alreadySubmitted) {
+            return redirect()->route('public.quizzes.result', [
+                'token'        => $quiz->public_token,
+                'attemptToken' => $attempt->access_token,
+            ]);
+        }
+
+        // Dispatch AFTER DB transaction commits so queue worker ALWAYS sees committed responses!
+        if ($hasEssay) {
+            \App\Jobs\GradeEssayQuestionsJob::dispatch($attempt);
+        }
 
         return redirect()->route('public.quizzes.result', [
             'token'        => $quiz->public_token,
@@ -266,32 +333,39 @@ class PublicQuizController extends Controller
         $quiz = $this->getPublicQuiz($token);
         $attempt = $this->getAttempt($quiz, $attemptToken);
 
-        if (!$attempt->is_completed) {
+        $isProcessing = ! $attempt->is_completed && Cache::has("public_quiz_processing:{$attempt->id}");
+
+        // Allow processing state to show a friendly waiting page instead of 404 during peak traffic!
+        if (!$attempt->is_completed && !$isProcessing) {
             abort(404);
         }
 
-        $attempt->load(['responses.option.question', 'student']);
+        if ($attempt->is_completed) {
+            $attempt->load(['responses.option.question', 'student']);
+        }
 
-        return view('public.quizzes.result', compact('quiz', 'attempt'));
+        return view('public.quizzes.result', compact('quiz', 'attempt', 'isProcessing'));
     }
 
     private function getPublicQuiz(string $token): Quiz
     {
-        $quizId = Quiz::query()
-            ->where('public_token', $token)
-            ->value('id');
+        $quizId = Cache::remember("public_quiz_token:{$token}", now()->addMinutes(5), function () use ($token) {
+            return Quiz::query()
+                ->where('public_token', $token)
+                ->value('id');
+        });
 
         abort_if(!$quizId, 404);
 
-        return Cache::remember("public_quiz:{$quizId}", now()->addMinutes(5), function () use ($quizId) {
-            $quiz = Quiz::with(['subject', 'questions.options'])->findOrFail($quizId);
-            
-            if (!$quiz->is_active) {
-                abort(403, __('This quiz has been disabled by the administration.'));
-            }
-            
-            return $quiz;
+        $quiz = Cache::remember("public_quiz:{$quizId}", now()->addMinutes(5), function () use ($quizId) {
+            return Quiz::with(['subject:id,name,user_id', 'questions.options', 'groups:id'])->findOrFail($quizId);
         });
+
+        if (!$quiz->is_active) {
+            abort(403, __('This quiz has been disabled by the administration.'));
+        }
+
+        return $quiz;
     }
 
     private function getAttempt(Quiz $quiz, string $attemptToken): QuizAttempt

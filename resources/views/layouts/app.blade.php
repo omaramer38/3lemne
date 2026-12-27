@@ -174,7 +174,9 @@
                             </div>
                             <span>{{ \App\Models\Setting::get('support_phone', '01067855817') }}</span>
                         </a>
-                        <p class="mt-2 text-[10px] text-slate-500 leading-relaxed">{{ __('Contact us for support or alternative payment methods.') }}</p>
+                        <p class="mt-2 text-[10px] text-slate-500 leading-relaxed">
+                            {{ $isTeacher ? __('Contact us for support or alternative payment methods.') : (app()->getLocale() === 'ar' ? 'تواصل معنا لأي استفسار أو مساعدة تقنية.' : __('Contact us for help or technical support.')) }}
+                        </p>
                     </div>
                     <div class="mt-6 border-t border-slate-200/70 pt-6 dark:border-slate-800/80">
                         <form method="POST" action="{{ $isStudentGuard ? route('student.logout') : route('logout') }}">

@@ -1,8 +1,25 @@
 @extends('layouts.public-quiz')
 
 
+@section('page_title', $quiz->title)
+
 @section('content')
     <div class="mx-auto max-w-4xl space-y-6">
+        @if (!empty($isProcessing))
+            <div class="rounded-3xl border border-indigo-200 bg-white p-8 text-center shadow-xl dark:border-white/10 dark:bg-white/5 dark:backdrop-blur">
+                <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300">
+                    <svg class="h-7 w-7 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </div>
+                <h1 class="text-2xl font-black text-slate-900 dark:text-white">{{ __('جاري تسجيل إجاباتك...') }}</h1>
+                <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                    {{ __('تم استلام إجاباتك بنجاح في قائمة الانتظار بسبب ضغط الامتحان، وستظهر نتيجتك تلقائياً خلال ثوانٍ.') }}
+                </p>
+            </div>
+            <script>setTimeout(() => window.location.reload(), 5000);</script>
+        @else
         <div class="rounded-3xl border border-white/10 bg-white/5 p-8 text-center backdrop-blur">
             <p class="text-sm uppercase tracking-[0.3em] text-sky-300">{{ __('Quiz Result') }}</p>
             <h1 class="mt-3 text-4xl font-bold">{{ $quiz->title }}</h1>
@@ -140,5 +157,6 @@
                     </section>
                 @endforeach
             </div>
-        </div>
+            @endif
+    </div>
 @endsection

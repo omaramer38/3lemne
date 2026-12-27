@@ -82,11 +82,11 @@ Route::get('/plans/{plan}/subscribe', [SubscriptionCheckoutController::class, 's
 Route::post('/plans/{plan}/subscribe', [SubscriptionCheckoutController::class, 'checkout'])->name('checkout.store')->middleware('throttle:5,1');
 Route::get('/subscriptions/{subscription}/result', [SubscriptionCheckoutController::class, 'result'])->name('checkout.result');
 
-Route::get('/q/{token}', [PublicQuizController::class, 'entry'])->name('public.quizzes.entry');
+Route::get('/q/{token}', [PublicQuizController::class, 'entry'])->name('public.quizzes.entry')->middleware('throttle:60,1');
 Route::post('/q/{token}/verify', [PublicQuizController::class, 'verify'])->name('public.quizzes.verify')->middleware('throttle:10,1');
-Route::get('/q/{token}/attempt/{attemptToken}', [PublicQuizController::class, 'take'])->name('public.quizzes.take');
+Route::get('/q/{token}/attempt/{attemptToken}', [PublicQuizController::class, 'take'])->name('public.quizzes.take')->middleware('throttle:60,1');
 Route::post('/q/{token}/attempt/{attemptToken}/submit', [PublicQuizController::class, 'submit'])->name('public.quizzes.submit')->middleware('throttle:10,1');
-Route::get('/q/{token}/attempt/{attemptToken}/result', [PublicQuizController::class, 'result'])->name('public.quizzes.result');
+Route::get('/q/{token}/attempt/{attemptToken}/result', [PublicQuizController::class, 'result'])->name('public.quizzes.result')->middleware('throttle:60,1');
 
 Route::get('/v/{token}', [PublicVideoController::class, 'entry'])->name('public.videos.entry');
 Route::post('/v/{token}/verify', [PublicVideoController::class, 'verify'])->name('public.videos.verify')->middleware('throttle:10,1');
