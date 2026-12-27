@@ -375,3 +375,36 @@ it('renders my-quizzes list with zero N+1, handles null submitted_at on absent/i
     expect($qoQueries)->toBeLessThanOrEqual(1);
     expect($qrQueries)->toBeLessThanOrEqual(1);
 });
+
+it('renders take page with dark mode, Arabic labels, multi-select checkboxes, working draft restore, and no duplicate lucide CDN', function () {
+    [$teacher, $subject, $student, $quiz, $mcq, $optWrong, $optRight, $essay] = makeQuizResultFixture(ended: false);
+
+    // Add a second correct option to turn MCQ into multi-select
+    QuizOption::create([
+        'quiz_question_id' => $mcq->id,
+        'option_text' => 'Second correct choice',
+        'is_correct' => true,
+    ]);
+
+    $attempt = QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student->id,
+        'user_id' => $teacher->id,
+        'started_at' => now(),
+    ]);
+
+    $res = $this->actingAs($student, 'student')
+        ->get(route('quizzes.take', [$subject, $quiz, $attempt]));
+
+    $res->assertOk();
+    $res->assertSee('surface-card', false);
+    $res->assertSee('type="checkbox"', false);
+    $res->assertSee('يمكن اختيار أكثر من إجابة');
+    $res->assertSee('restoreDraft()', false);
+    $res->assertSee('isSubmitting', false);
+    $res->assertDontSee('cdn.jsdelivr.net/npm/lucide', false);
+    $res->assertDontSee('/* Auto-save draft */', false);
+
+    $takeRoute = app('router')->getRoutes()->getByName('quizzes.take');
+    expect($takeRoute->gatherMiddleware())->toContain('throttle:60,1');
+});

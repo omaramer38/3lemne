@@ -15,21 +15,34 @@
 
     $t = fn (string $en, string $ar): string => $shape($isAr ? $ar : $en);
 
-    // Weighted overall score percentage across completed quizzes & graded assignments
-    $pctItems = collect();
+    // Truly weighted overall score percentage: SUM(earned) / SUM(max) * 100 (matches /student/profile 100%!)
+    $totalEarned = 0.0;
+    $totalMax = 0.0;
     foreach ($quizAttempts as $a) {
+        if (($a->status ?? null) === 'absent') {
+            continue;
+        }
         $tot = (float) ($a->quiz?->total_score ?? 0);
         if ($a->score !== null && $tot > 0) {
-            $pctItems->push(min(100, ($a->score / $tot) * 100));
+            $totalEarned += (float) $a->score;
+            $totalMax += $tot;
         }
     }
     foreach ($submissions as $s) {
+        if (($s->status ?? null) === 'missed') {
+            continue;
+        }
         $tot = (float) ($s->assignment?->total_points ?? 0);
         if ($s->score !== null && $tot > 0) {
-            $pctItems->push(min(100, ($s->score / $tot) * 100));
+            $totalEarned += (float) $s->score;
+            $totalMax += $tot;
         }
     }
-    $overallPct = $pctItems->isNotEmpty() ? round($pctItems->avg(), 1) : null;
+    $overallPct = $totalMax > 0 ? round(min(100, ($totalEarned / $totalMax) * 100), 1) : null;
+
+    $fontRegularPath = str_replace('\\', '/', public_path('fonts/Tajawal-Regular.ttf'));
+    $fontBoldPath = str_replace('\\', '/', public_path('fonts/Tajawal-Bold.ttf'));
+    $hasTajawal = is_file(public_path('fonts/Tajawal-Regular.ttf')) && is_file(public_path('fonts/Tajawal-Bold.ttf'));
 
     if ($overallPct === null) {
         $tierLabel = $t('Pending Evaluation', 'قيد التقييم');
@@ -59,7 +72,10 @@
     }
 
     $missedTotal = !empty($untakenQuizzes)
-        ? $untakenQuizzes->filter(fn ($q) => $q->end_time && $q->end_time->isPast())->count()
+        ? $untakenQuizzes->filter(function ($q) use ($student) {
+            $end = method_exists($q, 'getStudentTiming') ? $q->getStudentTiming($student)->end_time : $q->end_time;
+            return $end && $end->isPast();
+        })->count()
         : 0;
     $reportRef = 'RPT-' . $student->id . '-' . now()->format('Ymd');
 @endphp
@@ -69,10 +85,24 @@
     <meta charset="UTF-8">
     <title>{{ $isAr ? 'التقرير الأكاديمي الشامل — ' . $student->full_name : 'Official Academic Report — ' . $student->full_name }}</title>
     <style>
+        @if($hasTajawal)
+        @font-face {
+            font-family: 'Tajawal';
+            src: url('file:///{{ $fontRegularPath }}') format('truetype');
+            font-weight: normal;
+            font-style: normal;
+        }
+        @font-face {
+            font-family: 'Tajawal';
+            src: url('file:///{{ $fontBoldPath }}') format('truetype');
+            font-weight: bold;
+            font-style: normal;
+        }
+        @endif
         @page { margin: 18px 20px; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            font-family: 'DejaVu Sans', sans-serif;
+            font-family: {{ $hasTajawal ? "'Tajawal', 'DejaVu Sans', sans-serif" : "'DejaVu Sans', sans-serif" }};
             color: #0f172a;
             background: #ffffff;
             font-size: 10.5px;

@@ -263,12 +263,24 @@ class StudentQuizController extends Controller
                     : __('Time is up! Your responses have been submitted.'));
         }
 
-        $quiz->load(['questions.options']);
-        $responses = $attempt->responses()->pluck('quiz_option_id', 'quiz_question_id')->toArray();
+        $quiz->load([
+            'questions' => fn ($q) => $q->select(['id', 'quiz_id', 'question_text', 'type', 'points', 'image_path', 'question_order']),
+            'questions.options:id,quiz_question_id,option_text,is_correct',
+        ]);
+        $existingResponses = $attempt->responses()->get(['quiz_question_id', 'quiz_option_id', 'text_response']);
+        $responses = $existingResponses
+            ->whereNotNull('quiz_option_id')
+            ->groupBy('quiz_question_id')
+            ->map(fn ($items) => $items->pluck('quiz_option_id')->map(fn ($id) => (int) $id)->all())
+            ->all();
+        $textResponses = $existingResponses
+            ->whereNotNull('text_response')
+            ->pluck('text_response', 'quiz_question_id')
+            ->all();
         $questions = $attempt->randomizedQuestions();
-        $secondsRemaining = max(0, now()->diffInSeconds($attempt->allowedUntil(), false));
+        $secondsRemaining = (int) max(0, now()->diffInSeconds($attempt->allowedUntil(), false));
 
-        return view('student.quizzes.take', compact('subject', 'quiz', 'attempt', 'responses', 'minutesElapsed', 'questions', 'secondsRemaining'));
+        return view('student.quizzes.take', compact('subject', 'quiz', 'attempt', 'responses', 'textResponses', 'minutesElapsed', 'questions', 'secondsRemaining'));
     }
 
     public function submit(Request $request, Subject $subject, Quiz $quiz, QuizAttempt $attempt)
@@ -385,21 +397,36 @@ class StudentQuizController extends Controller
         $hasEssay = ! empty($essayQuestionIds);
         $gradingStatus = $hasEssay ? 'pending' : 'not_needed';
 
-        DB::transaction(function () use ($attempt, $rows, $now, $gradingStatus) {
-            $attempt->responses()->delete();
+        $alreadySubmitted = false;
+
+        DB::transaction(function () use ($attempt, $rows, $now, $gradingStatus, &$alreadySubmitted) {
+            $lockedAttempt = QuizAttempt::query()->whereKey($attempt->id)->lockForUpdate()->first();
+            if (! $lockedAttempt || $lockedAttempt->is_completed) {
+                $alreadySubmitted = true;
+                return;
+            }
+
+            $lockedAttempt->responses()->delete();
 
             if (! empty($rows)) {
                 QuizResponse::insert($rows);
             }
 
-            $attempt->update([
-                'score'                => $attempt->calculateScore(),
+            $lockedAttempt->update([
+                'score'                => $lockedAttempt->calculateScore(),
                 'is_completed'         => true,
                 'submitted_at'         => $now,
                 'status'               => 'submitted',
                 'essay_grading_status' => $gradingStatus,
             ]);
         });
+
+        if ($alreadySubmitted) {
+            return redirect()->route('quizzes.result', [$subject, $quiz, $attempt])
+                ->with('info', app()->getLocale() === 'ar'
+                    ? 'تم تسليم هذه المحاولة بالفعل.'
+                    : __('This attempt has already been submitted.'));
+        }
 
         if ($hasEssay) {
             GradeEssayQuestionsJob::dispatch($attempt);
