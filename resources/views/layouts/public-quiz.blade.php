@@ -19,15 +19,15 @@
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body class="public-shell min-h-screen antialiased">
-    <main class="min-h-screen px-4 pt-6 pb-32 sm:px-6 sm:pt-10 sm:pb-32">
-        <div class="mx-auto mb-8 flex max-w-5xl items-center justify-between">
-            <div>
-                <p class="text-sm font-black uppercase tracking-[0.25em] text-sky-300">@yield('portal_label', __('Quiz Portal'))</p>
-                <h1 class="mt-2 text-2xl font-black text-white">3lemne</h1>
+    <main class="min-h-screen px-3 pt-4 pb-16 sm:px-6 sm:pt-8 sm:pb-24">
+        <div class="mx-auto mb-6 sm:mb-8 flex max-w-5xl items-center justify-between gap-3">
+            <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-indigo-600 dark:text-sky-300">@yield('portal_label', __('Quiz Portal'))</p>
+                <h1 class="mt-1 sm:mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white">3lemne</h1>
             </div>
 
-            <div class="locale-controls locale-aware-row rounded-2xl p-1 text-white">
-                <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
+            <div class="locale-controls locale-aware-row shrink-0 rounded-2xl p-1">
+                <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900' }}">
                     <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
                 </a>
                 <a href="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="header-control inline-flex min-w-12 items-center justify-center rounded-xl px-3 text-xs font-extrabold uppercase">
