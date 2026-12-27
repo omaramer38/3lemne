@@ -40,7 +40,7 @@
                 'name' => '3lemne',
                 'alternateName' => 'علمني',
                 'url' => $siteUrl,
-                'logo' => asset('images/og-image.jpg'),
+                'logo' => asset('images/3lemne-logo.jpg'),
                 'description' => $pageDescription,
                 'email' => $supportEmail,
                 'telephone' => $supportPhone,
@@ -152,6 +152,8 @@
     ];
 @endphp
 <title>{{ $pageTitle }}</title>
+<link rel="icon" type="image/jpeg" href="{{ asset('images/3lemne-icon.jpg') }}">
+<link rel="apple-touch-icon" href="{{ asset('images/3lemne-icon.jpg') }}">
 <meta name="google-site-verification" content="qZZv7SwUQYP9uXvev82Iv8NaLY0d-rD3x48gA0XlxIM" />
 <meta name="description" content="{{ $pageDescription }}">
 <meta name="keywords" content="منصة تعليمية, منصة للمدرسين, تدريس اونلاين, online learning platform, create course platform, e-learning Egypt, 3lemne">

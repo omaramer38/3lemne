@@ -23,7 +23,7 @@
         <header class="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
             <div class="flex items-center justify-between gap-3">
                 <a href="{{ route('landing') }}" class="locale-aware-row min-w-0 shrink-0">
-                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-sky-500 text-base font-extrabold text-white shadow-lg shadow-indigo-500/30 sm:h-12 sm:w-12 sm:rounded-2xl sm:text-lg">3</div>
+                    <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg shadow-indigo-500/20 sm:h-12 sm:w-12 sm:rounded-2xl">
                     <div class="min-w-0">
                         <p class="app-title whitespace-nowrap text-base font-extrabold tracking-tight sm:text-lg">3lemne</p>
                         <p class="app-muted hidden whitespace-nowrap text-xs font-semibold sm:block">{{ __('Teacher Growth Platform') }}</p>

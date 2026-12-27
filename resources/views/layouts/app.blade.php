@@ -128,9 +128,7 @@
                 <div class="border-b border-slate-200/70 px-5 py-5 dark:border-slate-800/80">
                     <div class="locale-aware-row justify-between">
                         <a href="{{ route('landing') }}" class="locale-aware-row transition-premium hover:opacity-80">
-                            <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-lg font-extrabold text-white shadow-lg shadow-indigo-500/25">
-                                3
-                            </div>
+                            <img src="{{ asset('images/3lemne-icon.jpg') }}" alt="3lemne" class="h-11 w-11 shrink-0 rounded-2xl object-cover shadow-lg shadow-indigo-500/20">
                             <div>
                                 <p class="app-title text-xl font-extrabold tracking-tight">3lemne</p>
                                 <p class="app-muted text-xs font-semibold">{{ $isTeacher ? __('Teacher Workspace') : __('Student Workspace') }}</p>
