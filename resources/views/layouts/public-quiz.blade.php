@@ -10,7 +10,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>{{ $title ?? __('Quiz Portal') }}</title>
+    <title>@yield('page_title', $title ?? __('Quiz Portal'))</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +22,7 @@
     <main class="min-h-screen px-4 pt-6 pb-32 sm:px-6 sm:pt-10 sm:pb-32">
         <div class="mx-auto mb-8 flex max-w-5xl items-center justify-between">
             <div>
-                <p class="text-sm font-black uppercase tracking-[0.25em] text-sky-300">{{ __('Quiz Portal') }}</p>
+                <p class="text-sm font-black uppercase tracking-[0.25em] text-sky-300">@yield('portal_label', __('Quiz Portal'))</p>
                 <h1 class="mt-2 text-2xl font-black text-white">3lemne</h1>
             </div>
 

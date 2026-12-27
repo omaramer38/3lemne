@@ -92,7 +92,7 @@ Route::post('/v/{token}/verify', [PublicVideoController::class, 'verify'])->name
 Route::get('/v/{token}/watch', [PublicVideoController::class, 'watch'])->name('public.videos.watch');
 Route::get('/student/playlists/{playlist}', [StudentPlaylistController::class, 'show'])->name('student.playlists.show');
 Route::post('/student/playlists/{playlist}/verify', [StudentPlaylistController::class, 'verify'])->name('student.playlists.verify')->middleware('throttle:10,1');
-Route::get('/student/materials/{material}/watch', [StudentPlaylistController::class, 'watch'])->name('student.materials.watch');
+Route::get('/student/materials/{material}/watch', [StudentPlaylistController::class, 'watch'])->name('student.materials.watch')->middleware('throttle:30,1');
 
 Route::get('/set-locale/{locale}', [\App\Http\Controllers\PreferenceController::class, 'setLocale'])->name('set-locale');
 Route::get('/set-theme/{theme}', [\App\Http\Controllers\PreferenceController::class, 'setTheme'])->name('set-theme');
