@@ -94,6 +94,9 @@ test('teacher analytics eliminates N+1 queries, counts shared students, and show
 
     expect($a->students_count)->toBe(1);
     expect($b->students_count)->toBe(1); // Shared student counted for Teacher B too!
+    expect($a->new_students_current)->toBe(1);
+    expect($b->new_students_current)->toBe(1); // Newly enrolled shared student counts in Teacher B's monthly growth too!
+    expect($teachers->first()->id)->toBe($teacherA->id); // Sorted by highest current revenue DESC
     expect($a->current_revenue)->toBe(600.0);
     expect($a->revenue_change)->toBeNull(); // Undefined growth from 0 -> "New"
     expect($b->revenue_change)->toBe(0.0);  // Neutral flat 0%

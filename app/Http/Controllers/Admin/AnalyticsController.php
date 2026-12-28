@@ -28,17 +28,43 @@ class AnalyticsController extends Controller
         $samePointLastMonth = $now->copy()->subMonthNoOverflow();
         $endOfLastPeriod = $samePointLastMonth->gt($endOfLastMonth) ? $endOfLastMonth : $samePointLastMonth;
 
+        $currStartStr = $startOfCurrentMonth->toDateTimeString();
+        $currEndStr = $endOfCurrentPeriod->toDateTimeString();
+        $lastStartStr = $startOfLastMonth->toDateTimeString();
+        $lastEndStr = $endOfLastPeriod->toDateTimeString();
+
+        // Pre-aggregate current MTD revenue per teacher in SQL so we can paginate sorted by highest revenue
+        $spCurrentSub = DB::table('student_payments')
+            ->join('subjects', 'subjects.id', '=', 'student_payments.subject_id')
+            ->whereBetween('student_payments.paid_at', [$currStartStr, $currEndStr])
+            ->selectRaw('subjects.user_id as teacher_id, SUM(student_payments.amount) as total')
+            ->groupBy('subjects.user_id');
+
+        $ppCurrentSub = DB::table('playlist_payments')
+            ->join('subjects', 'subjects.id', '=', 'playlist_payments.subject_id')
+            ->whereBetween('playlist_payments.paid_at', [$currStartStr, $currEndStr])
+            ->selectRaw('subjects.user_id as teacher_id, SUM(playlist_payments.amount) as total')
+            ->groupBy('subjects.user_id');
+
         $query = User::query()
-            ->where('role', 'teacher')
-            ->select(['id', 'name', 'email']);
+            ->where('users.role', 'teacher')
+            ->leftJoinSub($spCurrentSub, 'sp_curr', fn ($join) => $join->on('sp_curr.teacher_id', '=', 'users.id'))
+            ->leftJoinSub($ppCurrentSub, 'pp_curr', fn ($join) => $join->on('pp_curr.teacher_id', '=', 'users.id'))
+            ->select(['users.id', 'users.name', 'users.email'])
+            ->selectRaw('(COALESCE(sp_curr.total, 0) + COALESCE(pp_curr.total, 0)) as sort_current_revenue');
 
         if ($search !== '') {
             $safe = addcslashes($search, '%_\\');
-            $query->where('name', 'like', "%{$safe}%");
+            $query->where('users.name', 'like', "%{$safe}%");
         }
 
-        // Paginate teachers first to keep memory & query work strictly bounded
-        $teachers = $query->orderBy('name')->paginate(15)->withQueryString();
+        // Paginate sorted by current MTD revenue DESC (tie-break by name ASC)
+        $teachers = $query
+            ->orderByDesc('sort_current_revenue')
+            ->orderBy('users.name')
+            ->paginate(15)
+            ->withQueryString();
+
         $teacherIds = $teachers->pluck('id')->all();
 
         $subjectToTeacher = [];
@@ -61,84 +87,68 @@ class AnalyticsController extends Controller
                 $subjectIds[] = (int) $s->id;
             }
 
-            // 2. Batch-count distinct taught students (owned OR enrolled via student_subjects)
+            // 2. Unified per-teacher student first-join date (owned OR enrolled via student_subjects)
             $ownedPairs = DB::table('students')
                 ->whereIn('user_id', $teacherIds)
                 ->whereNull('deleted_at')
-                ->selectRaw('user_id as teacher_id, id as student_id');
+                ->selectRaw('user_id as teacher_id, id as student_id, created_at as joined_at');
 
             $enrolledPairs = DB::table('student_subjects')
                 ->join('subjects', 'subjects.id', '=', 'student_subjects.subject_id')
                 ->join('students', 'students.id', '=', 'student_subjects.student_id')
                 ->whereIn('subjects.user_id', $teacherIds)
                 ->whereNull('students.deleted_at')
-                ->selectRaw('subjects.user_id as teacher_id, student_subjects.student_id as student_id');
+                ->selectRaw('subjects.user_id as teacher_id, student_subjects.student_id as student_id, student_subjects.created_at as joined_at');
 
-            $taughtRows = DB::query()
-                ->fromSub($ownedPairs->union($enrolledPairs), 'teacher_student_pairs')
-                ->selectRaw('teacher_id, COUNT(DISTINCT student_id) as total_students')
+            // Deduplicate each (teacher_id, student_id) pair by their earliest join timestamp
+            $firstJoinSub = DB::query()
+                ->fromSub($ownedPairs->unionAll($enrolledPairs), 'teacher_student_pairs')
+                ->selectRaw('teacher_id, student_id, MIN(joined_at) as first_joined_at')
+                ->groupBy('teacher_id', 'student_id');
+
+            // Compute total taught students AND new students (MTD vs same period last month) in ONE SQL query
+            $studentStatsRows = DB::query()
+                ->fromSub($firstJoinSub, 'first_joins')
+                ->selectRaw(
+                    'teacher_id,
+                    COUNT(*) as total_students,
+                    SUM(CASE WHEN first_joined_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as current_count,
+                    SUM(CASE WHEN first_joined_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as last_count',
+                    [$currStartStr, $currEndStr, $lastStartStr, $lastEndStr]
+                )
                 ->groupBy('teacher_id')
                 ->get();
 
-            foreach ($taughtRows as $row) {
-                $taughtCounts[(int) $row->teacher_id] = (int) $row->total_students;
+            foreach ($studentStatsRows as $row) {
+                $tid = (int) $row->teacher_id;
+                $taughtCounts[$tid] = (int) $row->total_students;
+                $newStudentsCurrent[$tid] = (int) $row->current_count;
+                $newStudentsLast[$tid] = (int) $row->last_count;
             }
 
-            // 3. Batch-count new owned students for current MTD vs same period last month
-            $studentGrowthRows = DB::table('students')
-                ->whereIn('user_id', $teacherIds)
-                ->whereNull('deleted_at')
-                ->where(function ($q) use ($startOfLastMonth, $endOfLastPeriod, $startOfCurrentMonth, $endOfCurrentPeriod) {
-                    $q->whereBetween('created_at', [$startOfCurrentMonth, $endOfCurrentPeriod])
-                        ->orWhereBetween('created_at', [$startOfLastMonth, $endOfLastPeriod]);
-                })
-                ->selectRaw(
-                    'user_id,
-                    SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as current_count,
-                    SUM(CASE WHEN created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as last_count',
-                    [
-                        $startOfCurrentMonth->toDateTimeString(),
-                        $endOfCurrentPeriod->toDateTimeString(),
-                        $startOfLastMonth->toDateTimeString(),
-                        $endOfLastPeriod->toDateTimeString(),
-                    ]
-                )
-                ->groupBy('user_id')
-                ->get();
-
-            foreach ($studentGrowthRows as $row) {
-                $newStudentsCurrent[(int) $row->user_id] = (int) $row->current_count;
-                $newStudentsLast[(int) $row->user_id] = (int) $row->last_count;
-            }
-
-            // 4 & 5. Batch-sum revenue across student_payments and playlist_payments
+            // 3 & 4. Batch-sum revenue across student_payments and playlist_payments
             if (! empty($subjectIds)) {
                 $aggregatePayments = function (string $table) use (
                     $subjectIds,
                     $subjectToTeacher,
-                    $startOfCurrentMonth,
-                    $endOfCurrentPeriod,
-                    $startOfLastMonth,
-                    $endOfLastPeriod,
+                    $currStartStr,
+                    $currEndStr,
+                    $lastStartStr,
+                    $lastEndStr,
                     &$revenueCurrent,
                     &$revenueLast
                 ): void {
                     $rows = DB::table($table)
                         ->whereIn('subject_id', $subjectIds)
-                        ->where(function ($q) use ($startOfLastMonth, $endOfLastPeriod, $startOfCurrentMonth, $endOfCurrentPeriod) {
-                            $q->whereBetween('paid_at', [$startOfCurrentMonth, $endOfCurrentPeriod])
-                                ->orWhereBetween('paid_at', [$startOfLastMonth, $endOfLastPeriod]);
+                        ->where(function ($q) use ($currStartStr, $currEndStr, $lastStartStr, $lastEndStr) {
+                            $q->whereBetween('paid_at', [$currStartStr, $currEndStr])
+                                ->orWhereBetween('paid_at', [$lastStartStr, $lastEndStr]);
                         })
                         ->selectRaw(
                             'subject_id,
                             COALESCE(SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END), 0) as current_sum,
                             COALESCE(SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END), 0) as last_sum',
-                            [
-                                $startOfCurrentMonth->toDateTimeString(),
-                                $endOfCurrentPeriod->toDateTimeString(),
-                                $startOfLastMonth->toDateTimeString(),
-                                $endOfLastPeriod->toDateTimeString(),
-                            ]
+                            [$currStartStr, $currEndStr, $lastStartStr, $lastEndStr]
                         )
                         ->groupBy('subject_id')
                         ->get();
