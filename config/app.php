@@ -123,4 +123,6 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    'quiz_mode' => env('QUIZ_MODE'),
+
 ];

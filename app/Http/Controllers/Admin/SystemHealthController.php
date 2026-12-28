@@ -4,18 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\AdminObservabilityService;
+use App\Services\SystemLoadMonitor;
 use Illuminate\Http\Request;
-use Illuminate\Http\JsonResponse;
 
 class SystemHealthController extends Controller
 {
-    private $observabilityService;
-
-    public function __construct(AdminObservabilityService $observabilityService)
-    {
-        $this->observabilityService = $observabilityService;
-        $this->middleware('role:admin'); // Assuming role:admin middleware exists
-    }
+    public function __construct(
+        private AdminObservabilityService $observabilityService,
+        private SystemLoadMonitor $monitor
+    ) {}
 
     public function index(Request $request)
     {
@@ -25,18 +22,22 @@ class SystemHealthController extends Controller
             return response()->json($healthDto->toArray());
         }
 
-        return view('admin.system-health.index', compact('healthDto'));
+        $isQuizPaused = $this->monitor->isQuizPaused();
+
+        return view('admin.system-health.index', compact('healthDto', 'isQuizPaused'));
     }
 
     public function pauseQuizzes()
     {
-        app(\App\Services\SystemLoadMonitor::class)->setQuizMode('paused');
+        $this->monitor->setQuizMode('paused');
+
         return redirect()->back()->with('success', __('Quiz entry has been paused.'));
     }
 
     public function resumeQuizzes()
     {
-        app(\App\Services\SystemLoadMonitor::class)->setQuizMode('normal');
+        $this->monitor->setQuizMode('normal');
+
         return redirect()->back()->with('success', __('Quiz entry has been resumed.'));
     }
 }

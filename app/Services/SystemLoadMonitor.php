@@ -10,17 +10,17 @@ class SystemLoadMonitor
     public const STATUS_HIGH = 'high';
     public const STATUS_CRITICAL = 'critical';
 
-    public function getSystemLoadStatus(): string
+    public function getSystemLoadStatus(?array $redisMetrics = null, ?int $queueLength = null, ?float $cpuLoad = null): string
     {
         $cached = Cache::get('cached_system_load_status');
         if ($cached !== null) {
             return $cached;
         }
 
-        $cpuLoad = $this->getCpuLoad();
+        $cpuLoad ??= $this->getCpuLoad();
         $requestLatency = $this->getAverageLatency();
-        $redisMetrics = $this->getRedisMetrics();
-        $queueLength = \Illuminate\Support\Facades\Queue::size();
+        $redisMetrics ??= $this->getRedisMetrics();
+        $queueLength ??= \Illuminate\Support\Facades\Queue::size();
 
         $status = self::STATUS_NORMAL;
 
@@ -34,7 +34,11 @@ class SystemLoadMonitor
                     'latency' => $requestLatency,
                     'redis_memory' => $redisMetrics['memory_usage_percent']
                 ]);
-                Cache::put('system_last_warning', $msg . ' at ' . now()->toDateTimeString(), 3600);
+                Cache::put(
+                    'system_last_warning',
+                    __('High system load detected at :time', ['time' => now()->toDateTimeString()]),
+                    3600
+                );
 
                 app(\App\Services\IncidentSummaryService::class)->reportIncident(
                     'High System Load Detected',
@@ -139,8 +143,8 @@ class SystemLoadMonitor
 
     public function isQuizPaused(): bool
     {
-        // 1. ENV Check (Highest Priority)
-        $envMode = env('QUIZ_MODE');
+        // 1. Config Check (Highest Priority — safe with php artisan config:cache)
+        $envMode = config('app.quiz_mode');
         if ($envMode === 'paused') {
             return true;
         }
@@ -191,22 +195,32 @@ class SystemLoadMonitor
             // Sync with file lock for persistency
             $lockFile = storage_path('framework/quiz.lock');
             if ($mode === 'paused') {
-                @file_put_contents($lockFile, 'paused');
+                if (file_put_contents($lockFile, 'paused') === false) {
+                    \Illuminate\Support\Facades\Log::warning('Failed to write quiz lock file.', [
+                        'path' => $lockFile,
+                    ]);
+                }
             } else {
-                if (file_exists($lockFile)) {
-                    @unlink($lockFile);
+                if (file_exists($lockFile) && !unlink($lockFile)) {
+                    \Illuminate\Support\Facades\Log::warning('Failed to remove quiz lock file.', [
+                        'path' => $lockFile,
+                    ]);
                 }
             }
+
+            Cache::forget('cached_system_load_status');
+            Cache::forget('admin_system_health');
         }
     }
 
     private function getRedisMetrics(): array
     {
-        // Default safe metrics if Redis isn't configured or reachable
+        // Default metrics when Redis isn't configured or reachable
         $metrics = [
+            'enabled' => false,
             'memory_usage_percent' => 0,
-            'hit_ratio' => 100,
-            'latency_ms' => 0
+            'hit_ratio' => 0,
+            'latency_ms' => 0,
         ];
 
         try {
@@ -220,6 +234,7 @@ class SystemLoadMonitor
             // Measure latency
             $start = microtime(true);
             $redis->ping();
+            $metrics['enabled'] = true;
             $metrics['latency_ms'] = (microtime(true) - $start) * 1000;
 
             // Memory usage (approximate maxmemory vs used_memory)
@@ -251,30 +266,44 @@ class SystemLoadMonitor
         return $metrics;
     }
 
-    private function notifyAdmins(string $message, string $metric, string $value)
+    private function notifyAdmins(string $message, string $metric, string $value): void
     {
-        $admins = \App\Models\User::where('role', 'admin')->get();
-        $notification = new \App\Notifications\SystemAlertNotification($message, $metric, $value);
+        // Defer alert dispatch until after HTTP response so slow SMTP never stalls live requests
+        app()->terminating(function () use ($message, $metric, $value): void {
+            try {
+                $admins = \App\Models\User::where('role', 'admin')->get();
+                $notification = new \App\Notifications\SystemAlertNotification($message, $metric, $value);
 
-        // Send to Database for dashboard
-        \Illuminate\Support\Facades\Notification::send($admins, clone $notification);
+                // Send to Database for dashboard
+                \Illuminate\Support\Facades\Notification::send($admins, clone $notification);
 
-        // Send to Dynamic Admin Email
-        if ($email = \App\Services\AdminConfig::getAlertEmail()) {
-            \Illuminate\Support\Facades\Notification::route('mail', $email)->notify($notification);
-        }
+                // Send to Dynamic Admin Email
+                if ($email = \App\Services\AdminConfig::getAlertEmail()) {
+                    \Illuminate\Support\Facades\Notification::route('mail', $email)->notify($notification);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to dispatch system overload admin notification.', [
+                    'metric' => $metric,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        });
     }
 
     public function getCurrentMetrics(): array
     {
+        $cpuLoad = $this->getCpuLoad();
         $redisMetrics = $this->getRedisMetrics();
+        $queueSize = \Illuminate\Support\Facades\Queue::size();
+
         return [
-            'status' => $this->getSystemLoadStatus(),
-            'cpu_load' => $this->getCpuLoad(),
+            'status' => $this->getSystemLoadStatus($redisMetrics, $queueSize, $cpuLoad),
+            'cpu_load' => $cpuLoad,
+            'redis_enabled' => (bool) ($redisMetrics['enabled'] ?? false),
             'redis_memory_percent' => $redisMetrics['memory_usage_percent'],
             'redis_latency_ms' => $redisMetrics['latency_ms'],
             'redis_hit_ratio' => $redisMetrics['hit_ratio'],
-            'queue_size' => \Illuminate\Support\Facades\Queue::size(),
+            'queue_size' => $queueSize,
         ];
     }
 
@@ -292,7 +321,7 @@ class SystemLoadMonitor
 
     private function getCpuCoreCount(): int
     {
-        $windowsCores = (int) env('NUMBER_OF_PROCESSORS', 0);
+        $windowsCores = (int) ($_SERVER['NUMBER_OF_PROCESSORS'] ?? $_ENV['NUMBER_OF_PROCESSORS'] ?? 0);
         if ($windowsCores > 0) {
             return $windowsCores;
         }

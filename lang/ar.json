@@ -834,5 +834,10 @@
     "Quizzes Paused": "الاختبارات متوقفة",
     "All": "الكل",
     "Light mode": "الوضع الفاتح",
-    "Dark mode": "الوضع الداكن"
+    "Dark mode": "الوضع الداكن",
+    "Normal": "عادي",
+    "High": "مرتفع",
+    "Critical": "حرج",
+    "Not available": "غير متاح",
+    "High system load detected at :time": "تم رصد ضغط مرتفع على النظام في :time"
 }

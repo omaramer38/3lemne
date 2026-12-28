@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\DTOs\SystemHealthDTO;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class AdminObservabilityService
 {
@@ -16,14 +18,24 @@ class AdminObservabilityService
 
     public function getSystemHealth(): SystemHealthDTO
     {
-        return Cache::remember('admin_system_health', 5, function () {
+        return Cache::remember('admin_system_health', 10, function () {
             $metrics = $this->monitor->getCurrentMetrics();
-            
-            // Try to approximate active users (e.g., active sessions in last 5 mins if tracked)
-            // Fallback to a safe query or 0 if not tracking
-            $activeUsers = \Illuminate\Support\Facades\DB::table('sessions')
-                ->where('last_activity', '>=', now()->subMinutes(5)->timestamp)
-                ->count();
+
+            $activeUsers = 0;
+            $sessionsTracked = config('session.driver') === 'database';
+
+            if ($sessionsTracked) {
+                try {
+                    $activeUsers = DB::table(config('session.table', 'sessions'))
+                        ->where('last_activity', '>=', now()->subMinutes(5)->timestamp)
+                        ->count();
+                } catch (\Throwable $e) {
+                    $sessionsTracked = false;
+                    Log::warning('Failed to count active database sessions.', [
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
 
             return new SystemHealthDTO(
                 $metrics['status'],
@@ -33,7 +45,9 @@ class AdminObservabilityService
                 $metrics['queue_size'],
                 $metrics['redis_hit_ratio'],
                 $activeUsers,
-                $this->getLastWarningMessage()
+                $this->getLastWarningMessage(),
+                (bool) ($metrics['redis_enabled'] ?? false),
+                $sessionsTracked
             );
         });
     }
