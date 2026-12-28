@@ -65,6 +65,9 @@
                                         <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-bold {{ $color }}">
                                             {{ __($incident->severity) }}
                                         </span>
+                                        <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold {{ $incident->resolved_at ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300' : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300' }}">
+                                            {{ $incident->resolved_at ? __('Resolved') : __('Open') }}
+                                        </span>
                                         <span class="text-xs text-slate-500 inline-flex items-center gap-1">
                                             <i data-lucide="clock" class="h-3 w-3 shrink-0"></i>
                                             <span dir="ltr" class="inline-block">{{ $incident->created_at->format('Y-m-d H:i:s') }}</span>
@@ -81,14 +84,14 @@
 
                                 <details class="group border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800/50">
                                     <summary class="flex cursor-pointer items-center justify-between gap-3 p-3.5 sm:p-4 text-sm font-medium text-slate-900 dark:text-white select-none hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors rounded-xl group-open:rounded-b-none">
-                                        <span>{{ __('View Technical Details & Resolution') }}</span>
+                                        <span>{{ __('View Trigger Details & Auto-Action') }}</span>
                                         <span class="shrink-0 transition duration-300 group-open:rotate-180">
                                             <i data-lucide="chevron-down" class="h-4 w-4 text-slate-500"></i>
                                         </span>
                                     </summary>
                                     <div class="border-t border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 text-sm text-slate-600 dark:text-slate-400 space-y-4">
                                         <div>
-                                            <span class="font-semibold block text-slate-700 dark:text-slate-300 mb-1">{{ __('Root Cause:') }}</span>
+                                            <span class="font-semibold block text-slate-700 dark:text-slate-300 mb-1">{{ __('Trigger Signal:') }}</span>
                                             <code dir="ltr" class="block overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 text-xs font-mono text-pink-600 dark:text-pink-400">{{ $incident->cause }}</code>
                                         </div>
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

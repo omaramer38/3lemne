@@ -846,5 +846,9 @@
     "Failed open to normal mode (unless manual lock file exists) to avoid blocking students unnecessarily.": "تم الإبقاء على الوضع الطبيعي (إلا إذا وجد ملف قفل يدوي) لتفادي حظر الطلاب بدون داعٍ.",
     "Assignments": "الواجبات",
     "Taking Quizzes Now": "يختبرون الآن",
-    "Available Plans": "الباقات المتاحة"
+    "Available Plans": "الباقات المتاحة",
+    "Trigger Signal:": "إشارة الرصد:",
+    "View Trigger Details & Auto-Action": "عرض تفاصيل الرصد والإجراء التلقائي",
+    "Open": "مفتوح",
+    "Resolved": "تم الحل"
 }

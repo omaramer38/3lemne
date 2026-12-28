@@ -104,23 +104,28 @@ test('incidents migration and pagination limit to 10 per page with query string 
         'final_outcome' => 'System applied self-healing thresholds.',
     ]);
 
-    // Page 1 filtered by critical must have exactly 10 items and preserve severity query string
+    // Page 1 filtered by critical must have exactly 10 items, avoid COUNT(*), and preserve severity query string
     $page1 = $this->actingAs($admin)->get(route('admin.system-incidents.index', ['severity' => 'critical']));
-    $page1->assertOk();
+    $page1->assertOk()
+        ->assertSee('إشارة الرصد:')
+        ->assertSee('عرض تفاصيل الرصد والإجراء التلقائي')
+        ->assertSee('مفتوح');
     expect($page1->viewData('incidents')->count())->toBe(10);
-    expect($page1->viewData('incidents')->total())->toBe(12);
+    expect($page1->viewData('incidents')->hasMorePages())->toBeTrue();
     expect($page1->viewData('incidents')->nextPageUrl())->toContain('severity=critical');
 
-    // Page 2 has the remaining 2 items
+    // Page 2 has the remaining 2 items and no more pages
     $page2 = $this->actingAs($admin)->get(route('admin.system-incidents.index', ['severity' => 'critical', 'page' => 2]));
     $page2->assertOk();
     expect($page2->viewData('incidents')->count())->toBe(2);
+    expect($page2->viewData('incidents')->hasMorePages())->toBeFalse();
 
     // Invalid severity is safely ignored and falls back to all incidents
     $invalid = $this->actingAs($admin)->get(route('admin.system-incidents.index', ['severity' => 'bogus']));
     $invalid->assertOk();
     expect($invalid->viewData('severity'))->toBeNull();
-    expect($invalid->viewData('incidents')->total())->toBe(13);
+    expect($invalid->viewData('incidents')->count())->toBe(10);
+    expect($invalid->viewData('incidents')->hasMorePages())->toBeTrue();
 });
 
 test('SystemLoadMonitor logs only CRITICAL (not both HIGH and CRITICAL) and omits disabled Redis from diagnosis', function () {
