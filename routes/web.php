@@ -154,6 +154,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/subscriptions/{subscription}/receipt', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptionReceipt'])->name('platform.subscriptions.receipt');
             Route::post('/subscriptions/{subscription}/approve', [\App\Http\Controllers\Admin\PlatformController::class, 'approveSubscription'])->name('platform.subscriptions.approve');
             Route::post('/subscriptions/{subscription}/reject', [\App\Http\Controllers\Admin\PlatformController::class, 'rejectSubscription'])->name('platform.subscriptions.reject');
+            Route::patch('/teachers/{teacher}/toggle-status', [TeacherController::class, 'toggleStatus'])->name('teachers.toggleStatus');
             Route::patch('/teachers/{user}/locale', [TeacherController::class, 'updateLocale'])->name('teachers.updateLocale');
 
             Route::prefix('settings')->name('settings.')->group(function () {

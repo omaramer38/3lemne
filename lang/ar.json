@@ -873,5 +873,19 @@
     "Highest Revenue": "أعلى إيراد",
     "Lowest Revenue": "أقل إيراد",
     "Most New Students": "أكثر طلاب جدد",
-    "Revenue Change": "تغيّر الإيراد"
+    "Revenue Change": "تغيّر الإيراد",
+    "Total Teachers": "إجمالي المدرسين",
+    "Active Teachers": "مدرسون نشطون",
+    "Expiring Soon (7d)": "تنتهي خلال 7 أيام",
+    "Expiring Soon": "ينتهي قريباً",
+    "Expired": "منتهي",
+    "Incomplete (No Payment)": "غير مكتمل (بدون دفع)",
+    "Expiry": "تاريخ الانتهاء",
+    "Teacher activated successfully.": "تم تفعيل المدرس بنجاح.",
+    "Teacher suspended successfully.": "تم إيقاف المدرس بنجاح.",
+    "Activate": "تفعيل",
+    "Suspend": "إيقاف",
+    "WhatsApp": "واتساب",
+    "Edit": "تعديل",
+    "Delete": "حذف"
 }
