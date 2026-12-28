@@ -8,10 +8,24 @@ use Illuminate\Http\Request;
 
 class IncidentController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        // Load incidents, newest first
-        $incidents = SystemIncidentReport::orderBy('created_at', 'desc')->paginate(20);
-        return view('admin.system-incidents.index', compact('incidents'));
+        $allowedSeverities = ['high', 'critical', 'fail-safe'];
+        $severity = $request->query('severity');
+
+        $query = SystemIncidentReport::query()
+            ->select(['id', 'title', 'severity', 'cause', 'impact', 'system_response', 'final_outcome', 'resolved_at', 'created_at']);
+
+        if (is_string($severity) && in_array($severity, $allowedSeverities, true)) {
+            $query->where('severity', $severity);
+        } else {
+            $severity = null;
+        }
+
+        $incidents = $query->orderByDesc('created_at')
+            ->paginate(20)
+            ->withQueryString();
+
+        return view('admin.system-incidents.index', compact('incidents', 'severity'));
     }
 }

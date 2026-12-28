@@ -7,7 +7,7 @@
             <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{{ __('System Health & Observability') }}</h1>
             <p class="text-sm text-slate-500 dark:text-slate-400">{{ __('Live monitoring of system resources, queues, and Redis cache.') }}</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             @if($isQuizPaused)
                 <form action="{{ route('admin.system-health.resume') }}" method="POST" class="inline">
                     @csrf
@@ -105,7 +105,7 @@
                     </p>
                 </div>
             </div>
-            <div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 {{ $healthDto->redis_enabled ? '' : 'opacity-40' }}">
                 <div id="bar-redis_memory" class="h-full bg-purple-500 transition-all duration-500" style="width: {{ $healthDto->redis_enabled ? min($healthDto->redis_memory, 100) : 0 }}%"></div>
             </div>
         </div>
@@ -178,7 +178,7 @@
                     </p>
                 </div>
             </div>
-            <div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 {{ $healthDto->redis_enabled ? '' : 'opacity-40' }}">
                 <div id="bar-cache_hit_ratio" class="h-full bg-teal-500 transition-all duration-500" style="width: {{ $healthDto->redis_enabled ? min($healthDto->cache_hit_ratio, 100) : 0 }}%"></div>
             </div>
         </div>

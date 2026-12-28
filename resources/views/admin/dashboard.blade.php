@@ -16,7 +16,7 @@
     </div>
 
     <!-- Stats Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-6">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4 sm:gap-6">
         <!-- New Teachers -->
         <div class="premium-card p-6 flex items-center gap-4 hover-lift bg-white">
             <div class="w-12 h-12 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center">
@@ -94,7 +94,7 @@
         <div class="lg:col-span-2 space-y-8">
             <!-- Broadcast Banner -->
             @if($activeAnnouncement)
-                <div class="bg-gradient-to-br from-indigo-600 to-violet-700 rounded-[1.5rem] p-8 text-white relative overflow-hidden shadow-xl shadow-indigo-200 dark:shadow-none group">
+                <div class="bg-gradient-to-br from-indigo-600 to-violet-700 rounded-[1.5rem] p-5 sm:p-8 text-white relative overflow-hidden shadow-xl shadow-indigo-200 dark:shadow-none group">
                     <div class="relative z-10">
                         <div class="flex items-center gap-2 mb-4">
                             <span class="px-2.5 py-1 bg-white/20 rounded-lg text-[10px] font-bold uppercase tracking-wider">{{ __('Live Broadcast') }}</span>
@@ -111,7 +111,7 @@
                     <div class="absolute top-[-20%] end-[-10%] w-64 h-64 bg-white/10 rounded-full blur-3xl group-hover:scale-110 transition-premium duration-1000"></div>
                 </div>
             @else
-                <div class="bg-slate-900 rounded-[1.5rem] p-8 text-white relative overflow-hidden">
+                <div class="bg-slate-900 rounded-[1.5rem] p-5 sm:p-8 text-white relative overflow-hidden">
                     <div class="relative z-10 max-w-md">
                         <h2 class="text-xl font-bold mb-2">{{ __('Platform Broadcasts') }}</h2>
                         <p class="text-slate-400 text-sm mb-6">{{ __('No active global announcements. Use broadcasts to reach specific user groups.') }}</p>
@@ -125,31 +125,31 @@
 
             <!-- Recent Activity List -->
             <div class="premium-card overflow-hidden bg-white">
-                <div class="px-8 py-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div class="px-4 sm:px-8 py-5 sm:py-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                     <h2 class="font-bold text-slate-900 dark:text-white">{{ __('Recent Instructors') }}</h2>
-                    <a href="{{ route('admin.teachers.index') }}" class="text-[10px] font-bold text-indigo-600 uppercase tracking-widest hover:underline">{{ __('View All') }}</a>
+                    <a href="{{ route('admin.teachers.index') }}" class="shrink-0 text-[10px] font-bold text-indigo-600 uppercase tracking-widest hover:underline">{{ __('View All') }}</a>
                 </div>
                 <div class="divide-y divide-slate-50 dark:divide-slate-800">
                     @forelse($recentTeachers as $teacher)
-                        <div class="px-8 py-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-premium group">
-                            <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 flex items-center justify-center font-bold text-sm group-hover:bg-indigo-600 group-hover:text-white transition-premium">
+                        <div class="px-4 sm:px-8 py-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-premium group">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 flex items-center justify-center font-bold text-sm group-hover:bg-indigo-600 group-hover:text-white transition-premium">
                                     {{ mb_strtoupper(mb_substr($teacher->name, 0, 1)) }}
                                 </div>
-                                <div>
-                                    <p class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-premium">{{ $teacher->name }}</p>
-                                    <p class="text-[10px] text-slate-500 dark:text-slate-400">{{ $teacher->email }}</p>
+                                <div class="min-w-0">
+                                    <p class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-premium truncate">{{ $teacher->name }}</p>
+                                    <p class="text-[10px] text-slate-500 dark:text-slate-400 truncate">{{ $teacher->email }}</p>
                                 </div>
                             </div>
-                            <div class="text-end">
-                                <span class="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-full text-[10px] font-bold uppercase">
+                            <div class="text-end shrink-0">
+                                <span class="inline-block px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-full text-[10px] font-bold uppercase">
                                     {{ $teacher->plan->name ?? __('Standard') }}
                                 </span>
                                 <p class="text-[9px] text-slate-400 mt-1">{{ $teacher->created_at->diffForHumans() }}</p>
                             </div>
                         </div>
                     @empty
-                        <div class="p-12 text-center text-sm text-slate-500 font-medium">{{ __('No instructors registered yet.') }}</div>
+                        <div class="p-8 sm:p-12 text-center text-sm text-slate-500 font-medium">{{ __('No instructors registered yet.') }}</div>
                     @endforelse
                 </div>
             </div>
