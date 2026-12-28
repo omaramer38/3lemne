@@ -24,10 +24,10 @@
     <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body class="overflow-hidden antialiased">
-    <div class="flex h-dvh app-shell-bg">
+    <div class="flex h-screen app-shell-bg">
         <div id="admin-overlay" class="fixed inset-0 z-40 hidden bg-slate-950/45 backdrop-blur-[2px] lg:hidden" onclick="toggleSidebar(false)"></div>
 
-        <aside id="sidebar" class="fixed inset-y-0 {{ $sidebarEdgeClass }} z-50 w-72 max-w-[85vw] h-dvh overflow-y-auto pb-16 {{ $sidebarHiddenClass }} border shadow-2xl transition-transform duration-300 ease-in-out lg:static lg:inset-auto lg:flex lg:translate-x-0 shell-sidebar flex-col">
+        <aside id="sidebar" class="fixed inset-y-0 {{ $sidebarEdgeClass }} z-50 w-72 h-screen overflow-y-auto pb-16 {{ $sidebarHiddenClass }} border shadow-2xl transition-transform duration-300 ease-in-out lg:static lg:inset-auto lg:flex lg:translate-x-0 shell-sidebar flex-col">
             <div class="border-b border-slate-200/70 px-6 py-6 dark:border-slate-800/80">
                 <div class="locale-aware-row justify-between">
                     <a href="{{ route('landing') }}" class="locale-aware-row no-underline">
