@@ -81,6 +81,68 @@ test('IncidentSummaryService uses atomic cooldown lock to prevent duplicate rows
     expect(SystemIncidentReport::count())->toBe(1);
 });
 
+test('incidents migration and pagination limit to 10 per page with query string preserved', function () {
+    $admin = User::factory()->create(['role' => 'admin', 'locale' => 'ar']);
+
+    for ($i = 0; $i < 12; $i++) {
+        SystemIncidentReport::create([
+            'title' => 'Critical System Overload',
+            'severity' => 'critical',
+            'cause' => "Incident #{$i}",
+            'impact' => 'System is dangerously overloaded.',
+            'system_response' => 'Status set to CRITICAL.',
+            'final_outcome' => 'System applied self-healing thresholds.',
+        ]);
+    }
+
+    SystemIncidentReport::create([
+        'title' => 'High System Load Detected',
+        'severity' => 'high',
+        'cause' => 'Other incident',
+        'impact' => 'System is experiencing stress.',
+        'system_response' => 'Status set to HIGH.',
+        'final_outcome' => 'System applied self-healing thresholds.',
+    ]);
+
+    // Page 1 filtered by critical must have exactly 10 items and preserve severity query string
+    $page1 = $this->actingAs($admin)->get(route('admin.system-incidents.index', ['severity' => 'critical']));
+    $page1->assertOk();
+    expect($page1->viewData('incidents')->count())->toBe(10);
+    expect($page1->viewData('incidents')->total())->toBe(12);
+    expect($page1->viewData('incidents')->nextPageUrl())->toContain('severity=critical');
+
+    // Page 2 has the remaining 2 items
+    $page2 = $this->actingAs($admin)->get(route('admin.system-incidents.index', ['severity' => 'critical', 'page' => 2]));
+    $page2->assertOk();
+    expect($page2->viewData('incidents')->count())->toBe(2);
+
+    // Invalid severity is safely ignored and falls back to all incidents
+    $invalid = $this->actingAs($admin)->get(route('admin.system-incidents.index', ['severity' => 'bogus']));
+    $invalid->assertOk();
+    expect($invalid->viewData('severity'))->toBeNull();
+    expect($invalid->viewData('incidents')->total())->toBe(13);
+});
+
+test('SystemLoadMonitor logs only CRITICAL (not both HIGH and CRITICAL) and omits disabled Redis from diagnosis', function () {
+    Cache::flush();
+
+    $monitor = app(\App\Services\SystemLoadMonitor::class);
+    $status = $monitor->getSystemLoadStatus(
+        ['enabled' => false, 'memory_usage_percent' => 0, 'latency_ms' => 0, 'hit_ratio' => 0],
+        0,
+        95.0
+    );
+
+    expect($status)->toBe(\App\Services\SystemLoadMonitor::STATUS_CRITICAL);
+    expect(SystemIncidentReport::count())->toBe(1);
+
+    $incident = SystemIncidentReport::first();
+    expect($incident->severity)->toBe('critical');
+    expect($incident->cause)->toContain('CPU: 95% (>85%)');
+    expect($incident->cause)->not->toContain('Redis Mem');
+    expect(Cache::get('system_last_warning'))->not->toBeNull();
+});
+
 test('incidents indexes migration down and up run cleanly', function () {
     $migration = require database_path('migrations/2026_12_28_172500_add_indexes_to_system_incident_reports_table.php');
 

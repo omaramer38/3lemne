@@ -22,18 +22,83 @@ class SystemLoadMonitor
         $redisMetrics ??= $this->getRedisMetrics();
         $queueLength ??= \Illuminate\Support\Facades\Queue::size();
 
+        $redisEnabled = (bool) ($redisMetrics['enabled'] ?? false);
+        $redisMem = $redisEnabled ? (float) ($redisMetrics['memory_usage_percent'] ?? 0) : 0.0;
+
+        // Evaluate CRITICAL thresholds FIRST so we never log both HIGH and CRITICAL for the same event
+        $criticalReasons = [];
+        if ($cpuLoad > 85) {
+            $criticalReasons[] = 'CPU: ' . round($cpuLoad, 2) . '% (>85%)';
+        }
+        if ($requestLatency > 2000) {
+            $criticalReasons[] = 'Avg Latency: ' . round($requestLatency, 2) . 'ms (>2000ms)';
+        }
+        if ($redisEnabled && $redisMem > 90) {
+            $criticalReasons[] = 'Redis Mem: ' . round($redisMem, 2) . '% (>90%)';
+        }
+        if ($queueLength > 1000) {
+            $criticalReasons[] = "Queue: {$queueLength} (>1000)";
+        }
+
+        $highReasons = [];
+        if (empty($criticalReasons)) {
+            if ($cpuLoad > 65) {
+                $highReasons[] = 'CPU: ' . round($cpuLoad, 2) . '% (>65%)';
+            }
+            if ($requestLatency > 800) {
+                $highReasons[] = 'Avg Latency: ' . round($requestLatency, 2) . 'ms (>800ms)';
+            }
+            if ($redisEnabled && $redisMem > 80) {
+                $highReasons[] = 'Redis Mem: ' . round($redisMem, 2) . '% (>80%)';
+            }
+        }
+
         $status = self::STATUS_NORMAL;
 
-        if ($cpuLoad > 65 || $requestLatency > 800 || $redisMetrics['memory_usage_percent'] > 80) {
+        if (!empty($criticalReasons)) {
+            $status = self::STATUS_CRITICAL;
+            $cause = implode(', ', $criticalReasons);
+            if ($redisEnabled) {
+                $cause .= ' | Redis Latency: ' . round((float) ($redisMetrics['latency_ms'] ?? 0), 2) . 'ms';
+            }
+
+            if (Cache::add('system_critical_load_reported', true, 120)) {
+                \Illuminate\Support\Facades\Log::critical('System Load CRITICAL', [
+                    'reasons' => $criticalReasons,
+                    'cpu' => round($cpuLoad, 2),
+                    'latency' => round($requestLatency, 2),
+                    'queue' => $queueLength,
+                    'redis_enabled' => $redisEnabled,
+                    'redis_memory' => round($redisMem, 2),
+                ]);
+
+                Cache::put(
+                    'system_last_warning',
+                    __('Critical system load detected at :time', ['time' => now()->toDateTimeString()]),
+                    3600
+                );
+
+                app(\App\Services\IncidentSummaryService::class)->reportIncident(
+                    'Critical System Overload',
+                    'critical',
+                    $cause,
+                    'System is dangerously overloaded. Risk of DB locks and request timeouts.',
+                    'Status set to CRITICAL. New heavy jobs delayed. TTL massively scaled.'
+                );
+            }
+        } elseif (!empty($highReasons)) {
             $status = self::STATUS_HIGH;
-            $msg = 'System Load HIGH';
+            $cause = implode(', ', $highReasons);
 
             if (Cache::add('system_high_load_reported', true, 300)) {
-                \Illuminate\Support\Facades\Log::warning($msg, [
-                    'cpu' => $cpuLoad,
-                    'latency' => $requestLatency,
-                    'redis_memory' => $redisMetrics['memory_usage_percent']
+                \Illuminate\Support\Facades\Log::warning('System Load HIGH', [
+                    'reasons' => $highReasons,
+                    'cpu' => round($cpuLoad, 2),
+                    'latency' => round($requestLatency, 2),
+                    'redis_enabled' => $redisEnabled,
+                    'redis_memory' => round($redisMem, 2),
                 ]);
+
                 Cache::put(
                     'system_last_warning',
                     __('High system load detected at :time', ['time' => now()->toDateTimeString()]),
@@ -43,23 +108,9 @@ class SystemLoadMonitor
                 app(\App\Services\IncidentSummaryService::class)->reportIncident(
                     'High System Load Detected',
                     'high',
-                    "CPU: " . round($cpuLoad, 2) . "%, Latency: " . round($requestLatency, 2) . "ms, Redis Mem: " . round($redisMetrics['memory_usage_percent'], 2) . "%",
+                    $cause,
                     'System is experiencing stress. Dynamic TTL increased to reduce DB load.',
                     'Status set to HIGH. Caching durations extended.'
-                );
-            }
-        }
-
-        if ($cpuLoad > 85 || $requestLatency > 2000 || $redisMetrics['memory_usage_percent'] > 90 || $queueLength > 1000) {
-            $status = self::STATUS_CRITICAL;
-
-            if (Cache::add('system_critical_load_reported', true, 120)) {
-                app(\App\Services\IncidentSummaryService::class)->reportIncident(
-                    'Critical System Overload',
-                    'critical',
-                    "CPU: " . round($cpuLoad, 2) . "%, Latency: " . round($requestLatency, 2) . "ms, Queue: {$queueLength}, Redis Mem: " . round($redisMetrics['memory_usage_percent'], 2) . "%",
-                    'System is dangerously overloaded. Risk of DB locks and request timeouts.',
-                    'Status set to CRITICAL. New heavy jobs delayed. TTL massively scaled.'
                 );
             }
         }
@@ -72,39 +123,36 @@ class SystemLoadMonitor
         return $status;
     }
 
-    private function applySelfHealing($redisMetrics, $queueLength)
+    private function applySelfHealing($redisMetrics, $queueLength): void
     {
-        // Memory > 80%: HIGH -> Increase caching TTL to reduce DB load
-        // Already logged in getSystemLoadStatus
-        
+        $redisEnabled = (bool) ($redisMetrics['enabled'] ?? false);
+
         // Memory > 90%: EMERGENCY -> reduce non-critical cache writes
-        if ($redisMetrics['memory_usage_percent'] > 90) {
+        if ($redisEnabled && ($redisMetrics['memory_usage_percent'] ?? 0) > 90) {
             Cache::put('emergency_cache_mode', true, 60);
-            
+
             // Self-heal: flush low-priority analytics and dashboard caches to save memory
             Cache::forget('admin_dashboard_stats');
             Cache::forget('teacher_performance_analytics');
-        } else {
+        } elseif (Cache::has('emergency_cache_mode')) {
             Cache::forget('emergency_cache_mode');
         }
 
         // Latency > 50ms: Degraded Caching Mode -> Fallback to DB for critical reads
-        if ($redisMetrics['latency_ms'] > 50) {
+        if ($redisEnabled && ($redisMetrics['latency_ms'] ?? 0) > 50) {
             Cache::put('degraded_cache_mode', true, 30);
-        } else {
+        } elseif (Cache::has('degraded_cache_mode')) {
             Cache::forget('degraded_cache_mode');
         }
 
-        // Queue > 1000: Move new heavy jobs to delayed, alert admin
+        // Queue > 1000: Move new heavy jobs to delayed, alert admin (atomic cooldown lock)
         if ($queueLength > 1000) {
             Cache::put('heavy_jobs_delayed', true, 120);
 
-            // Alert admin immediately via cache lock to prevent spam
-            if (!Cache::has('alert_sent_queue_length')) {
-                $this->notifyAdmins('Queue length exceeded safe limit (1000 jobs). Delaying new heavy jobs.', 'Queue Length', (string)$queueLength);
-                Cache::put('alert_sent_queue_length', true, 600); // 10 minutes cooldown
+            if (Cache::add('alert_sent_queue_length', true, 600)) {
+                $this->notifyAdmins('Queue length exceeded safe limit (1000 jobs). Delaying new heavy jobs.', 'Queue Length', (string) $queueLength);
             }
-        } else {
+        } elseif (Cache::has('heavy_jobs_delayed')) {
             Cache::forget('heavy_jobs_delayed');
         }
     }
@@ -167,12 +215,13 @@ class SystemLoadMonitor
             \Illuminate\Support\Facades\Log::critical('Quiz Pause System Error: ' . $e->getMessage());
 
             try {
+                $driver = (string) config('cache.default', 'unknown');
                 app(\App\Services\IncidentSummaryService::class)->reportIncident(
-                    'Fail-Safe Mode Activated (Redis Failure)',
+                    'Fail-Safe Mode Activated (Cache Failure)',
                     'fail-safe',
-                    'Redis Connection Exception: ' . $e->getMessage(),
-                    'System could not verify quiz_mode state. Automatic fail-closed protocol engaged.',
-                    'All new quiz entries blocked automatically to prevent uncontrolled DB load.'
+                    "Cache Driver ({$driver}) Exception: " . $e->getMessage(),
+                    'System could not verify quiz_mode state from cache.',
+                    'Failed open to normal mode (unless manual lock file exists) to avoid blocking students unnecessarily.'
                 );
             } catch (\Throwable $e2) {
                 // Ignore if DB is also down to prevent crash loop

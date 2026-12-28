@@ -840,5 +840,9 @@
     "Critical": "حرج",
     "Not available": "غير متاح",
     "High system load detected at :time": "تم رصد ضغط مرتفع على النظام في :time",
+    "Critical system load detected at :time": "تم رصد ضغط حرج على النظام في :time",
+    "Fail-Safe Mode Activated (Cache Failure)": "تفعيل وضع الأمان (عطل في الكاش)",
+    "System could not verify quiz_mode state from cache.": "لم يتمكن النظام من التحقق من حالة quiz_mode من الكاش.",
+    "Failed open to normal mode (unless manual lock file exists) to avoid blocking students unnecessarily.": "تم الإبقاء على الوضع الطبيعي (إلا إذا وجد ملف قفل يدوي) لتفادي حظر الطلاب بدون داعٍ.",
     "Assignments": "الواجبات"
 }

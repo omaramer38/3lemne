@@ -23,7 +23,8 @@ class IncidentController extends Controller
         }
 
         $incidents = $query->orderByDesc('created_at')
-            ->paginate(20)
+            ->orderByDesc('id')
+            ->paginate(10)
             ->withQueryString();
 
         return view('admin.system-incidents.index', compact('incidents', 'severity'));
