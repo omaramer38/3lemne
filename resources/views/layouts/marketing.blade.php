@@ -33,12 +33,18 @@
 
                 <div class="flex shrink-0 items-center gap-2 sm:gap-3">
                     <div class="locale-controls flex items-center gap-1 rounded-xl p-1 sm:rounded-2xl">
-                        <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" aria-label="{{ $isDark ? __('Light mode') : __('Dark mode') }}" class="header-control inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-10 sm:w-10 sm:rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
-                            <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
-                        </a>
-                        <a href="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="header-control inline-flex h-8 min-w-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-xs font-extrabold uppercase sm:h-10 sm:min-w-12 sm:rounded-xl sm:px-3">
-                            {{ $isRtl ? 'EN' : 'AR' }}
-                        </a>
+                        <form method="POST" action="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="inline">
+                            @csrf
+                            <button type="submit" aria-label="{{ $isDark ? __('Light mode') : __('Dark mode') }}" class="header-control inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-10 sm:w-10 sm:rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
+                                <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
+                            </button>
+                        </form>
+                        <form method="POST" action="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="inline">
+                            @csrf
+                            <button type="submit" class="header-control inline-flex h-8 min-w-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-xs font-extrabold uppercase sm:h-10 sm:min-w-12 sm:rounded-xl sm:px-3">
+                                {{ $isRtl ? 'EN' : 'AR' }}
+                            </button>
+                        </form>
                     </div>
 
                     @auth

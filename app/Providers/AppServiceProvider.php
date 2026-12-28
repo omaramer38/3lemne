@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\Question;
 use App\Models\Session;
+use App\Models\Subscription;
 use App\Models\User;
 use App\Models\Student;
 use App\Models\Subject;
@@ -11,7 +12,11 @@ use App\Policies\QuestionBankPolicy;
 use App\Policies\SessionPolicy;
 use App\Policies\StudentPolicy;
 use App\Policies\SubjectPolicy;
+use App\Services\SystemLoadMonitor;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -34,6 +39,39 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Student::class, StudentPolicy::class);
         Gate::policy(Question::class, QuestionBankPolicy::class);
         Gate::define('viewAdminDashboard', fn (User $user) => $user->isAdmin());
+
+        View::composer('layouts.admin', function ($view): void {
+            $pendingSubscriptionsCount = 0;
+            try {
+                $pendingSubscriptionsCount = Cache::remember(
+                    'admin_pending_subscriptions_count',
+                    60,
+                    fn () => Subscription::where('status', 'pending')->count()
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Failed to load pending subscriptions count for admin layout.', [
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            $systemStatus = SystemLoadMonitor::STATUS_NORMAL;
+            $quizzesPaused = false;
+            try {
+                $monitor = app(SystemLoadMonitor::class);
+                $systemStatus = $monitor->getSystemLoadStatus();
+                $quizzesPaused = $monitor->isQuizPaused();
+            } catch (\Throwable $e) {
+                Log::warning('Failed to load system status for admin layout.', [
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            $view->with([
+                'pendingSubscriptionsCount' => $pendingSubscriptionsCount,
+                'adminSystemStatus' => $systemStatus,
+                'adminQuizzesPaused' => $quizzesPaused,
+            ]);
+        });
     }
 }
 

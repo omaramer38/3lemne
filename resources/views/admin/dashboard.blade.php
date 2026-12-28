@@ -25,7 +25,7 @@
             <div>
                 <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Teachers') }}</p>
                 <div class="flex items-baseline gap-2">
-                    <span class="text-2xl font-bold text-slate-900 dark:text-white">{{ $teachersCount }}</span>
+                    <span class="text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($teachersCount) }}</span>
                 </div>
             </div>
         </div>
@@ -37,7 +37,7 @@
             </div>
             <div>
                 <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Subjects') }}</p>
-                <p class="text-2xl font-bold text-slate-900 dark:text-white">{{ $subjectsCount }}</p>
+                <p class="text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($subjectsCount) }}</p>
             </div>
         </div>
 
@@ -48,7 +48,7 @@
             </div>
             <div>
                 <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Playlists') }}</p>
-                <p class="text-2xl font-bold text-slate-900 dark:text-white">{{ $playlistsCount }}</p>
+                <p class="text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($playlistsCount) }}</p>
             </div>
         </div>
 
@@ -82,7 +82,7 @@
             <div>
                 <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Active Now') }}</p>
                 <div class="flex items-baseline gap-2">
-                    <span class="text-2xl font-bold text-slate-900 dark:text-white">{{ $liveStudentsCount }}</span>
+                    <span class="text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($liveStudentsCount) }}</span>
                 </div>
             </div>
         </div>
@@ -99,14 +99,16 @@
                         <div class="flex items-center gap-2 mb-4">
                             <span class="px-2.5 py-1 bg-white/20 rounded-lg text-[10px] font-bold uppercase tracking-wider">{{ __('Live Broadcast') }}</span>
                         </div>
-                        <h2 class="text-2xl font-bold mb-2">"{{ $activeAnnouncement->message }}"</h2>
+                        <h2 class="text-2xl font-bold mb-2">"{{ $activeAnnouncement['message'] }}"</h2>
                         <div class="mt-6 flex items-center gap-4 text-[11px] font-bold text-indigo-100">
-                            <span class="flex items-center gap-1.5"><i data-lucide="target" class="w-3.5 h-3.5"></i> {{ ucfirst($activeAnnouncement->target_type) }}</span>
-                            <span class="w-1 h-1 bg-indigo-300 rounded-full"></span>
-                            <span>{{ $activeAnnouncement->created_at->format('M d, Y') }}</span>
+                            <span class="flex items-center gap-1.5"><i data-lucide="target" class="w-3.5 h-3.5"></i> {{ __(ucfirst($activeAnnouncement['target_type'])) }}</span>
+                            @if(!empty($activeAnnouncement['created_at_formatted']))
+                                <span class="w-1 h-1 bg-indigo-300 rounded-full"></span>
+                                <span>{{ $activeAnnouncement['created_at_formatted'] }}</span>
+                            @endif
                         </div>
                     </div>
-                    <div class="absolute top-[-20%] right-[-10%] w-64 h-64 bg-white/10 rounded-full blur-3xl group-hover:scale-110 transition-premium duration-1000"></div>
+                    <div class="absolute top-[-20%] end-[-10%] w-64 h-64 bg-white/10 rounded-full blur-3xl group-hover:scale-110 transition-premium duration-1000"></div>
                 </div>
             @else
                 <div class="bg-slate-900 rounded-[1.5rem] p-8 text-white relative overflow-hidden">
@@ -132,16 +134,16 @@
                         <div class="px-8 py-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-premium group">
                             <div class="flex items-center gap-3">
                                 <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 flex items-center justify-center font-bold text-sm group-hover:bg-indigo-600 group-hover:text-white transition-premium">
-                                    {{ substr($teacher->name, 0, 1) }}
+                                    {{ mb_strtoupper(mb_substr($teacher->name, 0, 1)) }}
                                 </div>
                                 <div>
                                     <p class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-premium">{{ $teacher->name }}</p>
                                     <p class="text-[10px] text-slate-500 dark:text-slate-400">{{ $teacher->email }}</p>
                                 </div>
                             </div>
-                            <div class="text-right">
+                            <div class="text-end">
                                 <span class="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-full text-[10px] font-bold uppercase">
-                                    {{ $teacher->plan->name ?? 'Standard' }}
+                                    {{ $teacher->plan->name ?? __('Standard') }}
                                 </span>
                                 <p class="text-[9px] text-slate-400 mt-1">{{ $teacher->created_at->diffForHumans() }}</p>
                             </div>
@@ -164,7 +166,7 @@
                 <div class="space-y-6">
                     <div>
                         <div class="flex justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">
-                            <span>{{ __('Plan Usage') }}</span>
+                            <span>{{ __('Active Plans') }}</span>
                             <span class="text-slate-900 dark:text-slate-200">{{ $activePlansCount }} / {{ $plansCount }}</span>
                         </div>
                         <div class="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -174,11 +176,11 @@
                     <div class="grid grid-cols-2 gap-4">
                         <div class="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-700/50">
                             <p class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Sessions') }}</p>
-                            <p class="text-lg font-bold text-slate-900 dark:text-white mt-1">{{ $sessionsCount }}</p>
+                            <p class="text-lg font-bold text-slate-900 dark:text-white mt-1">{{ number_format($sessionsCount) }}</p>
                         </div>
                         <div class="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-700/50">
                             <p class="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Network') }}</p>
-                            <p class="text-lg font-bold text-emerald-600 mt-1">{{ __('Stable') }}</p>
+                            <p class="text-lg font-bold {{ $networkColorClass }} mt-1">{{ $networkLabel }}</p>
                         </div>
                     </div>
                 </div>
@@ -193,11 +195,11 @@
                 <div class="grid grid-cols-2 gap-3 relative z-10">
                     <a href="{{ route('admin.teachers.create') }}" class="p-4 bg-indigo-50 hover:bg-indigo-600 rounded-xl text-center transition-all duration-300 group/btn border border-indigo-100 hover:border-indigo-600">
                         <i data-lucide="user-plus" class="w-5 h-5 mx-auto mb-2 text-indigo-600 group-hover/btn:text-white group-hover/btn:scale-110 transition-premium"></i>
-                        <span class="text-[9px] font-bold text-indigo-600 group-hover/btn:text-white uppercase tracking-wider">+ Teacher</span>
+                        <span class="text-[9px] font-bold text-indigo-600 group-hover/btn:text-white uppercase tracking-wider">+ {{ __('Teacher') }}</span>
                     </a>
                     <a href="{{ route('admin.plans.index') }}" class="p-4 bg-amber-50 hover:bg-amber-500 rounded-xl text-center transition-all duration-300 group/btn border border-amber-100 hover:border-amber-500">
                         <i data-lucide="credit-card" class="w-5 h-5 mx-auto mb-2 text-amber-600 group-hover/btn:text-white group-hover/btn:scale-110 transition-premium"></i>
-                        <span class="text-[9px] font-bold text-amber-600 group-hover/btn:text-white uppercase tracking-wider">Plans</span>
+                        <span class="text-[9px] font-bold text-amber-600 group-hover/btn:text-white uppercase tracking-wider">{{ __('Plans') }}</span>
                     </a>
                 </div>
             </div>

@@ -15,10 +15,15 @@ class SystemLoadControl
 
         $response = $next($request);
 
-        // Record latency (sampled or when unusually high to avoid cache write thrashing)
+        // Record latency (sampled to avoid DB/file cache write thrashing on shared hosting)
         if ($response->getStatusCode() < 400) {
             $latencyMs = (microtime(true) - $start) * 1000;
-            if ($latencyMs > 200 || mt_rand(1, 10) === 1) {
+            $isRedis = config('cache.default') === 'redis';
+            $shouldSample = $isRedis
+                ? ($latencyMs > 200 || mt_rand(1, 10) === 1)
+                : ($latencyMs > 500 || mt_rand(1, 20) === 1);
+
+            if ($shouldSample) {
                 $monitor->recordLatency($latencyMs);
             }
         }

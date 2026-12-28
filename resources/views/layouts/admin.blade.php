@@ -12,13 +12,16 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @include('partials.seo', ['title' => '3Lemne Admin'])
+    <title>{{ __('3Lemne Admin') }}</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" type="image/jpeg" href="{{ asset('images/3lemne-icon-light.jpg') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/3lemne-icon-light.jpg') }}">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body class="overflow-hidden antialiased">
     <div class="flex h-screen app-shell-bg">
@@ -43,14 +46,9 @@
 
             <nav class="flex-1 min-h-0 space-y-2 overflow-y-auto px-4 py-5">
                 @php
-                    $pendingSubscriptionsCount = 0;
-                    try {
-                        $pendingSubscriptionsCount = \Illuminate\Support\Facades\Cache::remember(
-                            'admin_pending_subscriptions_count',
-                            60,
-                            fn () => \App\Models\Subscription::where('status', 'pending')->count()
-                        );
-                    } catch (\Throwable) {}
+                    $pendingSubscriptionsCount = $pendingSubscriptionsCount ?? 0;
+                    $adminSystemStatus = $adminSystemStatus ?? \App\Services\SystemLoadMonitor::STATUS_NORMAL;
+                    $adminQuizzesPaused = $adminQuizzesPaused ?? false;
 
                     $navItems = [
                         ['route' => 'admin.dashboard', 'icon' => 'layout-dashboard', 'label' => __('Dashboard')],
@@ -109,17 +107,37 @@
                         <button type="button" onclick="toggleSidebar(true)" class="header-control inline-flex h-11 w-11 items-center justify-center rounded-2xl lg:hidden">
                             <i data-lucide="menu" class="h-5 w-5"></i>
                         </button>
-                        <div class="status-chip success hidden sm:inline-flex">{{ __('System Live') }}</div>
+                        @php
+                            $statusChipClass = match (true) {
+                                $adminQuizzesPaused => 'warning',
+                                $adminSystemStatus === \App\Services\SystemLoadMonitor::STATUS_CRITICAL => 'danger',
+                                $adminSystemStatus === \App\Services\SystemLoadMonitor::STATUS_HIGH => 'warning',
+                                default => 'success',
+                            };
+                            $statusChipLabel = match (true) {
+                                $adminQuizzesPaused => __('Quizzes Paused'),
+                                $adminSystemStatus === \App\Services\SystemLoadMonitor::STATUS_CRITICAL => __('Critical Load'),
+                                $adminSystemStatus === \App\Services\SystemLoadMonitor::STATUS_HIGH => __('High Load'),
+                                default => __('System Live'),
+                            };
+                        @endphp
+                        <div class="status-chip {{ $statusChipClass }} hidden sm:inline-flex">{{ $statusChipLabel }}</div>
                     </div>
 
                     <div class="locale-aware-row gap-3">
                         <div class="locale-controls locale-aware-row rounded-2xl p-1">
-                            <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
-                                <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
-                            </a>
-                            <a href="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="header-control inline-flex min-w-12 items-center justify-center rounded-xl px-3 text-xs font-extrabold uppercase">
-                                {{ $isRtl ? 'EN' : 'AR' }}
-                            </a>
+                            <form method="POST" action="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="inline">
+                                @csrf
+                                <button type="submit" aria-label="{{ $isDark ? __('Light mode') : __('Dark mode') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
+                                    <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
+                                </button>
+                            </form>
+                            <form method="POST" action="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="inline">
+                                @csrf
+                                <button type="submit" class="header-control inline-flex h-10 min-w-12 items-center justify-center rounded-xl px-3 text-xs font-extrabold uppercase">
+                                    {{ $isRtl ? 'EN' : 'AR' }}
+                                </button>
+                            </form>
                         </div>
 
                         <a href="{{ route('profile.edit') }}" class="locale-aware-row group no-underline transition-all hover:opacity-80">

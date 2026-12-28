@@ -95,8 +95,12 @@ Route::get('/student/playlists/{playlist}', [StudentPlaylistController::class, '
 Route::post('/student/playlists/{playlist}/verify', [StudentPlaylistController::class, 'verify'])->name('student.playlists.verify')->middleware('throttle:10,1');
 Route::get('/student/materials/{material}/watch', [StudentPlaylistController::class, 'watch'])->name('student.materials.watch')->middleware('throttle:30,1');
 
-Route::get('/set-locale/{locale}', [\App\Http\Controllers\PreferenceController::class, 'setLocale'])->name('set-locale');
-Route::get('/set-theme/{theme}', [\App\Http\Controllers\PreferenceController::class, 'setTheme'])->name('set-theme');
+Route::post('/set-locale/{locale}', [\App\Http\Controllers\PreferenceController::class, 'setLocale'])
+    ->middleware('throttle:20,1')
+    ->name('set-locale');
+Route::post('/set-theme/{theme}', [\App\Http\Controllers\PreferenceController::class, 'setTheme'])
+    ->middleware('throttle:20,1')
+    ->name('set-theme');
 
 // Public image proxy — serves files from storage/app/public without needing a symlink.
 // Security is enforced inside ImageProxyController (directory whitelist + MIME check).
@@ -106,7 +110,7 @@ Route::get('/img/{path}', [ImageProxyController::class, 'serve'])
 
 Route::middleware(['auth', 'verified'])->group(function () {
     // Admin routes
-    Route::middleware('role:admin')
+    Route::middleware(['role:admin', 'throttle:120,1'])
         ->prefix('admin')
         ->name('admin.')
         ->group(function () {

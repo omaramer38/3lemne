@@ -825,5 +825,14 @@
     "Total Score": "الدرجة الكلية",
     "Manage": "إدارة المادة",
     "No description yet.": "لا يوجد وصف بعد.",
-    "View": "عرض"
+    "View": "عرض",
+    "Incidents": "الحوادث والأعطال",
+    "Active Plans": "الخطط النشطة",
+    "Standard": "قياسية",
+    "High Load": "ضغط مرتفع",
+    "Critical Load": "ضغط حرج",
+    "Quizzes Paused": "الاختبارات متوقفة",
+    "All": "الكل",
+    "Light mode": "الوضع الفاتح",
+    "Dark mode": "الوضع الداكن"
 }

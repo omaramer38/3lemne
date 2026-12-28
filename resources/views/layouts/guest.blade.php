@@ -31,12 +31,18 @@
                 </a>
 
                 <div class="locale-controls locale-aware-row rounded-2xl p-1">
-                    <a href="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
-                        <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
-                    </a>
-                    <a href="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="header-control inline-flex min-w-12 items-center justify-center rounded-xl px-3 text-xs font-extrabold uppercase">
-                        {{ $isRtl ? 'EN' : 'AR' }}
-                    </a>
+                    <form method="POST" action="{{ route('set-theme', $isDark ? 'light' : 'dark') }}" class="inline">
+                        @csrf
+                        <button type="submit" aria-label="{{ $isDark ? __('Light mode') : __('Dark mode') }}" class="header-control inline-flex h-10 w-10 items-center justify-center rounded-xl {{ $isDark ? 'bg-slate-900/90 text-amber-400 dark:bg-slate-800' : 'bg-white text-indigo-600 dark:bg-slate-900' }}">
+                            <i data-lucide="{{ $isDark ? 'moon-star' : 'sun-medium' }}" class="h-4 w-4"></i>
+                        </button>
+                    </form>
+                    <form method="POST" action="{{ route('set-locale', $isRtl ? 'en' : 'ar') }}" class="inline">
+                        @csrf
+                        <button type="submit" class="header-control inline-flex h-10 min-w-12 items-center justify-center rounded-xl px-3 text-xs font-extrabold uppercase">
+                            {{ $isRtl ? 'EN' : 'AR' }}
+                        </button>
+                    </form>
                 </div>
             </div>
 

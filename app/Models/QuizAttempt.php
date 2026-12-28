@@ -41,9 +41,23 @@ class QuizAttempt extends Model
 
     public function scopeLive($query)
     {
-        return $query->where('is_completed', false)
-            ->whereHas('quiz', function ($q) {
-                $q->whereRaw('started_at + INTERVAL duration_minutes MINUTE > NOW()');
+        $now = \Carbon\Carbon::now()->toDateTimeString();
+        $isSqlite = DB::getDriverName() === 'sqlite';
+
+        return $query->where('quiz_attempts.is_completed', false)
+            ->whereNotNull('quiz_attempts.started_at')
+            ->where('quiz_attempts.started_at', '<=', $now)
+            ->whereExists(function ($sub) use ($now, $isSqlite) {
+                $sub->select(DB::raw(1))
+                    ->from('quizzes')
+                    ->whereColumn('quizzes.id', 'quiz_attempts.quiz_id')
+                    ->whereNull('quizzes.deleted_at')
+                    ->whereRaw(
+                        $isSqlite
+                            ? "datetime(quiz_attempts.started_at, '+' || quizzes.duration_minutes || ' minutes') > ?"
+                            : 'DATE_ADD(quiz_attempts.started_at, INTERVAL quizzes.duration_minutes MINUTE) > ?',
+                        [$now]
+                    );
             });
     }
 

@@ -23,12 +23,11 @@ class Announcement extends Model
     }
 
     /**
-     * Resolve the latest active announcement applicable to a user from ONE shared cache key.
-     * Avoids per-user cache explosion on both database/file cache (shared hosting) and Redis (VPS).
+     * Load all active announcements from ONE shared cache key.
      */
-    public static function latestForUser(User $user): ?array
+    public static function getActiveCachedList(): array
     {
-        $entries = Cache::remember(
+        return Cache::remember(
             self::ACTIVE_LIST_CACHE_KEY,
             now()->addMinutes(10),
             fn () => static::query()
@@ -43,12 +42,38 @@ class Announcement extends Model
                     'target_type' => $a->target_type,
                     'target_plan_id' => $a->target_plan_id,
                     'target_user_id' => $a->target_user_id,
+                    'created_at' => $a->created_at?->toIso8601String(),
                     'manual_user_ids' => $a->target_type === 'manual'
                         ? $a->users->pluck('id')->map(fn ($id) => (int) $id)->all()
                         : [],
                 ])
                 ->all()
         );
+    }
+
+    /**
+     * Latest active global announcement (or latest active announcement) for the admin dashboard.
+     */
+    public static function latestActiveForAdmin(): ?array
+    {
+        $entries = static::getActiveCachedList();
+
+        foreach ($entries as $entry) {
+            if ($entry['target_type'] === 'all') {
+                return $entry;
+            }
+        }
+
+        return $entries[0] ?? null;
+    }
+
+    /**
+     * Resolve the latest active announcement applicable to a user from ONE shared cache key.
+     * Avoids per-user cache explosion on both database/file cache (shared hosting) and Redis (VPS).
+     */
+    public static function latestForUser(User $user): ?array
+    {
+        $entries = static::getActiveCachedList();
 
         foreach ($entries as $entry) {
             if ($entry['target_type'] === 'all') {

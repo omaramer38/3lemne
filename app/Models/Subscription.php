@@ -17,6 +17,7 @@ class Subscription extends Model
             if ($subscription->user_id) {
                 Cache::forget("user_subscription:{$subscription->user_id}");
             }
+            Cache::forget('admin_pending_subscriptions_count');
         };
 
         static::saved($forget);
