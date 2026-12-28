@@ -89,7 +89,7 @@
             <div class="premium-card p-5 bg-white">
                 <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('New Students') }}</p>
                 <p class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-2">{{ number_format($overview['total_new_students']) }}</p>
-                <p class="text-[11px] text-slate-400 mt-1">{{ __('Added in selected period') }}</p>
+                <p class="text-[11px] text-slate-400 mt-1">{{ __('New student accounts created in period') }}</p>
             </div>
         </div>
 

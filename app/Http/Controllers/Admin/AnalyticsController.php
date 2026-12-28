@@ -72,21 +72,25 @@ class AnalyticsController extends Controller
                 ? (($totalCurrRev - $totalLastRev) / $totalLastRev) * 100
                 : ($totalCurrRev > 0 ? null : 0.0);
 
-            // Distinct teachers who generated > 0 revenue in current period
+            // Distinct teachers who generated > 0 total revenue in current period (matches filter rule)
             $spActive = DB::table('student_payments')
                 ->join('subjects', 'subjects.id', '=', 'student_payments.subject_id')
                 ->whereBetween('student_payments.paid_at', [$currStartStr, $currEndStr])
-                ->selectRaw('subjects.user_id as teacher_id');
+                ->selectRaw('subjects.user_id as teacher_id, student_payments.amount as amount');
 
             $ppActive = DB::table('playlist_payments')
                 ->join('subjects', 'subjects.id', '=', 'playlist_payments.subject_id')
                 ->whereBetween('playlist_payments.paid_at', [$currStartStr, $currEndStr])
-                ->selectRaw('subjects.user_id as teacher_id');
+                ->selectRaw('subjects.user_id as teacher_id, playlist_payments.amount as amount');
 
             $teachersWithRevenue = DB::query()
-                ->fromSub($spActive->union($ppActive), 'active_teachers')
-                ->join('users', 'users.id', '=', 'active_teachers.teacher_id')
+                ->fromSub($spActive->unionAll($ppActive), 'active_payments')
+                ->join('users', 'users.id', '=', 'active_payments.teacher_id')
                 ->where('users.role', 'teacher')
+                ->selectRaw('active_payments.teacher_id')
+                ->groupBy('active_payments.teacher_id')
+                ->havingRaw('SUM(active_payments.amount) > 0')
+                ->get()
                 ->count();
 
             // Monthly trend buckets (always 1, 3, or 6 buckets — safe cross-DB SQL via PHP range queries)
@@ -150,36 +154,39 @@ class AnalyticsController extends Controller
             ->selectRaw('subjects.user_id as teacher_id, SUM(playlist_payments.amount) as total')
             ->groupBy('subjects.user_id');
 
-        // Unified per-teacher student first-join date for sorting by student growth
-        $ownedSortSub = DB::table('students')
-            ->whereNull('deleted_at')
-            ->selectRaw('user_id as teacher_id, id as student_id, created_at as joined_at');
-
-        $enrolledSortSub = DB::table('student_subjects')
-            ->join('subjects', 'subjects.id', '=', 'student_subjects.subject_id')
-            ->join('students', 'students.id', '=', 'student_subjects.student_id')
-            ->whereNull('students.deleted_at')
-            ->selectRaw('subjects.user_id as teacher_id, student_subjects.student_id as student_id, student_subjects.created_at as joined_at');
-
-        $firstJoinSortSub = DB::query()
-            ->fromSub($ownedSortSub->unionAll($enrolledSortSub), 'all_ts_pairs')
-            ->selectRaw('teacher_id, student_id, MIN(joined_at) as first_joined_at')
-            ->groupBy('teacher_id', 'student_id');
-
-        $newStudentsCurrSub = DB::query()
-            ->fromSub($firstJoinSortSub, 'all_first_joins')
-            ->whereBetween('first_joined_at', [$currStartStr, $currEndStr])
-            ->selectRaw('teacher_id, COUNT(*) as total')
-            ->groupBy('teacher_id');
-
         $query = User::query()
             ->where('users.role', 'teacher')
             ->leftJoinSub($spCurrentSub, 'sp_curr', fn ($join) => $join->on('sp_curr.teacher_id', '=', 'users.id'))
             ->leftJoinSub($ppCurrentSub, 'pp_curr', fn ($join) => $join->on('pp_curr.teacher_id', '=', 'users.id'))
-            ->leftJoinSub($newStudentsCurrSub, 'ns_curr', fn ($join) => $join->on('ns_curr.teacher_id', '=', 'users.id'))
             ->select(['users.id', 'users.name', 'users.email'])
-            ->selectRaw('(COALESCE(sp_curr.total, 0) + COALESCE(pp_curr.total, 0)) as sort_current_revenue')
-            ->selectRaw('COALESCE(ns_curr.total, 0) as sort_new_students');
+            ->selectRaw('(COALESCE(sp_curr.total, 0) + COALESCE(pp_curr.total, 0)) as sort_current_revenue');
+
+        // Only compute the global student-join subquery when sorting by student growth
+        if ($sort === 'students_desc') {
+            $ownedSortSub = DB::table('students')
+                ->whereNull('deleted_at')
+                ->selectRaw('user_id as teacher_id, id as student_id, created_at as joined_at');
+
+            $enrolledSortSub = DB::table('student_subjects')
+                ->join('subjects', 'subjects.id', '=', 'student_subjects.subject_id')
+                ->join('students', 'students.id', '=', 'student_subjects.student_id')
+                ->whereNull('students.deleted_at')
+                ->selectRaw('subjects.user_id as teacher_id, student_subjects.student_id as student_id, student_subjects.created_at as joined_at');
+
+            $firstJoinSortSub = DB::query()
+                ->fromSub($ownedSortSub->unionAll($enrolledSortSub), 'all_ts_pairs')
+                ->selectRaw('teacher_id, student_id, MIN(joined_at) as first_joined_at')
+                ->groupBy('teacher_id', 'student_id');
+
+            $newStudentsCurrSub = DB::query()
+                ->fromSub($firstJoinSortSub, 'all_first_joins')
+                ->whereBetween('first_joined_at', [$currStartStr, $currEndStr])
+                ->selectRaw('teacher_id, COUNT(*) as total')
+                ->groupBy('teacher_id');
+
+            $query->leftJoinSub($newStudentsCurrSub, 'ns_curr', fn ($join) => $join->on('ns_curr.teacher_id', '=', 'users.id'))
+                ->selectRaw('COALESCE(ns_curr.total, 0) as sort_new_students');
+        }
 
         if ($search !== '') {
             $safe = addcslashes($search, '%_\\');
@@ -257,29 +264,19 @@ class AnalyticsController extends Controller
                 $newStudentsLast[$tid] = (int) $row->last_count;
             }
 
+            // Only query PREVIOUS period revenue for the 15 visible teachers (current revenue already computed!)
             if (! empty($subjectIds)) {
-                $aggregatePayments = function (string $table) use (
+                $aggregateLastPayments = function (string $table) use (
                     $subjectIds,
                     $subjectToTeacher,
-                    $currStartStr,
-                    $currEndStr,
                     $lastStartStr,
                     $lastEndStr,
-                    &$revenueCurrent,
                     &$revenueLast
                 ): void {
                     $rows = DB::table($table)
                         ->whereIn('subject_id', $subjectIds)
-                        ->where(function ($q) use ($currStartStr, $currEndStr, $lastStartStr, $lastEndStr) {
-                            $q->whereBetween('paid_at', [$currStartStr, $currEndStr])
-                                ->orWhereBetween('paid_at', [$lastStartStr, $lastEndStr]);
-                        })
-                        ->selectRaw(
-                            'subject_id,
-                            COALESCE(SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END), 0) as current_sum,
-                            COALESCE(SUM(CASE WHEN paid_at BETWEEN ? AND ? THEN amount ELSE 0 END), 0) as last_sum',
-                            [$currStartStr, $currEndStr, $lastStartStr, $lastEndStr]
-                        )
+                        ->whereBetween('paid_at', [$lastStartStr, $lastEndStr])
+                        ->selectRaw('subject_id, COALESCE(SUM(amount), 0) as last_sum')
                         ->groupBy('subject_id')
                         ->get();
 
@@ -288,13 +285,12 @@ class AnalyticsController extends Controller
                         if ($tid === null) {
                             continue;
                         }
-                        $revenueCurrent[$tid] = ($revenueCurrent[$tid] ?? 0.0) + (float) $row->current_sum;
                         $revenueLast[$tid] = ($revenueLast[$tid] ?? 0.0) + (float) $row->last_sum;
                     }
                 };
 
-                $aggregatePayments('student_payments');
-                $aggregatePayments('playlist_payments');
+                $aggregateLastPayments('student_payments');
+                $aggregateLastPayments('playlist_payments');
             }
         }
 
@@ -302,11 +298,11 @@ class AnalyticsController extends Controller
             $taughtCounts,
             $newStudentsCurrent,
             $newStudentsLast,
-            $revenueCurrent,
             $revenueLast
         ) {
             $tid = (int) $teacher->id;
-            $currRev = (float) ($revenueCurrent[$tid] ?? 0.0);
+            // Reuse sort_current_revenue directly instead of recomputing current period revenue
+            $currRev = (float) ($teacher->sort_current_revenue ?? 0.0);
             $lastRev = (float) ($revenueLast[$tid] ?? 0.0);
             $currStudents = (int) ($newStudentsCurrent[$tid] ?? 0);
             $lastStudents = (int) ($newStudentsLast[$tid] ?? 0);

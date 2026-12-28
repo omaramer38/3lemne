@@ -66,6 +66,21 @@ test('teacher analytics eliminates N+1 queries, counts shared students, and show
         'method' => 'cash',
     ]);
 
+    // Free 0 EGP playlist payment for Teacher B MUST NOT count Teacher B in teachers_with_revenue!
+    $playlistB = Playlist::create([
+        'subject_id' => $subjectB->id,
+        'name' => 'Free Course',
+        'price' => 0,
+    ]);
+    PlaylistPayment::create([
+        'student_id' => $sharedStudent->id,
+        'subject_id' => $subjectB->id,
+        'playlist_id' => $playlistB->id,
+        'amount' => 0,
+        'paid_at' => Carbon::create(2026, 3, 22, 10, 0, 0),
+        'method' => 'cash',
+    ]);
+
     // Add 8 more teachers so N+1 would explode to 70+ queries if present
     for ($i = 0; $i < 8; $i++) {
         $t = User::factory()->create(['role' => 'teacher', 'name' => "Teacher {$i}"]);
