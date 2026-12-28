@@ -49,8 +49,10 @@ test('incidents page renders RTL timeline, ltr timestamps, severity filter, and 
     $queryCount = count(DB::getQueryLog());
 
     $response->assertOk()
-        ->assertSee('border-s-2', false)
+        ->assertSee('flex items-start gap-3', false)
         ->assertDontSee('border-l-2', false)
+        ->assertDontSee('-left-[', false)
+        ->assertDontSee('-start-[', false)
         ->assertSee('dir="ltr"', false)
         ->assertSee('حمل زائد وحرج على النظام')
         ->assertDontSee('تم اكتشاف حمل عالي على النظام');
@@ -59,13 +61,13 @@ test('incidents page renders RTL timeline, ltr timestamps, severity filter, and 
     expect($queryCount)->toBeLessThanOrEqual(6);
 });
 
-test('incidents empty state does not render dangling timeline border', function () {
+test('incidents empty state does not render timeline connector', function () {
     $admin = User::factory()->create(['role' => 'admin', 'locale' => 'ar']);
 
     $this->actingAs($admin)
         ->get(route('admin.system-incidents.index'))
         ->assertOk()
-        ->assertDontSee('border-s-2', false);
+        ->assertDontSee('flex items-start gap-3', false);
 });
 
 test('IncidentSummaryService uses atomic cooldown lock to prevent duplicate rows', function () {

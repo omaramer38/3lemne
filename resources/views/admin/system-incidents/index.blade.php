@@ -28,7 +28,7 @@
     </div>
 
     @if($incidents->isNotEmpty())
-        <div class="relative border-s-2 border-slate-200 dark:border-slate-800 ms-3 md:ms-6 mt-8 space-y-6 sm:space-y-8">
+        <div class="mt-6 space-y-5">
             @foreach($incidents as $incident)
                 @php
                     $color = match($incident->severity) {
@@ -44,16 +44,19 @@
                     };
                 @endphp
 
-                <div class="relative ps-7 sm:ps-8 md:ps-10">
-                    <!-- Timeline Dot -->
-                    <div class="absolute -start-[17px] md:-start-[21px] top-4 flex h-8 w-8 md:h-10 md:w-10 items-center justify-center rounded-full bg-white dark:bg-slate-950 border-4 border-white dark:border-slate-950">
-                        <div class="flex h-full w-full items-center justify-center rounded-full border {{ $color }}">
-                            <i data-lucide="{{ $icon }}" class="h-3 w-3 md:h-4 md:w-4"></i>
+                <div class="flex items-start gap-3 sm:gap-4">
+                    <!-- Timeline Dot & Connector -->
+                    <div class="flex flex-col items-center shrink-0 self-stretch">
+                        <div class="mt-4 flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border {{ $color }} shadow-sm">
+                            <i data-lucide="{{ $icon }}" class="h-4 w-4"></i>
                         </div>
+                        @if(!$loop->last)
+                            <div class="mt-2 w-0.5 flex-1 bg-slate-200 dark:bg-slate-800"></div>
+                        @endif
                     </div>
 
                     <!-- Incident Card -->
-                    <div class="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 overflow-hidden transition-all hover:shadow-md">
+                    <div class="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 overflow-hidden transition-all hover:shadow-md">
                         <div class="p-4 sm:p-5">
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-4 mb-4">
                                 <div class="min-w-0">

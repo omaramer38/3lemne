@@ -839,5 +839,6 @@
     "High": "مرتفع",
     "Critical": "حرج",
     "Not available": "غير متاح",
-    "High system load detected at :time": "تم رصد ضغط مرتفع على النظام في :time"
+    "High system load detected at :time": "تم رصد ضغط مرتفع على النظام في :time",
+    "Assignments": "الواجبات"
 }
