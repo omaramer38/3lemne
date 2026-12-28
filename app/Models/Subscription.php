@@ -18,6 +18,7 @@ class Subscription extends Model
                 Cache::forget("user_subscription:{$subscription->user_id}");
             }
             Cache::forget('admin_pending_subscriptions_count');
+            Cache::forget('admin_teachers_directory_overview');
         };
 
         static::saved($forget);

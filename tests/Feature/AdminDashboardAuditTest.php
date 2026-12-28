@@ -217,6 +217,7 @@ test('Subscription lifecycle invalidates admin pending subscriptions count cache
     ]);
 
     Cache::put('admin_pending_subscriptions_count', 99, 60);
+    Cache::put('admin_teachers_directory_overview', ['expiring_soon' => 5], 60);
 
     $subscription = Subscription::create([
         'user_id' => $teacher->id,
@@ -229,9 +230,12 @@ test('Subscription lifecycle invalidates admin pending subscriptions count cache
     ]);
 
     expect(Cache::has('admin_pending_subscriptions_count'))->toBeFalse();
+    expect(Cache::has('admin_teachers_directory_overview'))->toBeFalse();
 
     Cache::put('admin_pending_subscriptions_count', 42, 60);
+    Cache::put('admin_teachers_directory_overview', ['expiring_soon' => 2], 60);
     $subscription->delete();
 
     expect(Cache::has('admin_pending_subscriptions_count'))->toBeFalse();
+    expect(Cache::has('admin_teachers_directory_overview'))->toBeFalse();
 });
