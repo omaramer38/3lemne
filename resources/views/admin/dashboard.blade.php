@@ -80,7 +80,7 @@
                 <i data-lucide="activity" class="w-6 h-6"></i>
             </div>
             <div>
-                <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Active Now') }}</p>
+                <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Taking Quizzes Now') }}</p>
                 <div class="flex items-baseline gap-2">
                     <span class="text-2xl font-bold text-slate-900 dark:text-white">{{ number_format($liveStudentsCount) }}</span>
                 </div>
@@ -166,7 +166,7 @@
                 <div class="space-y-6">
                     <div>
                         <div class="flex justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wider">
-                            <span>{{ __('Active Plans') }}</span>
+                            <span>{{ __('Available Plans') }}</span>
                             <span class="text-slate-900 dark:text-slate-200">{{ $activePlansCount }} / {{ $plansCount }}</span>
                         </div>
                         <div class="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">

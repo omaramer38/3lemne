@@ -188,7 +188,8 @@ test('admin dashboard renders Arabic safely, shows real status, and reuses cache
         ->assertSee('ضغط مرتفع')
         ->assertSee('status-chip warning')
         ->assertSee('noindex, nofollow')
-        ->assertSee('الخطط النشطة')
+        ->assertSee('الباقات المتاحة')
+        ->assertSee('يختبرون الآن')
         ->assertDontSee('lucide@latest')
         ->assertDontSee('application/ld+json')
         ->assertSee('م');

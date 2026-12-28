@@ -33,10 +33,16 @@ class DashboardController extends Controller
                 'sessionsCount'    => Session::count(),
                 'plansCount'       => (int) ($planAgg->total_count ?? 0),
                 'activePlansCount' => (int) ($planAgg->active_count ?? 0),
-                'videoViewsCount'  => VideoView::count(),
                 'playlistsCount'   => Playlist::count(),
             ];
         });
+
+        // Longer TTL (30m) for growing append-only event log table
+        $stats['videoViewsCount'] = Cache::remember(
+            'admin_dashboard_video_views_count',
+            now()->addMinutes(30),
+            fn () => VideoView::count()
+        );
 
         // Short-TTL cache for live count to prevent repeated subquery scans on rapid refreshes
         $stats['liveStudentsCount'] = Cache::remember(
