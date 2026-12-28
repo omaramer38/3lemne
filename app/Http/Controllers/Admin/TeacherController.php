@@ -255,27 +255,31 @@ class TeacherController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $teacher = User::create([
-            ...$validated,
-            'role' => 'teacher',
-        ]);
-
-        if ($teacher->plan_id) {
-            $duration = (int) ($validated['subscription_duration_days'] ?? 30);
-            $expiry = now()->addDays($duration);
-
-            $teacher->subscriptions()->create([
-                'plan_id' => $teacher->plan_id,
-                'status' => 'paid',
-                'started_at' => now(),
-                'ended_at' => $expiry,
-                'method' => 'manual',
-                'gateway' => 'admin',
-                'amount' => (int) ($validated['subscription_amount'] ?? 0),
-                'original_amount' => (int) ($validated['subscription_amount'] ?? 0),
-                'reference' => 'MANUAL-' . uniqid(),
+        $teacher = DB::transaction(function () use ($validated) {
+            $teacher = User::create([
+                ...$validated,
+                'role' => 'teacher',
             ]);
-        }
+
+            if ($teacher->plan_id) {
+                $duration = (int) ($validated['subscription_duration_days'] ?? 30);
+                $expiry = now()->addDays($duration);
+
+                $teacher->subscriptions()->create([
+                    'plan_id' => $teacher->plan_id,
+                    'status' => 'paid',
+                    'started_at' => now(),
+                    'ended_at' => $expiry,
+                    'method' => 'manual',
+                    'gateway' => 'admin',
+                    'amount' => (int) ($validated['subscription_amount'] ?? 0),
+                    'original_amount' => (int) ($validated['subscription_amount'] ?? 0),
+                    'reference' => 'MANUAL-' . uniqid(),
+                ]);
+            }
+
+            return $teacher;
+        });
 
         $this->forgetDirectoryCaches();
 
@@ -287,7 +291,7 @@ class TeacherController extends Controller
     {
         abort_unless($teacher->role === 'teacher', 404);
 
-        $subscription = $teacher->subscriptions()->where('status', 'paid')->latest()->first();
+        $subscription = $teacher->subscriptions()->where('status', 'paid')->latest('ended_at')->first();
 
         return view('admin.teachers.create', [
             'teacher' => $teacher,
@@ -317,49 +321,51 @@ class TeacherController extends Controller
             unset($validated['password']);
         }
 
-        $previousPlanId = $teacher->plan_id;
-        $teacher->update($validated);
+        DB::transaction(function () use ($teacher, $validated) {
+            $previousPlanId = $teacher->plan_id;
+            $teacher->update($validated);
 
-        // Only create/update subscription when plan changed, duration/amount explicitly provided,
-        // or the teacher has no paid subscription yet. Never wipe existing paid dates/amounts!
-        if ($teacher->plan_id) {
-            $existingSubscription = $teacher->subscriptions()
-                ->where('status', 'paid')
-                ->latest('ended_at')
-                ->first();
+            // Only create/update subscription when plan changed, duration/amount explicitly provided,
+            // or the teacher has no paid subscription yet. Never wipe existing paid dates/amounts!
+            if ($teacher->plan_id) {
+                $existingSubscription = $teacher->subscriptions()
+                    ->where('status', 'paid')
+                    ->latest('ended_at')
+                    ->first();
 
-            $planChanged = (int) $previousPlanId !== (int) $teacher->plan_id;
-            $durationProvided = filled($validated['subscription_duration_days'] ?? null);
-            $amountProvided = isset($validated['subscription_amount']) && $validated['subscription_amount'] !== null && $validated['subscription_amount'] !== '';
+                $planChanged = (int) $previousPlanId !== (int) $teacher->plan_id;
+                $durationProvided = filled($validated['subscription_duration_days'] ?? null);
+                $amountProvided = isset($validated['subscription_amount']) && $validated['subscription_amount'] !== null && $validated['subscription_amount'] !== '';
 
-            if (! $existingSubscription || $planChanged || $durationProvided || $amountProvided) {
-                $duration = $durationProvided
-                    ? (int) $validated['subscription_duration_days']
-                    : 30;
-                $amount = $amountProvided
-                    ? (int) $validated['subscription_amount']
-                    : (int) ($existingSubscription?->amount ?? 0);
+                if (! $existingSubscription || $planChanged || $durationProvided || $amountProvided) {
+                    $duration = $durationProvided
+                        ? (int) $validated['subscription_duration_days']
+                        : 30;
+                    $amount = $amountProvided
+                        ? (int) $validated['subscription_amount']
+                        : (int) ($existingSubscription?->amount ?? 0);
 
-                if ($existingSubscription && ! $planChanged && ! $durationProvided) {
-                    $existingSubscription->update([
-                        'amount' => $amount,
-                        'original_amount' => $amount,
-                    ]);
-                } else {
-                    $teacher->subscriptions()->create([
-                        'plan_id' => $teacher->plan_id,
-                        'status' => 'paid',
-                        'started_at' => now(),
-                        'ended_at' => now()->addDays($duration),
-                        'method' => 'manual',
-                        'gateway' => 'admin',
-                        'amount' => $amount,
-                        'original_amount' => $amount,
-                        'reference' => 'MANUAL-' . uniqid(),
-                    ]);
+                    if ($existingSubscription && ! $planChanged && ! $durationProvided) {
+                        $existingSubscription->update([
+                            'amount' => $amount,
+                            'original_amount' => $amount,
+                        ]);
+                    } else {
+                        $teacher->subscriptions()->create([
+                            'plan_id' => $teacher->plan_id,
+                            'status' => 'paid',
+                            'started_at' => now(),
+                            'ended_at' => now()->addDays($duration),
+                            'method' => 'manual',
+                            'gateway' => 'admin',
+                            'amount' => $amount,
+                            'original_amount' => $amount,
+                            'reference' => 'MANUAL-' . uniqid(),
+                        ]);
+                    }
                 }
             }
-        }
+        });
 
         $this->forgetDirectoryCaches();
 

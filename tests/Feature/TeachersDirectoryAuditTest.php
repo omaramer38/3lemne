@@ -287,3 +287,33 @@ test('expiring_soon uses MAX(ended_at) and revenue excludes future-dated payment
     $expiringFilter = $this->actingAs($admin)->get(route('admin.teachers.index', ['status' => 'expiring_soon']));
     expect($expiringFilter->viewData('teachers')->total())->toBe(0);
 });
+
+test('teacher edit form leaves duration and amount empty by default and renders Arabic', function () {
+    $admin = User::factory()->create(['role' => 'admin', 'locale' => 'ar']);
+    $plan = Plan::create([
+        'name' => 'Classic',
+        'price' => 400,
+        'duration_days' => 30,
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'status' => 'inactive',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'plan_id' => $plan->id]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.teachers.edit', $teacher))
+        ->assertOk()
+        ->assertSee('تعديل بيانات المدرس')
+        ->assertSee('الباقة والاشتراك اليدوي')
+        ->assertSee('Classic (غير نشط)')
+        ->assertSee('name="subscription_duration_days"', false)
+        ->assertSee('value=""', false);
+
+    // Create form keeps 30 default
+    $this->actingAs($admin)
+        ->get(route('admin.teachers.create'))
+        ->assertOk()
+        ->assertSee('إضافة مدرس')
+        ->assertSee('value="30"', false);
+});
