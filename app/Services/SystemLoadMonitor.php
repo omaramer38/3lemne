@@ -191,16 +191,13 @@ class SystemLoadMonitor
 
     public function isQuizPaused(): bool
     {
-        // 1. Config Check (Highest Priority — safe with php artisan config:cache)
+        // 1. Hard emergency pause via env/config always wins
         $envMode = config('app.quiz_mode');
         if ($envMode === 'paused') {
             return true;
         }
-        if ($envMode === 'normal') {
-            return false;
-        }
 
-        // 2. File Lock Check
+        // 2. Admin UI file lock overrides QUIZ_MODE=normal so emergency pause button always works
         $lockFile = storage_path('framework/quiz.lock');
         if (file_exists($lockFile)) {
             return true;
@@ -208,7 +205,6 @@ class SystemLoadMonitor
 
         // 3. Cache/Redis Check with FAIL-SAFE default
         try {
-            // Default to 'normal' if key not found (Fail-Open for small/medium installs)
             $cachedMode = Cache::get('system_quiz_mode', 'normal');
             return $cachedMode === 'paused';
         } catch (\Throwable $e) {

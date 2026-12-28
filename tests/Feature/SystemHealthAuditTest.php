@@ -110,6 +110,23 @@ test('pause and resume quiz endpoints invalidate system health caches', function
     expect($monitor->isQuizPaused())->toBeFalse();
 });
 
+test('admin pause button still pauses quizzes even when QUIZ_MODE=normal is configured', function () {
+    config(['app.quiz_mode' => 'normal']);
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $monitor = app(SystemLoadMonitor::class);
+    $monitor->setQuizMode('normal');
+
+    expect($monitor->isQuizPaused())->toBeFalse();
+
+    $this->actingAs($admin)->post(route('admin.system-health.pause'));
+    expect($monitor->isQuizPaused())->toBeTrue();
+
+    // Clean up lock file
+    $this->actingAs($admin)->post(route('admin.system-health.resume'));
+    expect($monitor->isQuizPaused())->toBeFalse();
+});
+
 test('pausing quizzes blocks logged-in portal students from starting a quiz and resuming allows it', function () {
     $admin = User::factory()->create(['role' => 'admin']);
     $teacher = User::factory()->create(['role' => 'teacher']);
