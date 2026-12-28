@@ -10,6 +10,11 @@ class SystemLoadControl
 {
     public function handle(Request $request, Closure $next)
     {
+        // Admin and active quiz emergency paths get top priority with zero latency-logging overhead
+        if ($this->isCriticalRoute($request)) {
+            return $next($request);
+        }
+
         $start = microtime(true);
         $monitor = app(SystemLoadMonitor::class);
 
@@ -33,9 +38,10 @@ class SystemLoadControl
 
     private function isCriticalRoute(Request $request): bool
     {
-        // Don't block active quiz takers or admin dashboard operations
-        return $request->is('q/*') ||
+        // Never add cache-write overhead to admin emergency controls or active quiz routes
+        return $request->is('admin') ||
                $request->is('admin/*') ||
+               $request->is('q/*') ||
                $request->routeIs('public.quizzes.*');
     }
 }

@@ -109,3 +109,62 @@ test('pause and resume quiz endpoints invalidate system health caches', function
 
     expect($monitor->isQuizPaused())->toBeFalse();
 });
+
+test('pausing quizzes blocks logged-in portal students from starting a quiz and resuming allows it', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = \App\Models\Subject::create([
+        'user_id' => $teacher->id,
+        'name' => 'Physics',
+    ]);
+    $student = \App\Models\Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'Omar Student',
+        'phone' => '01099999991',
+        'parents_phone' => '01099999992',
+        'password' => bcrypt('secret123'),
+    ]);
+    $subject->students()->attach($student->id);
+
+    $quiz = \App\Models\Quiz::create([
+        'subject_id' => $subject->id,
+        'user_id' => $teacher->id,
+        'title' => 'Midterm',
+        'start_time' => now()->subMinutes(5),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'is_active' => true,
+        'total_score' => 10,
+    ]);
+
+    // Pause quizzes as admin
+    $this->actingAs($admin)->post(route('admin.system-health.pause'));
+
+    // Portal student is blocked before any DB transaction / attempt creation
+    $this->actingAs($student, 'student')
+        ->from(route('student.quizzes.list', $subject))
+        ->post(route('quizzes.start', [$subject, $quiz]))
+        ->assertRedirect(route('student.quizzes.list', $subject))
+        ->assertSessionHas('error');
+
+    expect(\App\Models\QuizAttempt::count())->toBe(0);
+
+    // Resume quizzes as admin
+    $this->actingAs($admin)->post(route('admin.system-health.resume'));
+
+    // Portal student can now start the quiz
+    $this->actingAs($student, 'student')
+        ->post(route('quizzes.start', [$subject, $quiz]))
+        ->assertRedirect();
+
+    expect(\App\Models\QuizAttempt::count())->toBe(1);
+});
+
+test('SystemLoadControl skips latency cache writes on admin routes', function () {
+    Cache::flush();
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $this->actingAs($admin)->get(route('admin.system-health'))->assertOk();
+
+    expect(Cache::has('system_avg_latency_ms'))->toBeFalse();
+});

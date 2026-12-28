@@ -116,8 +116,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->group(function () {
             Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
             Route::get('/system-health', [\App\Http\Controllers\Admin\SystemHealthController::class, 'index'])->name('system-health');
-            Route::post('/system-health/pause-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'pauseQuizzes'])->middleware('throttle:10,1')->name('system-health.pause');
-            Route::post('/system-health/resume-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'resumeQuizzes'])->middleware('throttle:10,1')->name('system-health.resume');
+            Route::post('/system-health/pause-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'pauseQuizzes'])->name('system-health.pause');
+            Route::post('/system-health/resume-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'resumeQuizzes'])->name('system-health.resume');
             
             Route::get('/system-incidents', [\App\Http\Controllers\Admin\IncidentController::class, 'index'])->name('system-incidents.index');
             Route::get('/analytics/teachers', [\App\Http\Controllers\Admin\AnalyticsController::class, 'teachers'])->name('analytics.teachers');

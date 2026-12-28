@@ -54,16 +54,22 @@ class AppServiceProvider extends ServiceProvider
                 ]);
             }
 
-            $systemStatus = SystemLoadMonitor::STATUS_NORMAL;
-            $quizzesPaused = false;
-            try {
-                $monitor = app(SystemLoadMonitor::class);
-                $systemStatus = $monitor->getSystemLoadStatus();
-                $quizzesPaused = $monitor->isQuizPaused();
-            } catch (\Throwable $e) {
-                Log::warning('Failed to load system status for admin layout.', [
-                    'error' => $e->getMessage(),
-                ]);
+            $viewData = $view->getData();
+            $systemStatus = $viewData['systemStatus'] ?? $viewData['healthDto']->status ?? null;
+            $quizzesPaused = $viewData['quizzesPaused'] ?? $viewData['isQuizPaused'] ?? null;
+
+            if ($systemStatus === null || $quizzesPaused === null) {
+                try {
+                    $monitor = app(SystemLoadMonitor::class);
+                    $systemStatus ??= $monitor->getSystemLoadStatus();
+                    $quizzesPaused ??= $monitor->isQuizPaused();
+                } catch (\Throwable $e) {
+                    $systemStatus ??= SystemLoadMonitor::STATUS_NORMAL;
+                    $quizzesPaused ??= false;
+                    Log::warning('Failed to load system status for admin layout.', [
+                        'error' => $e->getMessage(),
+                    ]);
+                }
             }
 
             $view->with([

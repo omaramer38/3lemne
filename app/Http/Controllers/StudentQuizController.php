@@ -180,6 +180,10 @@ class StudentQuizController extends Controller
 
     public function start(Subject $subject, Quiz $quiz)
     {
+        if (app(\App\Services\SystemLoadMonitor::class)->isQuizPaused()) {
+            return back()->with('error', __('System is currently under high load. Please try again later.'));
+        }
+
         $student = $this->authorizedStudentForQuizSubject($subject, $quiz);
         $student->loadMissing('subjects');
 
