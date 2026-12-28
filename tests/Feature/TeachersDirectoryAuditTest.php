@@ -183,3 +183,107 @@ test('updateLocale rejects non-teacher users with 404', function () {
         ->patch(route('admin.teachers.updateLocale', $otherAdmin), ['locale' => 'ar'])
         ->assertNotFound();
 });
+
+test('deleting a teacher reassigns shared students so cascadeOnDelete does not wipe them from other teachers', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher1 = User::factory()->create(['role' => 'teacher']);
+    $teacher2 = User::factory()->create(['role' => 'teacher']);
+
+    $sub1 = Subject::create(['user_id' => $teacher1->id, 'name' => 'Physics']);
+    $sub2 = Subject::create(['user_id' => $teacher2->id, 'name' => 'Math']);
+
+    $sharedStudent = Student::create([
+        'user_id' => $teacher1->id,
+        'full_name' => 'Shared Kid',
+        'phone' => '01077777771',
+        'parents_phone' => '01077777772',
+    ]);
+    $sub1->students()->attach($sharedStudent->id);
+    $sub2->students()->attach($sharedStudent->id);
+
+    $this->actingAs($admin)
+        ->delete(route('admin.teachers.destroy', $teacher1))
+        ->assertRedirect(route('admin.teachers.index'));
+
+    // Teacher 1 is deleted, but the shared student MUST survive and belong to Teacher 2!
+    expect(User::find($teacher1->id))->toBeNull();
+    $survived = Student::find($sharedStudent->id);
+    expect($survived)->not->toBeNull();
+    expect($survived->user_id)->toBe($teacher2->id);
+    expect($sub2->students()->where('students.id', $sharedStudent->id)->exists())->toBeTrue();
+});
+
+test('expiring_soon uses MAX(ended_at) and revenue excludes future-dated payments', function () {
+    Cache::flush();
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $plan = Plan::create([
+        'name' => 'Pro',
+        'price' => 500,
+        'duration_days' => 30,
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'status' => 'active',
+    ]);
+
+    $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'plan_id' => $plan->id]);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'Biology']);
+    $student = Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'Sara',
+        'phone' => '01088888881',
+        'parents_phone' => '01088888882',
+    ]);
+
+    // Old subscription ending in 2 days, PLUS renewed subscription ending in 35 days
+    Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'status' => 'paid',
+        'started_at' => now()->subDays(28),
+        'ended_at' => now()->addDays(2),
+        'amount' => 500,
+        'original_amount' => 500,
+        'discount_amount' => 0,
+        'method' => 'manual',
+    ]);
+    Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'status' => 'paid',
+        'started_at' => now()->addDays(2),
+        'ended_at' => now()->addDays(35),
+        'amount' => 500,
+        'original_amount' => 500,
+        'discount_amount' => 0,
+        'method' => 'manual',
+    ]);
+
+    // One valid payment today + one future payment next month
+    StudentPayment::create([
+        'student_id' => $student->id,
+        'subject_id' => $subject->id,
+        'amount' => 250,
+        'paid_at' => now(),
+        'method' => 'cash',
+    ]);
+    StudentPayment::create([
+        'student_id' => $student->id,
+        'subject_id' => $subject->id,
+        'amount' => 999,
+        'paid_at' => now()->addDays(2),
+        'method' => 'cash',
+    ]);
+
+    $response = $this->actingAs($admin)->get(route('admin.teachers.index'));
+    $response->assertOk();
+
+    // Renewed teacher MUST NOT count as expiring_soon
+    expect($response->viewData('overview')['expiring_soon'])->toBe(0);
+    // Future payment (999) MUST NOT count in current month revenue
+    expect($response->viewData('teachers')->first()->current_month_revenue)->toBe(250.0);
+
+    $expiringFilter = $this->actingAs($admin)->get(route('admin.teachers.index', ['status' => 'expiring_soon']));
+    expect($expiringFilter->viewData('teachers')->total())->toBe(0);
+});

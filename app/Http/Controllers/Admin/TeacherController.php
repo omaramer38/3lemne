@@ -9,6 +9,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class TeacherController extends Controller
@@ -41,14 +42,19 @@ class TeacherController extends Controller
                 )
                 ->first();
 
-            $expiringSoonCount = DB::table('subscriptions')
-                ->join('users', 'users.id', '=', 'subscriptions.user_id')
-                ->where('users.role', 'teacher')
-                ->where('subscriptions.status', 'paid')
-                ->whereNull('subscriptions.deleted_at')
-                ->whereBetween('subscriptions.ended_at', [$nowStr, $soonStr])
-                ->distinct('subscriptions.user_id')
-                ->count('subscriptions.user_id');
+            $expiringSoonCount = DB::query()
+                ->fromSub(
+                    DB::table('subscriptions')
+                        ->join('users', 'users.id', '=', 'subscriptions.user_id')
+                        ->where('users.role', 'teacher')
+                        ->where('subscriptions.status', 'paid')
+                        ->whereNull('subscriptions.deleted_at')
+                        ->selectRaw('subscriptions.user_id, MAX(subscriptions.ended_at) as max_ended_at')
+                        ->groupBy('subscriptions.user_id')
+                        ->havingRaw('MAX(subscriptions.ended_at) BETWEEN ? AND ?', [$nowStr, $soonStr]),
+                    'expiring_teachers'
+                )
+                ->count();
 
             return [
                 'total'         => (int) ($statusAgg->total_count ?? 0),
@@ -86,14 +92,14 @@ class TeacherController extends Controller
                         ->whereNull('subscriptions.deleted_at');
                 });
         } elseif ($status === 'expiring_soon') {
-            $query->whereExists(function ($subQuery) use ($nowStr, $soonStr) {
-                $subQuery->select(DB::raw(1))
-                    ->from('subscriptions')
-                    ->whereColumn('subscriptions.user_id', 'users.id')
-                    ->where('subscriptions.status', 'paid')
-                    ->whereNull('subscriptions.deleted_at')
-                    ->whereBetween('subscriptions.ended_at', [$nowStr, $soonStr]);
-            });
+            $expiringIdsSub = DB::table('subscriptions')
+                ->where('status', 'paid')
+                ->whereNull('deleted_at')
+                ->selectRaw('user_id, MAX(ended_at) as max_ended_at')
+                ->groupBy('user_id')
+                ->havingRaw('MAX(ended_at) BETWEEN ? AND ?', [$nowStr, $soonStr]);
+
+            $query->whereIn('users.id', DB::query()->fromSub($expiringIdsSub, 'exp_ids')->select('user_id'));
         } elseif ($status === 'expired') {
             $query->whereExists(function ($subQuery) use ($nowStr) {
                 $subQuery->select(DB::raw(1))
@@ -170,12 +176,12 @@ class TeacherController extends Controller
                 $playlistCounts[(int) $row->teacher_id] = (int) $row->total;
             }
 
-            // 3. Current month revenue (cross-DB safe, using PHP Carbon startOfMonth)
-            $sumMonth = function (string $table) use ($teacherIds, $monthStartStr, &$revenueByTeacher): void {
+            // 3. Current month revenue up to NOW (cross-DB safe, excludes future-dated payments)
+            $sumMonth = function (string $table) use ($teacherIds, $monthStartStr, $nowStr, &$revenueByTeacher): void {
                 $rows = DB::table($table)
                     ->join('subjects', 'subjects.id', '=', "{$table}.subject_id")
                     ->whereIn('subjects.user_id', $teacherIds)
-                    ->where("{$table}.paid_at", '>=', $monthStartStr)
+                    ->whereBetween("{$table}.paid_at", [$monthStartStr, $nowStr])
                     ->selectRaw("subjects.user_id as teacher_id, COALESCE(SUM({$table}.amount), 0) as total")
                     ->groupBy('subjects.user_id')
                     ->get();
@@ -379,14 +385,52 @@ class TeacherController extends Controller
     {
         abort_unless($teacher->role === 'teacher', 404);
 
-        DB::transaction(function () use ($teacher) {
+        $publicFilesToDelete = [];
+        $localFilesToDelete = [];
+
+        DB::transaction(function () use ($teacher, &$publicFilesToDelete, &$localFilesToDelete) {
             foreach ($teacher->subjects as $subject) {
-                $materialIds = $subject->materials()->pluck('id');
+                $materials = $subject->materials()->get(['id', 'file_path']);
+                $materialIds = $materials->pluck('id');
                 if ($materialIds->isNotEmpty()) {
                     DB::table('video_views')->whereIn('material_id', $materialIds)->delete();
                 }
 
+                foreach ($materials as $material) {
+                    if (! empty($material->file_path) && ! str_starts_with($material->file_path, 'http')) {
+                        $publicFilesToDelete[] = $material->file_path;
+                        $localFilesToDelete[] = $material->file_path;
+                    }
+                }
                 $subject->materials()->delete();
+
+                // Collect assignment attachment & submission file paths before deleting subject
+                if (DB::getSchemaBuilder()->hasTable('assignments')) {
+                    $assignmentRows = DB::table('assignments')
+                        ->where('subject_id', $subject->id)
+                        ->get(['id', 'attachment_path']);
+                    $assignmentIds = $assignmentRows->pluck('id')->all();
+
+                    foreach ($assignmentRows as $row) {
+                        if (! empty($row->attachment_path)) {
+                            $publicFilesToDelete[] = $row->attachment_path;
+                            $localFilesToDelete[] = $row->attachment_path;
+                        }
+                    }
+
+                    if (! empty($assignmentIds) && DB::getSchemaBuilder()->hasTable('assignment_submissions')) {
+                        $submissionPaths = DB::table('assignment_submissions')
+                            ->whereIn('assignment_id', $assignmentIds)
+                            ->whereNotNull('file_path')
+                            ->pluck('file_path')
+                            ->all();
+
+                        foreach ($submissionPaths as $path) {
+                            $publicFilesToDelete[] = $path;
+                            $localFilesToDelete[] = $path;
+                        }
+                    }
+                }
 
                 foreach ($subject->playlists as $playlist) {
                     $playlist->students()->detach();
@@ -415,10 +459,42 @@ class TeacherController extends Controller
                 $subject->delete();
             }
 
+            // Reassign shared students (including soft-deleted) who are still enrolled with another teacher
+            // so ON DELETE CASCADE on students.user_id NEVER wipes them from other teachers!
+            $sharedStudents = DB::table('students')
+                ->where('students.user_id', $teacher->id)
+                ->join('student_subjects', 'student_subjects.student_id', '=', 'students.id')
+                ->join('subjects', 'subjects.id', '=', 'student_subjects.subject_id')
+                ->where('subjects.user_id', '!=', $teacher->id)
+                ->selectRaw('students.id as student_id, MIN(subjects.user_id) as new_owner_id')
+                ->groupBy('students.id')
+                ->get();
+
+            $idsByNewOwner = [];
+            foreach ($sharedStudents as $row) {
+                $idsByNewOwner[(int) $row->new_owner_id][] = (int) $row->student_id;
+            }
+            foreach ($idsByNewOwner as $newOwnerId => $studentIds) {
+                DB::table('students')
+                    ->whereIn('id', $studentIds)
+                    ->update(['user_id' => $newOwnerId]);
+            }
+
+            // Delete only standalone students who are not enrolled in any other subjects
             $teacher->students()->whereDoesntHave('subjects')->delete();
             $teacher->subscriptions()->delete();
             $teacher->delete();
         });
+
+        // Batch-clean orphan files from storage after DB commit
+        $publicFilesToDelete = array_values(array_unique($publicFilesToDelete));
+        $localFilesToDelete = array_values(array_unique($localFilesToDelete));
+        if (! empty($publicFilesToDelete)) {
+            Storage::disk('public')->delete($publicFilesToDelete);
+        }
+        if (! empty($localFilesToDelete)) {
+            Storage::disk('local')->delete($localFilesToDelete);
+        }
 
         $this->forgetDirectoryCaches();
 
