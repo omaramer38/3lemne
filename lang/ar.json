@@ -850,5 +850,7 @@
     "Trigger Signal:": "إشارة الرصد:",
     "View Trigger Details & Auto-Action": "عرض تفاصيل الرصد والإجراء التلقائي",
     "Open": "مفتوح",
-    "Resolved": "تم الحل"
+    "Resolved": "تم الحل",
+    "Compared to:": "مقارنة بـ:",
+    "New": "جديد"
 }
