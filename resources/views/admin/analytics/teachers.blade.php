@@ -5,28 +5,143 @@
         $isRtl = app()->getLocale() === 'ar';
         $textStart = $isRtl ? 'text-right' : 'text-left';
         $textEnd = $isRtl ? 'text-left' : 'text-right';
-    @endphp
-    <div class="space-y-8 animate-in fade-in duration-500">
 
-        <!-- Refined Header -->
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        $ovDelta = $overview['revenue_delta_pct'];
+        $ovDiff = $overview['revenue_diff'];
+        $ovState = match (true) {
+            $ovDelta === null => 'new',
+            $ovDelta > 0 => 'up',
+            $ovDelta < 0 => 'down',
+            default => 'flat',
+        };
+        $ovColor = match ($ovState) {
+            'up', 'new' => 'text-emerald-600 dark:text-emerald-400',
+            'down' => 'text-rose-600 dark:text-rose-400',
+            default => 'text-slate-500 dark:text-slate-400',
+        };
+
+        $maxTrendRev = max(1, (float) collect($trendSeries)->max('revenue'));
+        $maxTrendStudents = max(1, (int) collect($trendSeries)->max('students'));
+    @endphp
+    <div class="space-y-6 animate-in fade-in duration-500">
+
+        <!-- Refined Header + Period Switcher -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
                 <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{{ __('Performance Analytics') }}</h1>
-                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{{ __('Comparative analysis of instructor performance and fiscal growth.') }}</p>
+                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{{ __('Revenue includes both subject payments and playlist payments.') }}</p>
             </div>
-            <div class="flex flex-col items-start md:items-end gap-1 px-5 py-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-xl shadow-sm shrink-0">
-                <div class="flex items-center gap-2">
-                    <i data-lucide="calendar" class="w-4 h-4 text-indigo-500"></i>
-                    <span class="text-sm font-bold text-slate-700 dark:text-slate-300">{{ $periodLabel }}</span>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <!-- Period Selector -->
+                <div class="inline-flex items-center rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1 shadow-sm">
+                    @foreach (['1m' => __('1 Month'), '3m' => __('3 Months'), '6m' => __('6 Months')] as $pKey => $pLabel)
+                        <a href="{{ route('admin.analytics.teachers', array_filter(['period' => $pKey, 'search' => $search ?: null, 'sort' => $sort, 'filter' => $filter])) }}"
+                           class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all {{ $period === $pKey ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800' }}">
+                            {{ $pLabel }}
+                        </a>
+                    @endforeach
                 </div>
-                <span class="text-[11px] font-medium text-slate-400">{{ __('Compared to:') }} {{ $lastPeriodLabel }}</span>
+
+                <div class="flex flex-col items-start lg:items-end gap-0.5 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm shrink-0">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="calendar" class="w-4 h-4 text-indigo-500"></i>
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-300">{{ $periodLabel }}</span>
+                    </div>
+                    <span class="text-[11px] font-medium text-slate-400">{{ __('Compared to:') }} {{ $lastPeriodLabel }}</span>
+                </div>
             </div>
         </div>
 
-        <!-- Filter Lab -->
+        <!-- 4 Summary KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="premium-card p-5 bg-white">
+                <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Total Period Revenue') }}</p>
+                <p class="text-2xl font-bold text-slate-900 dark:text-white mt-2">
+                    {{ number_format($overview['total_current_revenue']) }} <span class="text-xs font-bold text-slate-400">{{ __('EGP') }}</span>
+                </p>
+                <p class="text-[11px] text-slate-400 mt-1">{{ __('Previous:') }} {{ number_format($overview['total_last_revenue']) }} {{ __('EGP') }}</p>
+            </div>
+
+            <div class="premium-card p-5 bg-white">
+                <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Revenue Difference') }}</p>
+                <p class="text-2xl font-bold mt-2 {{ $ovColor }}">
+                    <span dir="ltr" class="inline-block">{{ $ovDiff > 0 ? '+' : '' }}{{ number_format($ovDiff) }}</span>
+                    <span class="text-xs font-bold">{{ __('EGP') }}</span>
+                </p>
+                <p class="text-[11px] font-bold mt-1 {{ $ovColor }}">
+                    @if($ovState === 'new')
+                        {{ __('New') }}
+                    @elseif($ovState === 'flat')
+                        0%
+                    @else
+                        <span dir="ltr" class="inline-block">{{ $ovState === 'up' ? '+' : '' }}{{ $ovDelta }}%</span>
+                    @endif
+                </p>
+            </div>
+
+            <div class="premium-card p-5 bg-white">
+                <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Teachers with Revenue') }}</p>
+                <p class="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-2">{{ number_format($overview['teachers_with_revenue']) }}</p>
+                <p class="text-[11px] text-slate-400 mt-1">{{ __('Generated income this period') }}</p>
+            </div>
+
+            <div class="premium-card p-5 bg-white">
+                <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('New Students') }}</p>
+                <p class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-2">{{ number_format($overview['total_new_students']) }}</p>
+                <p class="text-[11px] text-slate-400 mt-1">{{ __('Added in selected period') }}</p>
+            </div>
+        </div>
+
+        <!-- Monthly Trend Chart (only shown for multi-month views 3m / 6m) -->
+        @if(count($trendSeries) > 1)
+            <div class="premium-card p-5 bg-white">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+                    <h2 class="text-sm font-bold text-slate-900 dark:text-white">{{ __('Monthly Revenue & New Students Trend') }}</h2>
+                    <div class="flex items-center gap-4 text-[11px] font-bold">
+                        <span class="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
+                            <span class="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block"></span>
+                            {{ __('Revenue') }}
+                        </span>
+                        <span class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                            <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span>
+                            {{ __('New Students') }}
+                        </span>
+                    </div>
+                </div>
+
+                <div class="grid gap-3 items-end" style="grid-template-columns: repeat({{ count($trendSeries) }}, minmax(0, 1fr));">
+                    @foreach($trendSeries as $bucket)
+                        @php
+                            $revPct = $bucket['revenue'] > 0 ? max(8, round(($bucket['revenue'] / $maxTrendRev) * 100)) : 2;
+                            $stuPct = $bucket['students'] > 0 ? max(8, round(($bucket['students'] / $maxTrendStudents) * 100)) : 2;
+                        @endphp
+                        <div class="flex flex-col items-center gap-2">
+                            <div class="flex items-end justify-center gap-1.5 w-full" style="height: 110px;">
+                                <div title="{{ number_format($bucket['revenue']) }} {{ __('EGP') }}"
+                                     class="w-4 sm:w-6 rounded-t-md bg-indigo-500 transition-all duration-300"
+                                     style="height: {{ $revPct }}%;"></div>
+                                <div title="{{ number_format($bucket['students']) }} {{ __('Students') }}"
+                                     class="w-4 sm:w-6 rounded-t-md bg-emerald-500 transition-all duration-300"
+                                     style="height: {{ $stuPct }}%;"></div>
+                            </div>
+                            <div class="text-center leading-tight">
+                                <p class="text-[10px] font-bold text-slate-600 dark:text-slate-300">{{ $bucket['label'] }}</p>
+                                <p class="text-[9px] text-indigo-600 dark:text-indigo-400 font-semibold">{{ number_format($bucket['revenue']) }}</p>
+                                <p class="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold">+{{ number_format($bucket['students']) }}</p>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+
+        <!-- Filter & Sort Lab -->
         <div class="premium-card p-4">
             <form action="{{ route('admin.analytics.teachers') }}" method="GET" class="flex flex-wrap items-center gap-3">
-                <div class="relative flex-1 min-w-[220px] max-w-md group">
+                <input type="hidden" name="period" value="{{ $period }}">
+
+                <div class="relative flex-1 min-w-[200px] max-w-md group">
                     <div class="absolute inset-y-0 {{ $isRtl ? 'right-3' : 'left-3' }} flex items-center text-slate-500 pointer-events-none">
                         <i data-lucide="search" class="w-4 h-4"></i>
                     </div>
@@ -35,8 +150,28 @@
                         class="w-full {{ $isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4' }} py-2.5 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 transition-premium placeholder-slate-500 text-slate-900 dark:text-white"
                         placeholder="{{ __('Search by instructor name...') }}">
                 </div>
-                @if($search !== '')
-                    <a href="{{ route('admin.analytics.teachers') }}" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 transition-premium">
+
+                <select name="filter" onchange="this.form.submit()" aria-label="{{ __('Filter') }}"
+                    class="py-2.5 px-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500">
+                    <option value="all" @selected($filter === 'all')>{{ __('All Teachers') }}</option>
+                    <option value="with_revenue" @selected($filter === 'with_revenue')>{{ __('With Revenue') }}</option>
+                    <option value="no_revenue" @selected($filter === 'no_revenue')>{{ __('No Revenue') }}</option>
+                </select>
+
+                <select name="sort" onchange="this.form.submit()" aria-label="{{ __('Sort') }}"
+                    class="py-2.5 px-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-indigo-500">
+                    <option value="revenue_desc" @selected($sort === 'revenue_desc')>{{ __('Highest Revenue') }}</option>
+                    <option value="revenue_asc" @selected($sort === 'revenue_asc')>{{ __('Lowest Revenue') }}</option>
+                    <option value="students_desc" @selected($sort === 'students_desc')>{{ __('Most New Students') }}</option>
+                    <option value="name_asc" @selected($sort === 'name_asc')>{{ __('Name') }}</option>
+                </select>
+
+                <button type="submit" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-premium">
+                    {{ __('Apply') }}
+                </button>
+
+                @if($search !== '' || $filter !== 'all' || $sort !== 'revenue_desc')
+                    <a href="{{ route('admin.analytics.teachers', ['period' => $period]) }}" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 transition-premium">
                         {{ __('Reset Filters') }}
                     </a>
                 @endif
@@ -51,10 +186,10 @@
                         <tr>
                             <th class="px-4 sm:px-8 py-4 text-[10px] font-bold uppercase tracking-wider {{ $textStart }}">{{ __('Instructor') }}</th>
                             <th class="px-4 sm:px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Total Students') }}</th>
-                            <th class="px-4 sm:px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Growth') }}</th>
+                            <th class="px-4 sm:px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('New Students') }}</th>
                             <th class="px-4 sm:px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Previous') }}</th>
                             <th class="px-4 sm:px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Current Revenue') }}</th>
-                            <th class="px-4 sm:px-8 py-4 text-[10px] font-bold uppercase tracking-wider {{ $textEnd }}">{{ __('Performance') }}</th>
+                            <th class="px-4 sm:px-8 py-4 text-[10px] font-bold uppercase tracking-wider {{ $textEnd }}">{{ __('Revenue Change') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-50 dark:divide-slate-800">
@@ -98,15 +233,15 @@
                             @endphp
                             <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/20 transition-premium">
                                 <td class="px-4 sm:px-8 py-5">
-                                    <div class="flex items-center gap-3 min-w-0">
-                                        <div class="w-10 h-10 shrink-0 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold text-sm">
+                                    <a href="{{ route('admin.teachers.edit', $teacher) }}" class="flex items-center gap-3 min-w-0 group no-underline">
+                                        <div class="w-10 h-10 shrink-0 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white transition-premium flex items-center justify-center font-bold text-sm">
                                             {{ mb_strtoupper(mb_substr($teacher->name, 0, 1)) }}
                                         </div>
                                         <div class="min-w-0">
-                                            <p class="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">{{ $teacher->name }}</p>
+                                            <p class="text-sm font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-premium leading-tight truncate">{{ $teacher->name }}</p>
                                             <p class="text-[11px] text-slate-400 truncate">{{ $teacher->email }}</p>
                                         </div>
-                                    </div>
+                                    </a>
                                 </td>
                                 <td class="px-4 sm:px-6 py-5 text-center">
                                     <span class="text-lg font-bold text-slate-900 dark:text-white">{{ number_format($teacher->students_count) }}</span>

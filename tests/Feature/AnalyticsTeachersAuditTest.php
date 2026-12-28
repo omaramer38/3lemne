@@ -85,8 +85,10 @@ test('teacher analytics eliminates N+1 queries, counts shared students, and show
         ->assertSee('أ') // Arabic mb_substr safe
         ->assertSee('م');
 
-    // Constant small query count even with 10 teachers (previously 71+ queries!)
-    expect($queryCount)->toBeLessThanOrEqual(12);
+    // Warm overview cache check + constant small query count even with 10 teachers (previously 71+ queries!)
+    expect($queryCount)->toBeLessThanOrEqual(20);
+    expect($response->viewData('overview')['total_current_revenue'])->toBe(600.0);
+    expect($response->viewData('overview')['teachers_with_revenue'])->toBe(1);
 
     $teachers = $response->viewData('teachers');
     $a = $teachers->firstWhere('id', $teacherA->id);
@@ -101,14 +103,45 @@ test('teacher analytics eliminates N+1 queries, counts shared students, and show
     expect($a->revenue_change)->toBeNull(); // Undefined growth from 0 -> "New"
     expect($b->revenue_change)->toBe(0.0);  // Neutral flat 0%
 
+    // Filter: with_revenue returns only Teacher A
+    $withRev = $this->actingAs($admin)->get(route('admin.analytics.teachers', ['filter' => 'with_revenue']));
+    $withRev->assertOk();
+    expect($withRev->viewData('teachers')->total())->toBe(1);
+    expect($withRev->viewData('teachers')->first()->id)->toBe($teacherA->id);
+
+    // Filter: no_revenue excludes Teacher A
+    $noRev = $this->actingAs($admin)->get(route('admin.analytics.teachers', ['filter' => 'no_revenue']));
+    $noRev->assertOk();
+    expect($noRev->viewData('teachers')->total())->toBe(9);
+
+    // Multi-month trend (3m) renders 3 monthly trend buckets
+    $threeMonth = $this->actingAs($admin)->get(route('admin.analytics.teachers', ['period' => '3m']));
+    $threeMonth->assertOk()->assertSee('اتجاه الإيراد والطلاب الجدد شهرياً');
+    expect(count($threeMonth->viewData('trendSeries')))->toBe(3);
+
     Carbon::setTestNow();
 });
 
-test('teacher analytics validates search length max 100', function () {
+test('teacher analytics validates search, period, sort, and filter inputs', function () {
     $admin = User::factory()->create(['role' => 'admin']);
 
     $this->actingAs($admin)
         ->from(route('admin.analytics.teachers'))
         ->get(route('admin.analytics.teachers', ['search' => str_repeat('a', 101)]))
         ->assertSessionHasErrors('search');
+
+    $this->actingAs($admin)
+        ->from(route('admin.analytics.teachers'))
+        ->get(route('admin.analytics.teachers', ['period' => '99m']))
+        ->assertSessionHasErrors('period');
+
+    $this->actingAs($admin)
+        ->from(route('admin.analytics.teachers'))
+        ->get(route('admin.analytics.teachers', ['sort' => 'hacked']))
+        ->assertSessionHasErrors('sort');
+
+    $this->actingAs($admin)
+        ->from(route('admin.analytics.teachers'))
+        ->get(route('admin.analytics.teachers', ['filter' => 'invalid']))
+        ->assertSessionHasErrors('filter');
 });
