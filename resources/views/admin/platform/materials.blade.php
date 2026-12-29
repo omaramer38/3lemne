@@ -109,14 +109,14 @@
                         </div>
                         <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
                             aria-label="{{ __('Search file name or instructor...') }}"
-                            class="w-full ps-10 pe-4 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 42px;"
+                            class="w-full ps-10 pe-4 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem;"
                             placeholder="{{ __('Search file name or instructor...') }}">
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         <button type="submit"
                             class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
-                            style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); height: 42px;">
+                            style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 44px;">
                             <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
                             <span>{{ __('Filter') }}</span>
                         </button>
@@ -125,7 +125,7 @@
                                 title="{{ __('Clear Filters') }}"
                                 aria-label="{{ __('Clear Filters') }}"
                                 class="inline-flex items-center justify-center rounded-xl transition-premium hover:opacity-90 shrink-0"
-                                style="background: var(--danger-soft); border: 1px solid color-mix(in srgb, #f43f5e 25%, transparent); color: #e11d48; width: 42px; height: 42px;">
+                                style="background: var(--danger-soft); border: 1px solid color-mix(in srgb, #f43f5e 25%, transparent); color: #e11d48; width: 44px; height: 44px;">
                                 <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
                             </a>
                         @endif
@@ -134,8 +134,8 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <select name="teacher_id" aria-label="{{ __('Instructor') }}"
-                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
+                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
                         <option value="">{{ __('All Instructors') }}</option>
                         @foreach($teachers as $teacher)
                             <option value="{{ $teacher->id }}" @selected((string) request('teacher_id') === (string) $teacher->id)>
@@ -145,8 +145,8 @@
                     </select>
 
                     <select name="type" aria-label="{{ __('All Formats') }}"
-                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
+                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
                         <option value="">{{ __('All Formats') }}</option>
                         <option value="bunny_video" @selected(request('type') === 'bunny_video')>{{ __('Protected Video (Bunny)') }}</option>
                         <option value="youtube_video" @selected(request('type') === 'youtube_video')>{{ __('Regular Video (YouTube)') }}</option>
@@ -155,16 +155,16 @@
                     </select>
 
                     <select name="status" aria-label="{{ __('Status') }}"
-                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
+                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
                         <option value="">{{ __('All Statuses') }}</option>
                         <option value="active" @selected(request('status') === 'active')>{{ __('Active') }}</option>
                         <option value="disabled" @selected(request('status') === 'disabled')>{{ __('Disabled') }}</option>
                     </select>
 
                     <select name="sort" aria-label="{{ __('Sort By') }}"
-                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
+                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
                         <option value="latest" @selected($sort === 'latest')>{{ __('Latest') }}</option>
                         <option value="largest" @selected($sort === 'largest')>{{ __('Largest Size') }}</option>
                         <option value="most_viewed" @selected($sort === 'most_viewed')>{{ __('Most Viewed') }}</option>
