@@ -181,6 +181,10 @@ class Student extends Authenticatable
             return false;
         }
 
+        if ($material->isBunnyVideo() && $material->video_status !== 'ready') {
+            return false;
+        }
+
         if ($material->playlist) {
             return $this->canAccessPlaylist($material->playlist);
         }

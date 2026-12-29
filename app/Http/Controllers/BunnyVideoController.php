@@ -161,7 +161,7 @@ class BunnyVideoController extends Controller
         $material->update([
             'file_path' => $upload['video_id'],
             'external_video_id' => $upload['video_id'],
-            'is_active' => true,
+            'is_active' => false,
         ]);
 
         return response()->json([
@@ -188,16 +188,16 @@ class BunnyVideoController extends Controller
 
         $details = $this->bunnyStream->getVideoDetails($material->external_video_id);
 
-        if (! $details) {
+        if (! $details || (int) $details['storage_bytes'] <= 0) {
             return response()->json([
                 'message' => app()->getLocale() === 'ar'
-                    ? 'تعذر التحقق من حجم الفيديو الفعلي من سيرفر Bunny حالياً. يرجى إعادة المحاولة بعد قليل.'
-                    : 'Could not verify the actual video size from Bunny Stream right now. Please retry shortly.',
+                    ? 'جاري تجهيز الفيديو والتحقق من حجمه الفعلي من سيرفر Bunny. يرجى إعادة المحاولة بعد قليل.'
+                    : 'Video is still processing or actual size is not available from Bunny Stream yet. Please retry shortly.',
             ], 503);
         }
 
         $oldSize = (int) $material->file_size_bytes;
-        $newSize = $details['storage_bytes'] > 0 ? $details['storage_bytes'] : $oldSize;
+        $newSize = (int) $details['storage_bytes'];
         $teacher = Auth::user()->loadMissing('plan');
         $storageLimitBytes = (int) ($teacher->plan?->video_storage_limit_bytes ?? 0);
         $period = TeacherVideoUsage::currentPeriod();
@@ -246,6 +246,7 @@ class BunnyVideoController extends Controller
                 'video_duration_seconds' => $details['duration_seconds'],
                 'file_size_bytes' => $newSize,
                 'video_status' => 'ready',
+                'is_active' => true,
             ]);
 
             if ($delta !== 0) {

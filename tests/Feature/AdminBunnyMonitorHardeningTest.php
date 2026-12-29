@@ -416,3 +416,71 @@ it('fails closed in completeUpload when Bunny metadata API fails and marks delet
     expect($oversized->fresh()->is_active)->toBeFalse();
     expect($oversized->fresh()->video_status)->toBe('rejected_quota_delete_pending');
 });
+
+it('keeps Bunny videos inactive when storageSize is zero and blocks student playback until ready', function () {
+    $plan = Plan::create([
+        'name' => 'باقة محمية 3',
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'has_protected_video' => true,
+        'video_storage_gb' => 5,
+        'video_bandwidth_gb' => 100,
+        'price' => 300,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'plan_id' => $plan->id, 'status' => 'active']);
+    \App\Models\Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 300,
+        'method' => 'cash',
+        'status' => 'paid',
+        'started_at' => now()->subDay(),
+        'ended_at' => now()->addDays(29),
+    ]);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'أحياء']);
+    $student = \App\Models\Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'طالب اختبار',
+        'phone' => '01099990001',
+    ]);
+    $subject->students()->attach($student->id);
+    \App\Models\StudentPayment::create([
+        'user_id' => $teacher->id,
+        'student_id' => $student->id,
+        'subject_id' => $subject->id,
+        'type' => 'monthly',
+        'amount' => 200,
+        'paid_at' => now(),
+    ]);
+
+    $pendingVideo = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'فيديو صفر حجم',
+        'file_path' => 'vid-zero-size',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'vid-zero-size',
+        'file_size_bytes' => 50 * 1024 * 1024,
+        'video_status' => 'pending',
+        'is_active' => true, // even if forced true, pending must NOT be watchable
+    ]);
+
+    expect($student->canWatchMaterial($pendingVideo))->toBeFalse();
+
+    Http::fake([
+        'https://video.bunnycdn.com/library/848821/videos/vid-zero-size' => Http::response([
+            'length' => 120,
+            'storageSize' => 0,
+            'status' => 2,
+        ], 200),
+    ]);
+
+    $this->actingAs($teacher)
+        ->postJson(route('materials.bunny.complete', $pendingVideo))
+        ->assertStatus(503);
+
+    expect($pendingVideo->fresh()->video_status)->toBe('pending');
+});
