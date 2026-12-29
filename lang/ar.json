@@ -927,5 +927,14 @@
     "Unknown Student": "طالب غير معروف",
     "Back to Students": "العودة لسجل الطلاب",
     "Deleted Quiz": "اختبار محذوف",
-    "N/A": "غير متوفر"
+    "N/A": "غير متوفر",
+    "Completed": "مكتمل",
+    "Timed Out": "انتهى الوقت",
+    "Grading": "قيد التصحيح",
+    "Absent": "غائب",
+    "In Progress": "قيد التنفيذ",
+    "No subjects enrolled yet.": "لا توجد مواد مسجل بها الطالب حالياً.",
+    "No quiz attempts yet.": "لا توجد محاولات كويزات حتى الآن.",
+    "View attempt details": "عرض تفاصيل المحاولة",
+    "Status": "الحالة"
 }

@@ -14,6 +14,7 @@ use App\Models\Subscription;
 use App\Models\Plan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class PlatformController extends Controller
@@ -328,13 +329,20 @@ class PlatformController extends Controller
 
         $playlistTotal = (float) $student->playlistPayments()->sum('amount');
 
-        $attemptAggregates = $student->quizAttempts()
-            ->selectRaw('COUNT(*) as total_attempts, AVG(score) as avg_score')
+        $attemptAggregates = DB::table('quiz_attempts')
+            ->leftJoin('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
+            ->where('quiz_attempts.student_id', $student->id)
+            ->selectRaw("
+                SUM(CASE WHEN quiz_attempts.is_completed = 1 AND quiz_attempts.status IN ('submitted', 'timed_out') THEN 1 ELSE 0 END) as completed_attempts,
+                AVG(CASE WHEN quiz_attempts.is_completed = 1 AND quiz_attempts.status IN ('submitted', 'timed_out') AND quiz_attempts.score IS NOT NULL AND quizzes.total_score > 0
+                    THEN (quiz_attempts.score * 100.0) / quizzes.total_score
+                    ELSE NULL END) as avg_score_percentage
+            ")
             ->first();
 
         $recentAttempts = $student->quizAttempts()
-            ->select(['id', 'quiz_id', 'student_id', 'score', 'created_at'])
-            ->with('quiz:id,title')
+            ->select(['id', 'quiz_id', 'student_id', 'score', 'status', 'is_completed', 'created_at'])
+            ->with('quiz:id,title,total_score')
             ->latest('created_at')
             ->limit(10)
             ->get();
@@ -342,8 +350,10 @@ class PlatformController extends Controller
         $stats = [
             'total_paid' => (float) $paymentSummary->sum() + $playlistTotal,
             'subjects_count' => $student->subjects->count(),
-            'quizzes_taken' => (int) ($attemptAggregates->total_attempts ?? 0),
-            'avg_score' => (float) ($attemptAggregates->avg_score ?? 0),
+            'quizzes_taken' => (int) ($attemptAggregates->completed_attempts ?? 0),
+            'avg_score' => $attemptAggregates->avg_score_percentage !== null
+                ? (float) $attemptAggregates->avg_score_percentage
+                : null,
         ];
 
         return view('admin.platform.student_details', compact('student', 'stats', 'paymentSummary', 'playlistTotal', 'recentAttempts'));

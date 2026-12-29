@@ -118,9 +118,9 @@ it('renders valid arabic initials, handles null user safely, hides empty paginat
     expect(count($queries))->toBeLessThanOrEqual(8);
 });
 
-it('computes student details aggregates via SQL and handles nullable user safely', function () {
+it('computes student details percentage average across quizzes with different total scores and ignores incomplete attempts', function () {
     $admin = User::factory()->create(['role' => 'admin']);
-    $teacher = User::factory()->create(['role' => 'teacher']);
+    $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'أستاذ أحياء', 'email' => 'bio@example.com']);
     $subject = Subject::create([
         'user_id' => $teacher->id,
         'name' => 'الرياضيات',
@@ -128,8 +128,8 @@ it('computes student details aggregates via SQL and handles nullable user safely
     ]);
 
     $student = Student::create([
-        'user_id' => null,
-        'full_name' => 'طالب بدون معلم',
+        'user_id' => $teacher->id,
+        'full_name' => 'طالب متفوق',
         'phone' => '01234567890',
     ]);
 
@@ -144,32 +144,85 @@ it('computes student details aggregates via SQL and handles nullable user safely
         'paid_at' => now(),
     ]);
 
-    $quiz = Quiz::create([
+    $quizA = Quiz::create([
         'user_id' => $teacher->id,
         'subject_id' => $subject->id,
-        'title' => 'اختبار الجبر',
+        'title' => 'اختبار قصير',
         'is_active' => true,
         'start_time' => now()->subHour(),
         'end_time' => now()->addHour(),
         'duration_minutes' => 30,
+        'total_score' => 10,
     ]);
 
+    $quizB = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'اختبار شامل',
+        'is_active' => true,
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 60,
+        'total_score' => 30,
+    ]);
+
+    $quizC = Quiz::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'اختبار جاري',
+        'is_active' => true,
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'total_score' => 20,
+    ]);
+
+    // 9 / 10 = 90%
     QuizAttempt::create([
-        'quiz_id' => $quiz->id,
+        'quiz_id' => $quizA->id,
         'student_id' => $student->id,
-        'score' => 80,
+        'score' => 9,
         'is_completed' => true,
         'status' => 'submitted',
         'started_at' => now()->subMinutes(20),
         'submitted_at' => now(),
     ]);
 
+    // 15 / 30 = 50%
+    QuizAttempt::create([
+        'quiz_id' => $quizB->id,
+        'student_id' => $student->id,
+        'score' => 15,
+        'is_completed' => true,
+        'status' => 'timed_out',
+        'started_at' => now()->subMinutes(40),
+        'submitted_at' => now(),
+    ]);
+
+    // Incomplete attempt must be excluded from count and average
+    QuizAttempt::create([
+        'quiz_id' => $quizC->id,
+        'student_id' => $student->id,
+        'score' => 0,
+        'is_completed' => false,
+        'status' => 'started',
+        'started_at' => now()->subMinutes(5),
+    ]);
+
     $this->actingAs($admin)
         ->get(route('admin.platform.students.show', $student))
         ->assertOk()
-        ->assertSee('طالب بدون معلم')
+        ->assertSee('طالب متفوق')
         ->assertSee('300')
-        ->assertSee('80%');
+        ->assertSee('90%')
+        ->assertSee('50%')
+        ->assertSee('70%')
+        ->assertSee('كويزان')
+        ->assertSee('أستاذ أحياء')
+        ->assertSee('bio@example.com')
+        ->assertSee('مكتمل')
+        ->assertSee('قيد التنفيذ')
+        ->assertViewHas('stats', fn (array $stats) => $stats['quizzes_taken'] === 2 && abs($stats['avg_score'] - 70.0) < 0.01);
 });
 
 it('creates and drops listing indexes on students table cleanly', function () {
