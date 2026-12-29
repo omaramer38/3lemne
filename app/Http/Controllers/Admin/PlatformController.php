@@ -364,16 +364,33 @@ class PlatformController extends Controller
         return back()->with('success', 'تم حذف الكويز نهائياً من المنصة.');
     }
 
-    public function destroyMaterial(Material $material)
+    public function destroyMaterial(Material $material, \App\Services\BunnyStreamService $bunnyStream)
     {
+        $bunnyDeleteFailed = false;
+        if ($material->isBunnyVideo() && $bunnyStream->isConfigured()) {
+            $deletedFromBunny = $bunnyStream->deleteVideo((string) $material->external_video_id);
+            if (! $deletedFromBunny) {
+                $bunnyDeleteFailed = true;
+                \Illuminate\Support\Facades\Log::warning('Failed to delete Bunny Stream video while destroying material.', [
+                    'material_id' => $material->id,
+                    'external_video_id' => $material->external_video_id,
+                ]);
+            }
+        }
+
         // Delete video views first
         $material->views()->delete();
-        // Delete physical file if exists
-        if ($material->file_path && \Storage::disk('public')->exists($material->file_path)) {
+        // Delete physical file if exists (skip virtual bunny:// or external URLs)
+        if (! $material->isVideo() && $material->file_path && \Storage::disk('public')->exists($material->file_path)) {
             \Storage::disk('public')->delete($material->file_path);
         }
-        
+
         $material->delete();
+
+        if ($bunnyDeleteFailed) {
+            return back()->with('error', 'تم حذف السجل من المنصة لكن تعذّر حذف الفيديو من سيرفر Bunny. يرجى حذفه يدوياً من لوحة Bunny لتفادي استمرار تكلفة التخزين.');
+        }
+
         return back()->with('success', 'Material/File deleted successfully from platform.');
     }
 

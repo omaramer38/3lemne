@@ -166,9 +166,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // Bunny Stream Protected Video Monitor & Quota Controls
             Route::prefix('bunny-videos')->name('bunny.')->group(function () {
                 Route::get('/', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'index'])->name('index');
-                Route::post('/test-connection', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'testConnection'])->name('test');
-                Route::post('/{user}/bonus-bandwidth', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'addBonusBandwidth'])->name('bonus');
-                Route::post('/{user}/reset-usage', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'resetMonthlyUsage'])->name('reset');
+                Route::post('/test-connection', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'testConnection'])->name('test')->middleware('throttle:15,1');
+                Route::post('/{user}/bonus-bandwidth', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'addBonusBandwidth'])->name('bonus')->middleware('throttle:15,1');
+                Route::post('/{user}/reset-usage', [\App\Http\Controllers\Admin\BunnyVideoMonitorController::class, 'resetMonthlyUsage'])->name('reset')->middleware('throttle:15,1');
             });
         });
 

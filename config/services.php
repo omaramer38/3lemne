@@ -57,6 +57,9 @@ return [
         'token_key' => env('BUNNY_STREAM_TOKEN_KEY'),
         'cdn_host' => env('BUNNY_STREAM_CDN_HOST'),
         'embed_ttl_seconds' => (int) env('BUNNY_STREAM_EMBED_TTL', 1800),
+        'estimated_bandwidth_egp_per_gb' => (float) env('BUNNY_EST_BW_EGP_PER_GB', 3.0),
+        'estimated_storage_egp_per_gb' => (float) env('BUNNY_EST_STORAGE_EGP_PER_GB', 0.5),
+        'max_bonus_bandwidth_gb_per_month' => (float) env('BUNNY_MAX_BONUS_GB_PER_MONTH', 2000.0),
     ],
 
 ];

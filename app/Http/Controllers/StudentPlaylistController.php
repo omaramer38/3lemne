@@ -185,6 +185,13 @@ class StudentPlaylistController extends Controller
 
             $signedEmbedUrl = null;
             if ($material->isBunnyVideo() && $teacher) {
+                $videoSystemActive = (string) \App\Models\Setting::get('video_system_active', '1') === '1';
+                if (!$videoSystemActive) {
+                    return ['error' => app()->getLocale() === 'ar'
+                        ? 'نظام تشغيل الفيديو متوقف مؤقتاً للصيانة. يرجى المحاولة لاحقاً.'
+                        : 'Video playback is temporarily paused by administration.'];
+                }
+
                 $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
                 $planBandwidthGb = (float) ($plan?->video_bandwidth_gb ?? 0);
                 $bandwidthLimitBytes = $planBandwidthGb > 0

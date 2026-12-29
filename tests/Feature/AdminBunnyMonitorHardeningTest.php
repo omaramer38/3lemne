@@ -1,0 +1,186 @@
+<?php
+
+use App\Models\Material;
+use App\Models\Plan;
+use App\Models\Setting;
+use App\Models\Subject;
+use App\Models\TeacherVideoUsage;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    app()->setLocale('ar');
+    config([
+        'services.bunny_stream.enabled' => true,
+        'services.bunny_stream.library_id' => '848821',
+        'services.bunny_stream.api_key' => 'test-api-key',
+        'services.bunny_stream.token_key' => 'test-token-key',
+        'services.bunny_stream.max_bonus_bandwidth_gb_per_month' => 2000.0,
+    ]);
+});
+
+it('forbids non-admin users from bunny monitor actions', function () {
+    $teacher = User::factory()->create(['role' => 'teacher']);
+
+    $this->actingAs($teacher)->get(route('admin.bunny.index'))->assertForbidden();
+    $this->actingAs($teacher)->post(route('admin.bunny.bonus', $teacher), ['bonus_gb' => 10])->assertForbidden();
+    $this->actingAs($teacher)->post(route('admin.bunny.reset', $teacher))->assertForbidden();
+    $this->actingAs($teacher)->post(route('admin.bunny.test'))->assertForbidden();
+});
+
+it('validates search and status filters safely and paginates rows', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $this->actingAs($admin)
+        ->from(route('admin.bunny.index'))
+        ->get(route('admin.bunny.index', ['search' => ['bad']]))
+        ->assertRedirect(route('admin.bunny.index'))
+        ->assertSessionHasErrors('search');
+
+    $this->actingAs($admin)
+        ->from(route('admin.bunny.index'))
+        ->get(route('admin.bunny.index', ['status' => 'unknown']))
+        ->assertRedirect(route('admin.bunny.index'))
+        ->assertSessionHasErrors('status');
+
+    $this->actingAs($admin)
+        ->get(route('admin.bunny.index'))
+        ->assertOk()
+        ->assertViewHas('rows', fn ($rows) => $rows instanceof LengthAwarePaginator)
+        ->assertDontSee('onsubmit=', false);
+});
+
+it('marks 100 percent storage as blocked, excludes deleted subjects, and flags unmeasured videos', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $plan = Plan::create([
+        'name' => 'باقة برو',
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'has_protected_video' => true,
+        'video_storage_gb' => 1,
+        'video_bandwidth_gb' => 100,
+        'price' => 300,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'أستاذ فيديو', 'plan_id' => $plan->id]);
+
+    $activeSubject = Subject::create(['user_id' => $teacher->id, 'name' => 'فيزياء']);
+    $deletedSubject = Subject::create(['user_id' => $teacher->id, 'name' => 'مادة محذوفة']);
+    DB::table('subjects')->where('id', $deletedSubject->id)->update(['deleted_at' => now()]);
+
+    // Active video consuming 100% (1 GB)
+    Material::create([
+        'subject_id' => $activeSubject->id,
+        'name' => 'حصة كبيرة',
+        'file_path' => 'bunny://big',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'big',
+        'file_size_bytes' => 1024 * 1024 * 1024,
+        'is_active' => true,
+    ]);
+
+    // Unmeasured active video
+    Material::create([
+        'subject_id' => $activeSubject->id,
+        'name' => 'حصة قيد المعالجة',
+        'file_path' => 'bunny://proc',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'proc',
+        'file_size_bytes' => null,
+        'is_active' => true,
+    ]);
+
+    // Video under soft-deleted subject (MUST be excluded)
+    Material::create([
+        'subject_id' => $deletedSubject->id,
+        'name' => 'حصة محذوفة',
+        'file_path' => 'bunny://del',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'del',
+        'file_size_bytes' => 5 * 1024 * 1024 * 1024,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.bunny.index'))
+        ->assertOk()
+        ->assertSee('موقوف (100%)')
+        ->assertSee('value="10"', false)
+        ->assertSee('data-confirm=', false)
+        ->assertDontSee('value="100"', false)
+        ->assertSee('1 غير مقاس')
+        ->assertViewHas('blockedCount', 1)
+        ->assertViewHas('totalVideos', 2)
+        ->assertViewHas('totalUnknownSizeVideos', 1);
+});
+
+it('enforces cumulative monthly cap on bonus bandwidth', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+
+    $usage = TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
+    $usage->update(['bonus_bandwidth_gb' => 1950]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.bunny.bonus', $teacher), ['bonus_gb' => 100])
+        ->assertSessionHas('error');
+
+    expect((float) $usage->fresh()->bonus_bandwidth_gb)->toBe(1950.0);
+
+    $this->actingAs($admin)
+        ->post(route('admin.bunny.bonus', $teacher), ['bonus_gb' => 50])
+        ->assertSessionHas('success');
+
+    expect((float) $usage->fresh()->bonus_bandwidth_gb)->toBe(2000.0);
+});
+
+it('deletes bunny video from Bunny Stream API when admin destroys material', function () {
+    Http::fake([
+        'https://video.bunnycdn.com/library/848821/videos/vid-to-delete' => Http::response(['success' => true], 200),
+    ]);
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'أحياء']);
+
+    $material = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'حصة للحذف',
+        'file_path' => 'bunny://vid-to-delete',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'vid-to-delete',
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->delete(route('admin.platform.materials.destroy', $material))
+        ->assertSessionHas('success');
+
+    Http::assertSent(fn ($req) => $req->method() === 'DELETE'
+        && str_contains($req->url(), '/library/848821/videos/vid-to-delete'));
+
+    expect(Material::find($material->id))->toBeNull();
+});
+
+it('does not leak raw exception details when bunny connection test fails', function () {
+    Http::fake(fn () => throw new RuntimeException('INTERNAL_SECRET_HOST_LEAK'));
+
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $response = $this->actingAs($admin)
+        ->post(route('admin.bunny.test'));
+
+    $response->assertSessionHas('error');
+    expect(session('error'))->not->toContain('INTERNAL_SECRET_HOST_LEAK');
+});
