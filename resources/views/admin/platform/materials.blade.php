@@ -288,13 +288,21 @@
                                     </td>
                                     <td class="px-6 py-4 text-end">
                                         <div class="flex items-center justify-end gap-2">
-                                            @if($isVideo && $material->public_token)
+                                            @if($isYoutube && $material->public_token)
                                                 <a href="{{ url('/v/' . $material->public_token) }}" target="_blank" rel="noopener noreferrer"
                                                     title="{{ __('Open video') }}"
                                                     aria-label="{{ __('Open video') }}"
                                                     class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
                                                     style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
                                                     <i data-lucide="external-link" class="w-4 h-4"></i>
+                                                </a>
+                                            @elseif($isBunny)
+                                                <a href="{{ route('admin.bunny.index') }}"
+                                                    title="{{ __('Protected Video Monitor') }}"
+                                                    aria-label="{{ __('Protected Video Monitor') }}"
+                                                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
+                                                    style="background: var(--brand-soft); border: 1px solid var(--border-primary); color: var(--brand-primary);">
+                                                    <i data-lucide="shield-check" class="w-4 h-4"></i>
                                                 </a>
                                             @elseif(! $isVideo && $material->file_path)
                                                 <a href="{{ route('admin.platform.materials.preview', $material) }}" target="_blank" rel="noopener noreferrer"

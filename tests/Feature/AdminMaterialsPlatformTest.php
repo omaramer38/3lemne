@@ -167,6 +167,8 @@ it('distinguishes bunny protected video from youtube video, filters by status, s
         ->get(route('admin.platform.materials', ['type' => 'bunny_video']))
         ->assertOk()
         ->assertSee('حصة محمية')
+        ->assertSee(route('admin.bunny.index'), false)
+        ->assertDontSee('/v/', false)
         ->assertDontSee('حصة يوتيوب')
         ->assertDontSee('مذكرة الفيزياء');
 
