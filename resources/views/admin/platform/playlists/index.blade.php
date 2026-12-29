@@ -111,7 +111,10 @@
                                 @php
                                     $otherFilesCount = max(0, (int) $playlist->materials_count - (int) $playlist->videos_count);
                                     $isAllScope = $playlist->access_scope === 'all';
-                                    $eligibleCount = (int) ($playlist->subject?->students_count ?? 0);
+                                    $isGroupsScope = $playlist->access_scope === 'groups';
+                                    $eligibleCount = $isGroupsScope
+                                        ? (int) ($playlist->eligible_group_students_count ?? 0)
+                                        : (int) ($playlist->subject?->students_count ?? 0);
                                 @endphp
                                 <tr class="transition-premium hover:bg-[var(--brand-soft)]" style="border-color: var(--border-primary);">
                                     <td class="px-6 py-4">
@@ -169,7 +172,7 @@
                                         </div>
                                     </td>
                                     <td class="px-4 py-4 text-center">
-                                        @if($isAllScope && ! $playlist->requires_payment)
+                                        @if(($isAllScope || $isGroupsScope) && ! $playlist->requires_payment)
                                             <span class="text-sm font-black" style="color: var(--brand-primary);">{{ number_format($eligibleCount) }}</span>
                                             <p class="app-soft text-[10px] font-semibold mt-0.5">{{ __('Eligible') }}</p>
                                         @else

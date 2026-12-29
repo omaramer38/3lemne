@@ -71,6 +71,40 @@ class PlaylistManagementController extends Controller
         }
 
         $playlists = $query->latest('created_at')->paginate(20)->withQueryString();
+
+        // Compute eligible students for group-scoped free playlists in ONE batched query (zero N+1).
+        $groupPlaylistIds = $playlists->getCollection()
+            ->filter(fn (Playlist $p) => $p->access_scope === 'groups' && ! $p->requires_payment)
+            ->pluck('id')
+            ->all();
+
+        $groupCounts = [];
+        if ($groupPlaylistIds !== []) {
+            $groupCounts = DB::table('playlists')
+                ->join('group_playlist', 'group_playlist.playlist_id', '=', 'playlists.id')
+                ->join('student_subjects', function ($join) {
+                    $join->on('student_subjects.subject_id', '=', 'playlists.subject_id')
+                        ->on('student_subjects.group_id', '=', 'group_playlist.group_id')
+                        ->whereNull('student_subjects.deleted_at');
+                })
+                ->join('students', function ($join) {
+                    $join->on('students.id', '=', 'student_subjects.student_id')
+                        ->whereNull('students.deleted_at');
+                })
+                ->whereIn('playlists.id', $groupPlaylistIds)
+                ->groupBy('playlists.id')
+                ->selectRaw('playlists.id, COUNT(DISTINCT student_subjects.student_id) as eligible_count')
+                ->pluck('eligible_count', 'id')
+                ->map(fn ($v) => (int) $v)
+                ->all();
+        }
+
+        $playlists->getCollection()->transform(function (Playlist $playlist) use ($groupCounts) {
+            $playlist->eligible_group_students_count = $groupCounts[$playlist->id] ?? 0;
+
+            return $playlist;
+        });
+
         $hasFilters = $search !== '' || $teacherId !== null || $status !== null;
 
         $totalPlaylists = Cache::remember(

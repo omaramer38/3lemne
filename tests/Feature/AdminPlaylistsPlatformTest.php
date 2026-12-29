@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Group;
 use App\Models\Material;
 use App\Models\Playlist;
 use App\Models\Student;
@@ -132,4 +133,54 @@ it('paginates watchers on playlist details page', function () {
         ->get(route('admin.platform.playlists.show', $playlist))
         ->assertOk()
         ->assertViewHas('watchers', fn ($watchers) => $watchers instanceof LengthAwarePaginator);
+});
+
+it('computes eligible students for free group-scoped playlists in batch and invalidates total cache on model changes', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'جغرافيا']);
+
+    $groupA = Group::create(['subject_id' => $subject->id, 'name' => 'مجموعة أ']);
+    $groupB = Group::create(['subject_id' => $subject->id, 'name' => 'مجموعة ب']);
+
+    $student1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب أ', 'phone' => '01033333331']);
+    $student2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب أ2', 'phone' => '01033333332']);
+    $student3 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب ب', 'phone' => '01033333333']);
+
+    $subject->students()->attach([
+        $student1->id => ['group_id' => $groupA->id],
+        $student2->id => ['group_id' => $groupA->id],
+        $student3->id => ['group_id' => $groupB->id],
+    ]);
+
+    // Warm cache with 0
+    $this->actingAs($admin)
+        ->get(route('admin.platform.playlists.index'))
+        ->assertOk()
+        ->assertViewHas('totalPlaylists', 0);
+
+    $playlist = Playlist::create([
+        'subject_id' => $subject->id,
+        'name' => 'قائمة مجموعة أ',
+        'access_scope' => 'groups',
+        'requires_payment' => false,
+        'is_active' => true,
+    ]);
+    $playlist->groups()->attach($groupA->id);
+
+    // Cache must be invalidated immediately (totalPlaylists === 1) and eligible_group_students_count === 2 (not 0 or 3)
+    $this->actingAs($admin)
+        ->get(route('admin.platform.playlists.index'))
+        ->assertOk()
+        ->assertSee('قائمة مجموعة أ')
+        ->assertSee('طالب مؤهل')
+        ->assertViewHas('totalPlaylists', 1)
+        ->assertViewHas('playlists', fn ($playlists) => (int) $playlists->first()->eligible_group_students_count === 2);
+
+    $playlist->delete();
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.playlists.index'))
+        ->assertOk()
+        ->assertViewHas('totalPlaylists', 0);
 });

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class Playlist extends Model
@@ -30,6 +31,14 @@ class Playlist extends Model
         'requires_payment' => 'boolean',
         'is_active' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        $clearAdminCount = static fn () => Cache::forget('admin:playlists_total_count');
+
+        static::created($clearAdminCount);
+        static::deleted($clearAdminCount);
+    }
 
     /*
     |--------------------------------------------------------------------------
