@@ -341,3 +341,78 @@ it('rejects and deletes Bunny video in completeUpload when real storage size exc
     expect($material->fresh()->is_active)->toBeFalse();
     expect($material->fresh()->video_status)->toBe('rejected_quota');
 });
+
+it('fails closed in completeUpload when Bunny metadata API fails and marks delete pending when remote delete fails', function () {
+    $plan = Plan::create([
+        'name' => 'باقة صغيرة 2',
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'has_protected_video' => true,
+        'video_storage_gb' => 1,
+        'video_bandwidth_gb' => 100,
+        'price' => 300,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'plan_id' => $plan->id, 'status' => 'active']);
+    \App\Models\Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 300,
+        'method' => 'cash',
+        'status' => 'paid',
+        'started_at' => now()->subDay(),
+        'ended_at' => now()->addDays(29),
+    ]);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'جبر']);
+
+    $material = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'فيديو اختبار',
+        'file_path' => 'vid-fail-closed',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'vid-fail-closed',
+        'file_size_bytes' => 100 * 1024 * 1024,
+        'video_status' => 'pending',
+        'is_active' => true,
+    ]);
+
+    // Case 1: Bunny metadata lookup fails -> returns 503 and stays pending
+    Http::fake([
+        'https://video.bunnycdn.com/library/848821/videos/vid-fail-closed' => Http::response([], 500),
+    ]);
+
+    $this->actingAs($teacher)
+        ->postJson(route('materials.bunny.complete', $material))
+        ->assertStatus(503);
+
+    expect($material->fresh()->video_status)->toBe('pending');
+
+    // Case 2: Bunny returns oversized video AND DELETE fails -> marked rejected_quota_delete_pending
+    Http::fake([
+        'https://video.bunnycdn.com/library/848821/videos/vid-del-fail' => Http::sequence()
+            ->push(['length' => 600, 'storageSize' => 2 * 1024 * 1024 * 1024, 'status' => 4], 200)
+            ->push(['error' => 'failed'], 500),
+    ]);
+
+    $oversized = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'فيديو رفض حذف',
+        'file_path' => 'vid-del-fail',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'vid-del-fail',
+        'file_size_bytes' => 100 * 1024 * 1024,
+        'video_status' => 'pending',
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($teacher)
+        ->postJson(route('materials.bunny.complete', $oversized))
+        ->assertStatus(422);
+
+    expect($oversized->fresh()->is_active)->toBeFalse();
+    expect($oversized->fresh()->video_status)->toBe('rejected_quota_delete_pending');
+});

@@ -95,7 +95,7 @@ class BunnyVideoController extends Controller
             if ($storageLimitBytes > 0) {
                 $usedStorageBytes = (int) Material::whereHas('subject', fn ($q) => $q->where('user_id', $teacher->id))
                     ->where('file_type', 'bunny_video')
-                    ->where('video_status', '!=', 'rejected_quota')
+                    ->whereNotIn('video_status', ['rejected_quota', 'rejected_quota_delete_pending'])
                     ->sum('file_size_bytes');
 
                 if (($usedStorageBytes + $requestedSizeBytes) > $storageLimitBytes) {
@@ -188,43 +188,60 @@ class BunnyVideoController extends Controller
 
         $details = $this->bunnyStream->getVideoDetails($material->external_video_id);
 
-        if ($details) {
-            $oldSize = (int) $material->file_size_bytes;
-            $newSize = $details['storage_bytes'] > 0 ? $details['storage_bytes'] : $oldSize;
-            $delta = $newSize - $oldSize;
+        if (! $details) {
+            return response()->json([
+                'message' => app()->getLocale() === 'ar'
+                    ? 'تعذر التحقق من حجم الفيديو الفعلي من سيرفر Bunny حالياً. يرجى إعادة المحاولة بعد قليل.'
+                    : 'Could not verify the actual video size from Bunny Stream right now. Please retry shortly.',
+            ], 503);
+        }
 
-            $teacher = Auth::user()->loadMissing('plan');
-            $storageLimitBytes = (int) ($teacher->plan?->video_storage_limit_bytes ?? 0);
+        $oldSize = (int) $material->file_size_bytes;
+        $newSize = $details['storage_bytes'] > 0 ? $details['storage_bytes'] : $oldSize;
+        $teacher = Auth::user()->loadMissing('plan');
+        $storageLimitBytes = (int) ($teacher->plan?->video_storage_limit_bytes ?? 0);
+        $period = TeacherVideoUsage::currentPeriod();
+
+        $outcome = DB::transaction(function () use ($material, $subject, $details, $oldSize, $newSize, $storageLimitBytes, $period) {
+            $usage = TeacherVideoUsage::query()
+                ->where('teacher_id', $subject->user_id)
+                ->where('period_month', $period)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $usage) {
+                $usage = TeacherVideoUsage::create([
+                    'teacher_id' => $subject->user_id,
+                    'period_month' => $period,
+                    'storage_bytes' => 0,
+                    'estimated_bandwidth_bytes' => 0,
+                    'playback_sessions_count' => 0,
+                ]);
+            }
 
             if ($storageLimitBytes > 0) {
                 $otherUsedBytes = (int) Material::whereHas('subject', fn ($q) => $q->where('user_id', $subject->user_id))
                     ->where('file_type', 'bunny_video')
-                    ->where('video_status', '!=', 'rejected_quota')
+                    ->whereNotIn('video_status', ['rejected_quota', 'rejected_quota_delete_pending'])
                     ->where('id', '!=', $material->id)
                     ->sum('file_size_bytes');
 
                 if (($otherUsedBytes + $newSize) > $storageLimitBytes) {
-                    $this->bunnyStream->deleteVideo((string) $material->external_video_id);
-
                     $material->update([
                         'is_active' => false,
-                        'video_status' => 'rejected_quota',
+                        'video_status' => 'rejected_quota_delete_pending',
                         'file_size_bytes' => 0,
                     ]);
 
-                    $usage = TeacherVideoUsage::forTeacherCurrentMonth($subject->user_id);
                     $usage->update([
                         'storage_bytes' => max(0, (int) $usage->storage_bytes - $oldSize),
                     ]);
 
-                    return response()->json([
-                        'message' => app()->getLocale() === 'ar'
-                            ? 'الحجم الفعلي للفيديو بعد الرفع يتجاوز المساحة المتاحة في باقتك وتم حذفه تلقائياً.'
-                            : 'Actual uploaded video size exceeds your storage quota and was removed automatically.',
-                    ], 422);
+                    return ['status' => 'over_quota'];
                 }
             }
 
+            $delta = $newSize - $oldSize;
             $material->update([
                 'video_duration_seconds' => $details['duration_seconds'],
                 'file_size_bytes' => $newSize,
@@ -232,13 +249,32 @@ class BunnyVideoController extends Controller
             ]);
 
             if ($delta !== 0) {
-                $usage = TeacherVideoUsage::forTeacherCurrentMonth($subject->user_id);
                 $usage->update([
                     'storage_bytes' => max(0, (int) $usage->storage_bytes + $delta),
                 ]);
             }
-        } else {
-            $material->update(['video_status' => 'ready']);
+
+            return ['status' => 'ready'];
+        });
+
+        if ($outcome['status'] === 'over_quota') {
+            $deleted = $this->bunnyStream->deleteVideo((string) $material->external_video_id);
+
+            if ($deleted) {
+                $material->update(['video_status' => 'rejected_quota']);
+            } else {
+                \Illuminate\Support\Facades\Log::warning('Failed to delete oversized Bunny video after quota rejection.', [
+                    'material_id' => $material->id,
+                    'external_video_id' => $material->external_video_id,
+                    'teacher_id' => $subject->user_id,
+                ]);
+            }
+
+            return response()->json([
+                'message' => app()->getLocale() === 'ar'
+                    ? 'الحجم الفعلي للفيديو بعد الرفع يتجاوز المساحة المتاحة في باقتك وتم تعطيله.'
+                    : 'Actual uploaded video size exceeds your storage quota and was rejected.',
+            ], 422);
         }
 
         return response()->json([
