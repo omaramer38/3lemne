@@ -33,10 +33,11 @@
                 <p class="app-title text-xl font-black mt-1">{{ number_format($overview['total_count']) }}</p>
             </div>
             <div class="premium-card p-4">
-                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Storage Used') }}</p>
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Files Storage (PDF/Images)') }}</p>
                 <p class="text-xl font-black mt-1" style="color: var(--brand-primary);" dir="ltr">
                     {{ $overview['total_storage_bytes'] > 0 ? $formatSize($overview['total_storage_bytes']) : '0 KB' }}
                 </p>
+                <p class="app-soft text-[10px] mt-0.5">{{ __('Local server disk') }}</p>
             </div>
             <a href="{{ route('admin.platform.materials', ['type' => 'bunny_video']) }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
                 <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Protected Video') }}</p>
@@ -100,22 +101,41 @@
 
         <!-- Filters -->
         <div class="premium-card p-4 sm:p-5">
-            <form action="{{ route('admin.platform.materials') }}" method="GET" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-                <div class="relative md:col-span-3">
-                    <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none app-soft">
-                        <i data-lucide="search" class="w-4 h-4"></i>
+            <form action="{{ route('admin.platform.materials') }}" method="GET" class="space-y-3">
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <div class="relative flex-1">
+                        <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none app-soft">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                        </div>
+                        <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
+                            aria-label="{{ __('Search file name or instructor...') }}"
+                            class="w-full ps-10 pe-4 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 42px;"
+                            placeholder="{{ __('Search file name or instructor...') }}">
                     </div>
-                    <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
-                        aria-label="{{ __('Search file name or instructor...') }}"
-                        class="w-full ps-10 pe-4 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);"
-                        placeholder="{{ __('Search file name or instructor...') }}">
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="submit"
+                            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
+                            style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); height: 42px;">
+                            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                            <span>{{ __('Filter') }}</span>
+                        </button>
+                        @if($hasFilters)
+                            <a href="{{ route('admin.platform.materials') }}"
+                                title="{{ __('Clear Filters') }}"
+                                aria-label="{{ __('Clear Filters') }}"
+                                class="inline-flex items-center justify-center rounded-xl transition-premium hover:opacity-90 shrink-0"
+                                style="background: var(--danger-soft); border: 1px solid color-mix(in srgb, #f43f5e 25%, transparent); color: #e11d48; width: 42px; height: 42px;">
+                                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                            </a>
+                        @endif
+                    </div>
                 </div>
 
-                <div class="md:col-span-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <select name="teacher_id" aria-label="{{ __('Instructor') }}"
-                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
                         <option value="">{{ __('All Instructors') }}</option>
                         @foreach($teachers as $teacher)
                             <option value="{{ $teacher->id }}" @selected((string) request('teacher_id') === (string) $teacher->id)>
@@ -123,56 +143,32 @@
                             </option>
                         @endforeach
                     </select>
-                </div>
 
-                <div class="md:col-span-2">
                     <select name="type" aria-label="{{ __('All Formats') }}"
-                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
                         <option value="">{{ __('All Formats') }}</option>
                         <option value="bunny_video" @selected(request('type') === 'bunny_video')>{{ __('Protected Video (Bunny)') }}</option>
                         <option value="youtube_video" @selected(request('type') === 'youtube_video')>{{ __('Regular Video (YouTube)') }}</option>
                         <option value="pdf" @selected(request('type') === 'pdf')>{{ __('PDF Documents') }}</option>
                         <option value="image" @selected(request('type') === 'image')>{{ __('Images') }}</option>
                     </select>
-                </div>
 
-                <div class="md:col-span-1">
                     <select name="status" aria-label="{{ __('Status') }}"
-                        class="w-full px-2.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
                         <option value="">{{ __('All Statuses') }}</option>
                         <option value="active" @selected(request('status') === 'active')>{{ __('Active') }}</option>
                         <option value="disabled" @selected(request('status') === 'disabled')>{{ __('Disabled') }}</option>
                     </select>
-                </div>
 
-                <div class="md:col-span-2">
                     <select name="sort" aria-label="{{ __('Sort By') }}"
-                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        class="w-full px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); height: 40px;">
                         <option value="latest" @selected($sort === 'latest')>{{ __('Latest') }}</option>
                         <option value="largest" @selected($sort === 'largest')>{{ __('Largest Size') }}</option>
                         <option value="most_viewed" @selected($sort === 'most_viewed')>{{ __('Most Viewed') }}</option>
                     </select>
-                </div>
-
-                <div class="flex items-center gap-2 md:col-span-2">
-                    <button type="submit"
-                        class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer"
-                        style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%);">
-                        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
-                        <span>{{ __('Filter') }}</span>
-                    </button>
-                    @if($hasFilters)
-                        <a href="{{ route('admin.platform.materials') }}"
-                            title="{{ __('Clear Filters') }}"
-                            aria-label="{{ __('Clear Filters') }}"
-                            class="inline-flex items-center justify-center h-[42px] w-[42px] shrink-0 rounded-xl transition-premium hover:opacity-90"
-                            style="background: var(--danger-soft); border: 1px solid color-mix(in srgb, #f43f5e 25%, transparent); color: #e11d48;">
-                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-                        </a>
-                    @endif
                 </div>
             </form>
             @foreach(['search', 'teacher_id', 'type', 'status', 'sort'] as $field)

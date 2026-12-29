@@ -985,5 +985,7 @@
     "PDF & Images": "مستندات وصور",
     "Top Storage Usage": "أكبر استهلاك للتخزين",
     "Preview file": "معاينة الملف",
-    "Image": "صورة"
+    "Image": "صورة",
+    "Files Storage (PDF/Images)": "تخزين الملفات (PDF/صور)",
+    "Local server disk": "على مساحة السيرفر"
 }
