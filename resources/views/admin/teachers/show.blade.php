@@ -125,6 +125,11 @@
                         <div class="h-full rounded-full {{ $storageUsagePct >= 85 ? 'bg-rose-500' : 'bg-emerald-500' }}" style="width: {{ $storageUsagePct }}%"></div>
                     </div>
                 @endif
+                @if(($stats['storage_unknown_count'] ?? 0) > 0)
+                    <p class="app-soft text-[10px] font-semibold">
+                        {{ __(':count legacy file(s) not measured yet', ['count' => $stats['storage_unknown_count']]) }}
+                    </p>
+                @endif
             </div>
 
             <div class="premium-card p-5 space-y-2">
@@ -221,8 +226,25 @@
                             <p class="app-title text-sm font-bold mt-0.5">{{ $teacher->plan?->name ?? __('No plan') }}</p>
                         </div>
                         <div class="p-3.5 rounded-xl" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                            <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Current Expiry') }}</p>
-                            <p class="app-title text-sm font-bold mt-0.5" dir="ltr">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Last Paid Subscription Expiry') }}</p>
+                                @if($stats['active_expiry'])
+                                    @if($stats['is_subscription_expired'])
+                                        <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--danger-soft); color: #e11d48;">
+                                            {{ __('Expired') }}
+                                        </span>
+                                    @elseif($stats['is_expiring_soon'])
+                                        <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--warning-soft); color: #b45309;">
+                                            {{ __('Expiring Soon') }}
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--success-soft); color: #059669;">
+                                            {{ __('Active') }}
+                                        </span>
+                                    @endif
+                                @endif
+                            </div>
+                            <p class="text-sm font-bold mt-1 {{ ($stats['is_subscription_expired'] ?? false) ? 'text-rose-600 dark:text-rose-400' : (($stats['is_expiring_soon'] ?? false) ? 'text-amber-600 dark:text-amber-400' : 'app-title') }}" dir="ltr">
                                 {{ $stats['active_expiry'] ? $stats['active_expiry']->translatedFormat('j M Y') : '—' }}
                             </p>
                         </div>

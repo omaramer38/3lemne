@@ -957,5 +957,7 @@
     "Paid": "مدفوع",
     "Pending": "قيد المراجعة",
     "Rejected": "مرفوض",
-    "View details": "عرض التفاصيل"
+    "View details": "عرض التفاصيل",
+    "Last Paid Subscription Expiry": "تاريخ انتهاء آخر اشتراك مدفوع",
+    ":count legacy file(s) not measured yet": "يوجد :count ملف قديم غير مقاس الحجم بعد"
 }

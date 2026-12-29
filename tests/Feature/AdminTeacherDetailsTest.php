@@ -12,6 +12,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -164,4 +165,66 @@ it('links teachers index rows to admin.teachers.show', function () {
         ->get(route('admin.teachers.index'))
         ->assertOk()
         ->assertSee(route('admin.teachers.show', $teacher), false);
+});
+
+it('backfills legacy null file sizes and marks expired paid subscriptions clearly', function () {
+    Storage::fake('public');
+    $content = str_repeat('a', 2 * 1024 * 1024); // 2 MB
+    Storage::disk('public')->put('materials/legacy.pdf', $content);
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $plan = Plan::create([
+        'name' => 'باقة أساسية',
+        'max_students' => 50,
+        'max_files' => 20,
+        'storage_limit_mb' => 100,
+        'price' => 200,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+
+    $teacher = User::factory()->create([
+        'role' => 'teacher',
+        'name' => 'مدرس قديم',
+        'email' => 'legacy@example.com',
+        'status' => 'active',
+        'plan_id' => $plan->id,
+    ]);
+
+    $subject = Subject::create([
+        'user_id' => $teacher->id,
+        'name' => 'فيزياء',
+        'grade' => 'الصف الثاني الثانوي',
+    ]);
+
+    $material = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'ملزمة قديمة',
+        'file_path' => 'materials/legacy.pdf',
+        'file_type' => 'pdf',
+        'file_size_bytes' => null,
+        'is_active' => true,
+    ]);
+
+    Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 200,
+        'method' => 'cash',
+        'status' => 'paid',
+        'started_at' => now()->subDays(40),
+        'ended_at' => now()->subDays(10),
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.teachers.show', $teacher))
+        ->assertOk()
+        ->assertSee('2.0')
+        ->assertSee('تاريخ انتهاء آخر اشتراك مدفوع')
+        ->assertSee('منتهي')
+        ->assertViewHas('stats', fn (array $stats) => abs($stats['storage_used_mb'] - 2.0) < 0.01
+            && $stats['storage_unknown_count'] === 0
+            && $stats['is_subscription_expired'] === true);
+
+    expect($material->fresh()->file_size_bytes)->toBe(2 * 1024 * 1024);
 });

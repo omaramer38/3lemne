@@ -269,13 +269,39 @@ class TeacherController extends Controller
             })
             ->count('students.id');
 
-        $storageUsedBytes = (int) DB::table('materiales')
+        $storageAgg = DB::table('materiales')
             ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
             ->where('subjects.user_id', $teacher->id)
             ->whereNull('subjects.deleted_at')
             ->where('materiales.file_type', '!=', 'youtube_video')
-            ->whereNotNull('materiales.file_size_bytes')
-            ->sum('materiales.file_size_bytes');
+            ->selectRaw('COALESCE(SUM(materiales.file_size_bytes), 0) as known_bytes, SUM(CASE WHEN materiales.file_size_bytes IS NULL THEN 1 ELSE 0 END) as unknown_count')
+            ->first();
+
+        $storageUsedBytes = (int) ($storageAgg->known_bytes ?? 0);
+        $storageUnknownCount = (int) ($storageAgg->unknown_count ?? 0);
+
+        // Lazily backfill legacy materials missing file_size_bytes (bounded batch avoids request stalls).
+        if ($storageUnknownCount > 0) {
+            $legacyMaterials = \App\Models\Material::query()
+                ->select(['materiales.id', 'materiales.file_path', 'materiales.file_size_bytes'])
+                ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
+                ->where('subjects.user_id', $teacher->id)
+                ->whereNull('subjects.deleted_at')
+                ->where('materiales.file_type', '!=', 'youtube_video')
+                ->whereNull('materiales.file_size_bytes')
+                ->limit(50)
+                ->get();
+
+            $disk = Storage::disk('public');
+            foreach ($legacyMaterials as $material) {
+                if ($material->file_path && $disk->exists($material->file_path)) {
+                    $size = (int) $disk->size($material->file_path);
+                    $material->updateQuietly(['file_size_bytes' => $size]);
+                    $storageUsedBytes += $size;
+                    $storageUnknownCount--;
+                }
+            }
+        }
 
         $subjectPaymentsTotal = (float) DB::table('student_payments')
             ->join('subjects', 'subjects.id', '=', 'student_payments.subject_id')
@@ -296,10 +322,15 @@ class TeacherController extends Controller
             ->limit(10)
             ->get();
 
-        $activeExpiry = $teacher->subscriptions()
+        $lastPaidExpiryRaw = $teacher->subscriptions()
             ->where('status', 'paid')
             ->whereNull('deleted_at')
             ->max('ended_at');
+
+        $now = Carbon::now();
+        $lastPaidExpiry = $lastPaidExpiryRaw ? Carbon::parse($lastPaidExpiryRaw) : null;
+        $isSubscriptionExpired = $lastPaidExpiry !== null && $lastPaidExpiry->lt($now);
+        $isExpiringSoon = $lastPaidExpiry !== null && ! $isSubscriptionExpired && $lastPaidExpiry->lte($now->copy()->addDays(7));
 
         $stats = [
             'subjects_count' => $subjects->total(),
@@ -307,8 +338,11 @@ class TeacherController extends Controller
             'student_limit' => $teacher->getMaxStudentsLimit(),
             'storage_used_mb' => round($storageUsedBytes / 1024 / 1024, 2),
             'storage_limit_mb' => (int) ($teacher->plan?->storage_limit_mb ?? 0),
+            'storage_unknown_count' => max(0, $storageUnknownCount),
             'total_revenue' => $subjectPaymentsTotal + $playlistPaymentsTotal,
-            'active_expiry' => $activeExpiry ? Carbon::parse($activeExpiry) : null,
+            'active_expiry' => $lastPaidExpiry,
+            'is_subscription_expired' => $isSubscriptionExpired,
+            'is_expiring_soon' => $isExpiringSoon,
         ];
 
         return view('admin.teachers.show', compact('teacher', 'subjects', 'subscriptions', 'stats'));
