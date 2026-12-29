@@ -1,191 +1,276 @@
 @extends('layouts.admin')
 
 @section('content')
-    <div class="space-y-8 animate-in fade-in duration-500">
-        
+    @php
+        $formatSize = function (?int $bytes): string {
+            if (! $bytes || $bytes <= 0) {
+                return '—';
+            }
+            if ($bytes >= 1024 * 1024) {
+                return number_format($bytes / 1024 / 1024, 2) . ' MB';
+            }
+            return number_format($bytes / 1024, 1) . ' KB';
+        };
+    @endphp
+
+    <div class="space-y-6 animate-in fade-in duration-500">
+
         <!-- Header -->
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-                <h1 class="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{{ __('Cloud Assets') }}</h1>
-                <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">{{ __('Global file management and storage monitoring.') }}</p>
+                <h1 class="app-title text-2xl sm:text-3xl font-bold tracking-tight">{{ __('Cloud Assets') }}</h1>
+                <p class="app-muted text-sm mt-1">{{ __('Global file management and storage monitoring.') }}</p>
             </div>
-            <div class="premium-card px-6 py-3 flex flex-col items-center border-l-4 border-amber-500 bg-white">
-                <span class="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{{ __('Total Files') }}</span>
-                <span class="text-xl font-bold text-slate-900 dark:text-white">{{ $materials->total() }}</span>
+            <div class="premium-card px-5 py-3 flex flex-col items-center border-s-4" style="border-inline-start-color: #f59e0b !important;">
+                <span class="app-muted text-[10px] font-bold uppercase tracking-wider">{{ __('Total Files') }}</span>
+                <span class="app-title text-xl font-bold">{{ number_format($materials->total()) }}</span>
             </div>
         </div>
 
         <!-- Global Video Control -->
-        <div class="premium-card p-6 bg-amber-50 border-amber-200 border-2">
-            <div class="flex items-center justify-between gap-6">
-                <div class="flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center text-amber-600">
-                        <i data-lucide="shield-alert" class="w-6 h-6"></i>
+        <div class="premium-card p-5" style="background: var(--warning-soft) !important; border-color: color-mix(in srgb, #f59e0b 30%, transparent) !important;">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-11 h-11 shrink-0 rounded-2xl flex items-center justify-center"
+                        style="background: color-mix(in srgb, #f59e0b 20%, transparent); color: #b45309;">
+                        <i data-lucide="shield-alert" class="w-5 h-5"></i>
                     </div>
                     <div>
-                        <h2 class="text-lg font-bold text-amber-900">{{ __('Global Video System Control') }}</h2>
-                        <p class="text-sm text-amber-700">{{ __('Toggle the entire video delivery system. Use this to reduce server load during peak times.') }}</p>
+                        <h2 class="app-title text-base font-bold">{{ __('Global Video System Control') }}</h2>
+                        <p class="app-muted text-xs sm:text-sm mt-0.5">{{ __('Toggle the entire video delivery system. Use this to reduce server load during peak times.') }}</p>
                     </div>
                 </div>
-                <form action="{{ route('admin.platform.settings.toggleVideo') }}" method="POST">
+                <form action="{{ route('admin.platform.settings.toggleVideo') }}" method="POST" class="shrink-0"
+                    data-confirm="{{ $videoSystemActive ? __('Are you sure you want to disable the video system for all students?') : __('Are you sure you want to enable the video system?') }}">
                     @csrf
-                    <button type="submit" class="px-6 py-3 rounded-xl font-bold text-sm transition-premium shadow-md {{ $videoSystemActive ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-emerald-600 text-white hover:bg-emerald-700' }}">
-                        @if($videoSystemActive)
-                            <i data-lucide="power" class="w-4 h-4 inline-block mr-2"></i> {{ __('Disable Video System') }}
-                        @else
-                            <i data-lucide="play" class="w-4 h-4 inline-block mr-2"></i> {{ __('Enable Video System') }}
-                        @endif
+                    <button type="submit"
+                        class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white transition-premium shadow-md cursor-pointer {{ $videoSystemActive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' }}">
+                        <i data-lucide="{{ $videoSystemActive ? 'power' : 'play' }}" class="w-4 h-4"></i>
+                        <span>{{ $videoSystemActive ? __('Disable Video System') : __('Enable Video System') }}</span>
                     </button>
                 </form>
             </div>
         </div>
 
         <!-- Filters -->
-        <div class="premium-card p-6 bg-white">
-            <form action="{{ route('admin.platform.materials') }}" method="GET" class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div class="relative md:col-span-2">
-                    <div class="absolute inset-y-0 left-3 flex items-center text-slate-500">
+        <div class="premium-card p-4 sm:p-5">
+            <form action="{{ route('admin.platform.materials') }}" method="GET" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                <div class="relative md:col-span-4">
+                    <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none app-soft">
                         <i data-lucide="search" class="w-4 h-4"></i>
                     </div>
-                    <input type="text" name="search" value="{{ request('search') }}"
-                        class="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-indigo-500 transition-premium placeholder-slate-400 text-slate-900"
+                    <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
+                        aria-label="{{ __('Search file name or instructor...') }}"
+                        class="w-full ps-10 pe-4 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);"
                         placeholder="{{ __('Search file name or instructor...') }}">
                 </div>
 
-                <select name="type" class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 appearance-none">
-                    <option value="">{{ __('All Formats') }}</option>
-                    <option value="pdf" @selected(request('type') == 'pdf')>{{ __('PDF Documents') }}</option>
-                    <option value="image" @selected(request('type') == 'image')>{{ __('Images') }}</option>
-                    <option value="youtube_video" @selected(request('type') == 'youtube_video')>{{ __('Videos') }}</option>
-                </select>
+                <div class="md:col-span-2">
+                    <select name="teacher_id" aria-label="{{ __('Instructor') }}"
+                        class="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        <option value="">{{ __('All Instructors') }}</option>
+                        @foreach($teachers as $teacher)
+                            <option value="{{ $teacher->id }}" @selected((string) request('teacher_id') === (string) $teacher->id)>
+                                {{ $teacher->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
 
-                <div class="flex gap-2">
-                    <button type="submit" class="flex-1 bg-indigo-600 text-white rounded-xl font-bold text-[10px] uppercase tracking-wider hover:bg-indigo-700 transition-premium shadow-md">
-                        {{ __('Filter') }}
+                <div class="md:col-span-2">
+                    <select name="type" aria-label="{{ __('All Formats') }}"
+                        class="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        <option value="">{{ __('All Formats') }}</option>
+                        <option value="pdf" @selected(request('type') === 'pdf')>{{ __('PDF Documents') }}</option>
+                        <option value="image" @selected(request('type') === 'image')>{{ __('Images') }}</option>
+                        <option value="youtube_video" @selected(request('type') === 'youtube_video')>{{ __('Videos') }}</option>
+                    </select>
+                </div>
+
+                <div class="md:col-span-2">
+                    <select name="sort" aria-label="{{ __('Sort By') }}"
+                        class="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        <option value="latest" @selected($sort === 'latest')>{{ __('Latest') }}</option>
+                        <option value="largest" @selected($sort === 'largest')>{{ __('Largest Size') }}</option>
+                        <option value="most_viewed" @selected($sort === 'most_viewed')>{{ __('Most Viewed') }}</option>
+                    </select>
+                </div>
+
+                <div class="flex items-center gap-2 md:col-span-2">
+                    <button type="submit"
+                        class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer"
+                        style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%);">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                        <span>{{ __('Filter') }}</span>
                     </button>
-                    @if(request()->anyFilled(['search', 'type']))
-                        <a href="{{ route('admin.platform.materials') }}" class="p-2.5 bg-white border border-rose-200 text-rose-600 rounded-xl hover:bg-rose-50 transition-premium">
+                    @if($hasFilters)
+                        <a href="{{ route('admin.platform.materials') }}"
+                            title="{{ __('Clear Filters') }}"
+                            aria-label="{{ __('Clear Filters') }}"
+                            class="inline-flex items-center justify-center h-[42px] w-[42px] shrink-0 rounded-xl transition-premium hover:opacity-90"
+                            style="background: var(--danger-soft); border: 1px solid color-mix(in srgb, #f43f5e 25%, transparent); color: #e11d48;">
                             <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
                         </a>
                     @endif
                 </div>
             </form>
+            @foreach(['search', 'teacher_id', 'type', 'sort'] as $field)
+                @error($field)
+                    <p class="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                @enderror
+            @endforeach
         </div>
 
         <!-- Assets Table -->
-        <div class="premium-card bg-white">
-            <div class="overflow-x-auto w-full">
-                <table class="min-w-[1100px] w-full text-left border-collapse">
-                    <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-500 border-b border-slate-100 dark:border-slate-800">
-                        <tr>
-                            <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Asset Detail') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Instructor') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Playlist') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Stats') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Status') }}</th>
-                            <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-right">{{ __('Actions') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-50">
-                        @forelse($materials as $material)
-                            <tr class="hover:bg-slate-50 transition-premium">
-                                <td class="px-8 py-5">
-                                    <div class="flex items-center gap-3">
-                                        @php
-                                            $type = strtolower($material->file_type);
-                                            $icon = match(true) {
-                                                str_contains($type, 'video') => 'play-circle',
-                                                str_contains($type, 'pdf') => 'file-text',
-                                                str_contains($type, 'image') => 'image',
-                                                default => 'file'
-                                            };
-                                            $color = match(true) {
-                                                str_contains($type, 'video') => 'text-rose-500 bg-rose-50',
-                                                str_contains($type, 'pdf') => 'text-amber-500 bg-amber-50',
-                                                str_contains($type, 'image') => 'text-emerald-500 bg-emerald-50',
-                                                default => 'text-slate-600 bg-slate-50'
-                                            };
-                                        @endphp
-                                        <div class="w-10 h-10 rounded-lg flex items-center justify-center {{ $color }}">
-                                            <i data-lucide="{{ $icon }}" class="w-5 h-5"></i>
+        <div class="space-y-4">
+            <div class="premium-card overflow-hidden">
+                <div class="overflow-x-auto w-full">
+                    <table class="min-w-[820px] w-full text-start border-collapse">
+                        <thead>
+                            <tr>
+                                <th class="px-6 py-4 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Asset Detail') }}</th>
+                                <th class="px-5 py-4 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Instructor') }}</th>
+                                <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-wider">{{ __('Playlist') }}</th>
+                                <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-wider">{{ __('Stats') }}</th>
+                                <th class="px-5 py-4 text-center text-[11px] font-bold uppercase tracking-wider">{{ __('Status') }}</th>
+                                <th class="px-6 py-4 text-end text-[11px] font-bold uppercase tracking-wider">{{ __('Actions') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y" style="border-color: var(--border-primary);">
+                            @forelse($materials as $material)
+                                @php
+                                    $typeStr = strtolower((string) $material->file_type);
+                                    $icon = match (true) {
+                                        str_contains($typeStr, 'video') => 'play-circle',
+                                        str_contains($typeStr, 'pdf') => 'file-text',
+                                        str_contains($typeStr, 'image') => 'image',
+                                        default => 'file',
+                                    };
+                                    $iconStyle = match (true) {
+                                        str_contains($typeStr, 'video') => 'background: var(--danger-soft); color: #e11d48;',
+                                        str_contains($typeStr, 'pdf') => 'background: var(--warning-soft); color: #b45309;',
+                                        str_contains($typeStr, 'image') => 'background: var(--success-soft); color: #059669;',
+                                        default => 'background: var(--surface-muted); color: var(--text-muted);',
+                                    };
+                                @endphp
+                                <tr class="transition-premium hover:bg-[var(--brand-soft)]" style="border-color: var(--border-primary);">
+                                    <td class="px-6 py-4">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center" style="{{ $iconStyle }}">
+                                                <i data-lucide="{{ $icon }}" class="w-5 h-5"></i>
+                                            </div>
+                                            <div class="max-w-[240px] min-w-0">
+                                                <p class="app-title text-sm font-bold leading-tight truncate" title="{{ $material->name }}">{{ $material->name }}</p>
+                                                <p class="app-soft text-[11px] mt-1 truncate">{{ $material->subject?->name ?? __('Global') }}</p>
+                                            </div>
                                         </div>
-                                        <div class="max-w-[200px]">
-                                            <p class="text-sm font-bold text-slate-900 leading-tight truncate" title="{{ $material->name }}">{{ $material->name }}</p>
-                                            <p class="text-[10px] text-slate-500 mt-1">{{ $material->subject->name ?? 'Global' }}</p>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="px-6 py-5">
-                                    <div class="flex flex-col">
-                                        <p class="text-xs font-bold text-slate-700 leading-none">{{ $material->subject->user->name ?? 'N/A' }}</p>
-                                        <p class="text-[9px] text-slate-400 mt-1 uppercase tracking-tighter">{{ $material->subject->user->email ?? '' }}</p>
-                                    </div>
-                                </td>
-                                <td class="px-6 py-5 text-center">
-                                    @if($material->playlist)
-                                        <span class="px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-lg border border-indigo-100 text-[9px] font-bold uppercase">{{ $material->playlist->name }}</span>
-                                    @else
-                                        <span class="text-[9px] text-slate-400 italic">None</span>
-                                    @endif
-                                </td>
-                                <td class="px-6 py-5 text-center">
-                                    @if($material->file_type === 'youtube_video')
-                                        <div class="flex flex-col items-center">
-                                            <span class="text-xs font-black text-slate-900">{{ number_format($material->views_count) }}</span>
-                                            <span class="text-[9px] text-slate-500 uppercase tracking-tighter">{{ __('Views') }}</span>
-                                        </div>
-                                    @else
-                                        <span class="text-xs font-bold text-slate-900">
-                                            @if($material->file_size_bytes)
-                                                {{ number_format($material->file_size_bytes / 1024, 1) }} KB
-                                            @else
-                                                --
-                                            @endif
-                                        </span>
-                                    @endif
-                                </td>
-                                <td class="px-6 py-5 text-center">
-                                    <form action="{{ route('admin.platform.materials.toggle', $material) }}" method="POST">
-                                        @csrf
-                                        @method('PATCH')
-                                        <button type="submit" class="px-3 py-1 rounded-full text-[9px] font-bold uppercase transition-premium border {{ $material->is_active ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-rose-50 text-rose-600 border-rose-200' }}">
-                                            {{ $material->is_active ? __('Active') : __('Disabled') }}
-                                        </button>
-                                    </form>
-                                </td>
-                                <td class="px-8 py-5 text-right">
-                                    <div class="flex items-center justify-end gap-2">
-                                        @if($material->file_type === 'youtube_video')
-                                            <a href="{{ url('/v/' . $material->public_token) }}" target="_blank" class="p-2 text-slate-400 hover:text-indigo-600 transition-premium bg-slate-50 rounded-lg">
-                                                <i data-lucide="external-link" class="w-4 h-4"></i>
+                                    </td>
+                                    <td class="px-5 py-4">
+                                        @if($material->subject?->user)
+                                            <a href="{{ route('admin.teachers.show', $material->subject->user) }}"
+                                                class="app-title text-xs font-bold hover:text-[var(--brand-primary)] transition-colors block leading-none">
+                                                {{ $material->subject->user->name }}
                                             </a>
+                                            <p class="app-soft text-[11px] mt-1" dir="ltr">{{ $material->subject->user->email }}</p>
+                                        @else
+                                            <span class="app-soft text-xs font-semibold">{{ __('N/A') }}</span>
                                         @endif
-                                        <form action="{{ route('admin.platform.materials.destroy', $material) }}" method="POST" onsubmit="return confirm('{{ __('Are you sure you want to permanently delete this file?') }}')">
+                                    </td>
+                                    <td class="px-5 py-4 text-center">
+                                        @if($material->playlist)
+                                            <span class="inline-flex rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                                                style="background: var(--brand-soft); color: var(--brand-primary);">
+                                                {{ $material->playlist->name }}
+                                            </span>
+                                        @else
+                                            <span class="app-soft text-[11px]">{{ __('None') }}</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-5 py-4 text-center">
+                                        @if($material->file_type === 'youtube_video')
+                                            <div class="flex flex-col items-center">
+                                                <span class="app-title text-xs font-black">{{ number_format($material->views_count ?? 0) }}</span>
+                                                <span class="app-soft text-[10px]">{{ __('Views') }}</span>
+                                            </div>
+                                        @else
+                                            <span class="app-title text-xs font-bold" dir="ltr">
+                                                {{ $formatSize($material->file_size_bytes) }}
+                                            </span>
+                                        @endif
+                                    </td>
+                                    <td class="px-5 py-4 text-center">
+                                        <form action="{{ route('admin.platform.materials.toggle', $material) }}" method="POST">
                                             @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="p-2 text-slate-400 hover:text-rose-600 transition-premium bg-slate-50 rounded-lg">
-                                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                            @method('PATCH')
+                                            <button type="submit"
+                                                class="px-3 py-1 rounded-full text-[11px] font-bold transition-premium cursor-pointer"
+                                                style="{{ $material->is_active ? 'background: var(--success-soft); color: #059669;' : 'background: var(--danger-soft); color: #e11d48;' }}">
+                                                {{ $material->is_active ? __('Active') : __('Disabled') }}
                                             </button>
                                         </form>
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="6" class="px-8 py-20 text-center text-slate-400 text-sm font-medium">
-                                    <div class="flex flex-col items-center gap-2">
-                                        <i data-lucide="file-x" class="w-8 h-8 opacity-20"></i>
-                                        {{ __('No materials found.') }}
-                                    </div>
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
+                                    </td>
+                                    <td class="px-6 py-4 text-end">
+                                        <div class="flex items-center justify-end gap-2">
+                                            @if($material->file_type === 'youtube_video' && $material->public_token)
+                                                <a href="{{ url('/v/' . $material->public_token) }}" target="_blank" rel="noopener noreferrer"
+                                                    title="{{ __('Open video') }}"
+                                                    aria-label="{{ __('Open video') }}"
+                                                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
+                                                    style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
+                                                    <i data-lucide="external-link" class="w-4 h-4"></i>
+                                                </a>
+                                            @endif
+                                            <form action="{{ route('admin.platform.materials.destroy', $material) }}" method="POST"
+                                                data-confirm="{{ __('Are you sure you want to permanently delete this file?') }}">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit"
+                                                    title="{{ __('Delete') }}"
+                                                    aria-label="{{ __('Delete') }}"
+                                                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-rose-600 cursor-pointer"
+                                                    style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
+                                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="6" class="px-8 py-14 text-center app-muted text-sm font-semibold">
+                                        <div class="flex flex-col items-center gap-2">
+                                            <i data-lucide="file-x" class="w-8 h-8 opacity-40"></i>
+                                            <span>{{ __('No materials found.') }}</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="bg-white px-8 py-4 border-t border-slate-100">
-                {{ $materials->links() }}
-            </div>
+
+            @if($materials->hasPages())
+                <div class="premium-card px-6 py-4">
+                    {{ $materials->links() }}
+                </div>
+            @endif
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+                form.addEventListener('submit', function (event) {
+                    if (!window.confirm(form.dataset.confirm)) {
+                        event.preventDefault();
+                    }
+                });
+            });
+        });
+    </script>
 @endsection

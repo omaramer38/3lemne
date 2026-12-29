@@ -170,35 +170,77 @@ class PlatformController extends Controller
 
     public function materials(Request $request)
     {
-        $query = Material::with(['subject.user', 'playlist'])->withCount('views');
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'teacher_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('role', 'teacher'),
+            ],
+            'type' => ['nullable', Rule::in(['pdf', 'image', 'youtube_video'])],
+            'sort' => ['nullable', Rule::in(['latest', 'largest', 'most_viewed'])],
+        ]);
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
-            $query->where('name', 'like', "%{$safe}%");
-        }
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $teacherId = $validated['teacher_id'] ?? null;
+        $type = $validated['type'] ?? null;
+        $sort = $validated['sort'] ?? 'latest';
 
-        if ($request->filled('teacher_id')) {
-            $query->whereHas('subject', function($q) use ($request) {
-                $q->where('user_id', $request->teacher_id);
+        $query = Material::query()
+            ->select(['id', 'subject_id', 'playlist_id', 'name', 'file_path', 'file_type', 'file_size_bytes', 'public_token', 'is_active', 'created_at'])
+            ->with([
+                'subject:id,name,user_id',
+                'subject.user:id,name,email',
+                'playlist:id,name',
+            ])
+            ->withCount('views');
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $isEmailQuery = str_contains($search, '@');
+
+            $query->where(function ($q) use ($safe, $isEmailQuery) {
+                if ($isEmailQuery) {
+                    $q->whereHas('subject.user', fn ($uq) => $uq->where('email', 'like', "{$safe}%"));
+                } else {
+                    $q->where('name', 'like', "%{$safe}%")
+                        ->orWhereHas('subject.user', function ($uq) use ($safe) {
+                            $uq->where('name', 'like', "%{$safe}%")
+                                ->orWhere('email', 'like', "{$safe}%");
+                        });
+                }
             });
         }
 
-        if ($request->filled('type')) {
-            $query->where('file_type', $request->type);
+        if ($teacherId !== null) {
+            $query->whereHas('subject', fn ($q) => $q->where('user_id', $teacherId));
         }
 
-        $materials = $query->latest()->paginate(20)->withQueryString();
-        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
-        $videoSystemActive = \App\Models\Setting::get('video_system_active', '1');
-
-        // Attach file sizes
-        foreach ($materials as $material) {
-            $material->file_size_bytes = ($material->file_type !== 'youtube_video' && \Storage::disk('public')->exists($material->file_path))
-                ? \Storage::disk('public')->size($material->file_path)
-                : null;
+        if ($type !== null) {
+            $query->where('file_type', $type);
         }
 
-        return view('admin.platform.materials', compact('materials', 'teachers', 'videoSystemActive'));
+        match ($sort) {
+            'largest' => $query->orderByDesc('file_size_bytes')->orderByDesc('created_at'),
+            'most_viewed' => $query->orderByDesc('views_count')->orderByDesc('created_at'),
+            default => $query->latest('created_at'),
+        };
+
+        $materials = $query->paginate(20)->withQueryString();
+        $hasFilters = $search !== '' || $teacherId !== null || $type !== null || $sort !== 'latest';
+
+        $teachers = Cache::remember(
+            'admin:teachers_filter_list',
+            300,
+            fn () => User::where('role', 'teacher')
+                ->select(['id', 'name'])
+                ->orderBy('name')
+                ->get()
+        );
+
+        $videoSystemActive = (string) \App\Models\Setting::get('video_system_active', '1') === '1';
+
+        return view('admin.platform.materials', compact('materials', 'teachers', 'videoSystemActive', 'hasFilters', 'sort'));
     }
 
     public function toggleMaterialStatus(Material $material)

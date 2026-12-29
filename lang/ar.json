@@ -968,5 +968,13 @@
     "No students": "بدون طلاب",
     ":count inactive": ":count غير نشط",
     "Are you sure you want to suspend this teacher?": "هل أنت متأكد من تعليق حساب هذا المدرس؟",
-    "Are you sure you want to activate this teacher?": "هل أنت متأكد من تفعيل حساب هذا المدرس؟"
+    "Are you sure you want to activate this teacher?": "هل أنت متأكد من تفعيل حساب هذا المدرس؟",
+    "Sort By": "الترتيب",
+    "Latest": "الأحدث",
+    "Largest Size": "الأكبر حجماً",
+    "Most Viewed": "الأكثر مشاهدة",
+    "None": "بدون قائمة",
+    "Open video": "فتح الفيديو",
+    "Are you sure you want to disable the video system for all students?": "هل أنت متأكد من إيقاف نظام الفيديو لكل الطلاب على المنصة؟",
+    "Are you sure you want to enable the video system?": "هل أنت متأكد من تفعيل نظام الفيديو لكل الطلاب؟"
 }
