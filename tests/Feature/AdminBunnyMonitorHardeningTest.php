@@ -237,3 +237,107 @@ it('blocks new Bunny video upload initialization when video_system_active is dis
         ])
         ->assertStatus(503);
 });
+
+it('filters blocked teachers in SQL and computes global alert counts across pages', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $plan = Plan::create([
+        'name' => 'باقة حجم',
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'has_protected_video' => true,
+        'video_storage_gb' => 1,
+        'video_bandwidth_gb' => 100,
+        'price' => 300,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+
+    // 22 OK teachers (more than 1 page of 20)
+    for ($i = 1; $i <= 22; $i++) {
+        User::factory()->create([
+            'role' => 'teacher',
+            'name' => sprintf('أستاذ سليم %02d', $i),
+            'plan_id' => $plan->id,
+        ]);
+    }
+
+    // 1 blocked teacher whose name would sort last alphabetically
+    $blockedTeacher = User::factory()->create([
+        'role' => 'teacher',
+        'name' => 'ياسر موقوف',
+        'plan_id' => $plan->id,
+    ]);
+    $subject = Subject::create(['user_id' => $blockedTeacher->id, 'name' => 'رياضيات']);
+    Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'حصة ممتلئة',
+        'file_path' => 'bunny://full',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'full',
+        'file_size_bytes' => 1024 * 1024 * 1024,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.bunny.index', ['status' => 'blocked']))
+        ->assertOk()
+        ->assertSee('ياسر موقوف')
+        ->assertViewHas('blockedCount', 1)
+        ->assertViewHas('rows', fn ($rows) => $rows->total() === 1 && $rows->count() === 1);
+});
+
+it('rejects and deletes Bunny video in completeUpload when real storage size exceeds plan quota', function () {
+    Http::fake([
+        'https://video.bunnycdn.com/library/848821/videos/oversized-vid' => Http::sequence()
+            ->push(['length' => 600, 'storageSize' => 2 * 1024 * 1024 * 1024, 'status' => 4], 200) // GET real size = 2 GB
+            ->push(['success' => true], 200), // DELETE from Bunny
+    ]);
+
+    $plan = Plan::create([
+        'name' => 'باقة صغيرة',
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'has_protected_video' => true,
+        'video_storage_gb' => 1, // 1 GB max
+        'video_bandwidth_gb' => 100,
+        'price' => 300,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'plan_id' => $plan->id, 'status' => 'active']);
+    \App\Models\Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 300,
+        'method' => 'cash',
+        'status' => 'paid',
+        'started_at' => now()->subDay(),
+        'ended_at' => now()->addDays(29),
+    ]);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'علوم']);
+
+    $material = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'فيديو مضلل الحجم',
+        'file_path' => 'oversized-vid',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'oversized-vid',
+        'file_size_bytes' => 100 * 1024 * 1024, // lied: claimed 100 MB
+        'video_status' => 'pending',
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($teacher)
+        ->postJson(route('materials.bunny.complete', $material))
+        ->assertStatus(422);
+
+    Http::assertSent(fn ($req) => $req->method() === 'DELETE'
+        && str_contains($req->url(), '/library/848821/videos/oversized-vid'));
+
+    expect($material->fresh()->is_active)->toBeFalse();
+    expect($material->fresh()->video_status)->toBe('rejected_quota');
+});

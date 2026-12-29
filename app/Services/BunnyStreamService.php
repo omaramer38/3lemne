@@ -30,7 +30,7 @@ class BunnyStreamService
      *
      * @return array{video_id:string,library_id:string,tus_endpoint:string,authorization_signature:string,authorization_expire:int}
      */
-    public function createVideoWithDirectUpload(string $title, int $uploadTtlSeconds = 3600): array
+    public function createVideoWithDirectUpload(string $title, int $uploadTtlSeconds = 900): array
     {
         $this->ensureConfigured();
 

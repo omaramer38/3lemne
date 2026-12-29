@@ -50,76 +50,111 @@ class BunnyVideoMonitorController extends Controller
         $totalUnknownSizeVideos = (int) ($globalStorageAgg->unknown_size_count ?? 0);
         $totalBandwidthBytes = (int) TeacherVideoUsage::where('period_month', $period)->sum('estimated_bandwidth_bytes');
 
-        // 1. Real DB-level pagination for teachers (only 20 rows loaded into memory per page)
-        $teachersQuery = User::where('role', 'teacher')
-            ->with('plan:id,name,has_protected_video,video_storage_gb,video_bandwidth_gb,max_video_views_per_student')
-            ->where(function ($q) {
-                $q->whereHas('plan', fn ($pq) => $pq->where('has_protected_video', true))
-                    ->orWhereHas('subjects.materials', fn ($mq) => $mq->where('file_type', 'bunny_video'));
+        // Subquery aggregating Bunny video storage per teacher (excluding soft-deleted subjects)
+        $storageSub = DB::table('materiales')
+            ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
+            ->whereNull('subjects.deleted_at')
+            ->where('materiales.file_type', 'bunny_video')
+            ->groupBy('subjects.user_id')
+            ->selectRaw('
+                subjects.user_id as teacher_id,
+                COUNT(*) as videos_count,
+                COALESCE(SUM(materiales.file_size_bytes), 0) as total_bytes,
+                SUM(CASE WHEN materiales.file_size_bytes IS NULL THEN 1 ELSE 0 END) as unknown_size_count
+            ');
+
+        $bytesPerGb = 1073741824.0; // 1024^3
+        $bwUsedGbExpr = "(COALESCE(tvu.estimated_bandwidth_bytes, 0) * 1.0 / {$bytesPerGb})";
+        $storageUsedGbExpr = "(COALESCE(st.total_bytes, 0) * 1.0 / {$bytesPerGb})";
+        $effectiveBwLimitExpr = "(COALESCE(plans.video_bandwidth_gb, 0) + COALESCE(tvu.bonus_bandwidth_gb, 0))";
+        $storageLimitExpr = "COALESCE(plans.video_storage_gb, 0)";
+
+        $statusCaseExpr = "CASE
+            WHEN ({$effectiveBwLimitExpr} > 0 AND {$bwUsedGbExpr} >= {$effectiveBwLimitExpr})
+              OR ({$storageLimitExpr} > 0 AND {$storageUsedGbExpr} >= {$storageLimitExpr}) THEN 'blocked'
+            WHEN ({$effectiveBwLimitExpr} > 0 AND {$bwUsedGbExpr} >= ({$effectiveBwLimitExpr} * 0.8))
+              OR ({$storageLimitExpr} > 0 AND {$storageUsedGbExpr} >= ({$storageLimitExpr} * 0.8)) THEN 'warning'
+            ELSE 'ok'
+        END";
+
+        $statusPriorityExpr = "CASE
+            WHEN ({$effectiveBwLimitExpr} > 0 AND {$bwUsedGbExpr} >= {$effectiveBwLimitExpr})
+              OR ({$storageLimitExpr} > 0 AND {$storageUsedGbExpr} >= {$storageLimitExpr}) THEN 0
+            WHEN ({$effectiveBwLimitExpr} > 0 AND {$bwUsedGbExpr} >= ({$effectiveBwLimitExpr} * 0.8))
+              OR ({$storageLimitExpr} > 0 AND {$storageUsedGbExpr} >= ({$storageLimitExpr} * 0.8)) THEN 1
+            ELSE 2
+        END";
+
+        // Base SQL query for ALL Bunny-eligible teachers (with global status counts & SQL filtering)
+        $baseQuery = User::query()
+            ->where('users.role', 'teacher')
+            ->leftJoin('plans', 'plans.id', '=', 'users.plan_id')
+            ->leftJoinSub($storageSub, 'st', 'st.teacher_id', '=', 'users.id')
+            ->leftJoin('teacher_video_usages as tvu', function ($join) use ($period) {
+                $join->on('tvu.teacher_id', '=', 'users.id')
+                    ->where('tvu.period_month', '=', $period);
             })
-            ->orderBy('name');
+            ->where(function ($q) {
+                $q->where('plans.has_protected_video', true)
+                    ->orWhereRaw('COALESCE(st.videos_count, 0) > 0');
+            });
 
         if ($search !== '') {
             $safe = addcslashes($search, '%_\\');
             $isEmail = str_contains($search, '@');
-            $teachersQuery->where(function ($q) use ($safe, $isEmail) {
+            $baseQuery->where(function ($q) use ($safe, $isEmail) {
                 if ($isEmail) {
-                    $q->where('email', 'like', "{$safe}%");
+                    $q->where('users.email', 'like', "{$safe}%");
                 } else {
-                    $q->where('name', 'like', "{$safe}%")
-                        ->orWhere('email', 'like', "{$safe}%");
+                    $q->where('users.name', 'like', "{$safe}%")
+                        ->orWhere('users.email', 'like', "{$safe}%");
                 }
             });
         }
 
-        $paginatedTeachers = $teachersQuery->paginate(20, ['id', 'name', 'email', 'plan_id'])->withQueryString();
-        $teacherIds = $paginatedTeachers->getCollection()->pluck('id');
+        // Global blocked / warning counts across ALL matching teachers (not just current page)
+        $alertCounts = (clone $baseQuery)
+            ->selectRaw("
+                SUM(CASE WHEN ({$statusCaseExpr}) = 'blocked' THEN 1 ELSE 0 END) as blocked_count,
+                SUM(CASE WHEN ({$statusCaseExpr}) = 'warning' THEN 1 ELSE 0 END) as warning_count
+            ")
+            ->first();
 
-        // 2. Aggregate Bunny video count, real storage size & unmeasured count ONLY for current page teachers
-        $storageStats = $teacherIds->isNotEmpty()
-            ? DB::table('materiales')
-                ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
-                ->whereNull('subjects.deleted_at')
-                ->whereIn('subjects.user_id', $teacherIds)
-                ->where('materiales.file_type', 'bunny_video')
-                ->selectRaw('
-                    subjects.user_id as teacher_id,
-                    COUNT(*) as videos_count,
-                    COALESCE(SUM(materiales.file_size_bytes), 0) as total_bytes,
-                    SUM(CASE WHEN materiales.file_size_bytes IS NULL THEN 1 ELSE 0 END) as unknown_size_count
-                ')
-                ->groupBy('subjects.user_id')
-                ->get()
-                ->keyBy('teacher_id')
-            : collect();
+        $blockedCount = (int) ($alertCounts->blocked_count ?? 0);
+        $warningCount = (int) ($alertCounts->warning_count ?? 0);
 
-        // 3. Current month usage rows ONLY for current page teachers
-        $usages = $teacherIds->isNotEmpty()
-            ? TeacherVideoUsage::whereIn('teacher_id', $teacherIds)
-                ->where('period_month', $period)
-                ->get()
-                ->keyBy('teacher_id')
-            : collect();
+        if ($statusFilter !== null) {
+            $baseQuery->whereRaw("({$statusCaseExpr}) = ?", [$statusFilter]);
+        }
 
-        $warningCount = 0;
-        $blockedCount = 0;
+        $paginatedTeachers = $baseQuery
+            ->with('plan:id,name,has_protected_video,video_storage_gb,video_bandwidth_gb,max_video_views_per_student')
+            ->select([
+                'users.id',
+                'users.name',
+                'users.email',
+                'users.plan_id',
+                DB::raw('COALESCE(st.videos_count, 0) as bunny_videos_count'),
+                DB::raw('COALESCE(st.total_bytes, 0) as bunny_storage_bytes'),
+                DB::raw('COALESCE(st.unknown_size_count, 0) as bunny_unknown_size_count'),
+                DB::raw('COALESCE(tvu.estimated_bandwidth_bytes, 0) as bunny_bw_bytes'),
+                DB::raw('COALESCE(tvu.bonus_bandwidth_gb, 0) as bunny_bonus_gb'),
+                DB::raw('COALESCE(tvu.playback_sessions_count, 0) as bunny_sessions_count'),
+                DB::raw("({$statusCaseExpr}) as bunny_status"),
+            ])
+            ->orderByRaw($statusPriorityExpr)
+            ->orderBy('users.name')
+            ->paginate(20)
+            ->withQueryString();
 
-        $pageRows = $paginatedTeachers->getCollection()->map(function (User $teacher) use (
-            $storageStats,
-            $usages,
-            &$warningCount,
-            &$blockedCount
-        ) {
-            $stat = $storageStats->get($teacher->id);
-            $usage = $usages->get($teacher->id);
+        $transformedRows = $paginatedTeachers->getCollection()->map(function (User $teacher) {
             $plan = $teacher->plan;
-
-            $videosCount = (int) ($stat->videos_count ?? 0);
-            $storageBytes = (int) ($stat->total_bytes ?? 0);
-            $unknownSizeCount = (int) ($stat->unknown_size_count ?? 0);
-            $bwBytes = (int) ($usage?->estimated_bandwidth_bytes ?? 0);
-            $bonusGb = (float) ($usage?->bonus_bandwidth_gb ?? 0);
-            $sessions = (int) ($usage?->playback_sessions_count ?? 0);
+            $videosCount = (int) $teacher->bunny_videos_count;
+            $storageBytes = (int) $teacher->bunny_storage_bytes;
+            $unknownSizeCount = (int) $teacher->bunny_unknown_size_count;
+            $bwBytes = (int) $teacher->bunny_bw_bytes;
+            $bonusGb = (float) $teacher->bunny_bonus_gb;
+            $sessions = (int) $teacher->bunny_sessions_count;
 
             $storageLimitGb = (float) ($plan?->video_storage_gb ?? 0);
             $planBwLimitGb = (float) ($plan?->video_bandwidth_gb ?? 0);
@@ -130,15 +165,6 @@ class BunnyVideoMonitorController extends Controller
 
             $storagePct = $storageLimitGb > 0 ? min(100, round(($storageUsedGb / $storageLimitGb) * 100, 1)) : 0;
             $bwPct = $effectiveBwLimitGb > 0 ? min(100, round(($bwUsedGb / $effectiveBwLimitGb) * 100, 1)) : 0;
-
-            $status = 'ok';
-            if (($effectiveBwLimitGb > 0 && $bwPct >= 100) || ($storageLimitGb > 0 && $storagePct >= 100)) {
-                $status = 'blocked';
-                $blockedCount++;
-            } elseif (($effectiveBwLimitGb > 0 && $bwPct >= 80) || ($storageLimitGb > 0 && $storagePct >= 80)) {
-                $status = 'warning';
-                $warningCount++;
-            }
 
             return [
                 'teacher' => $teacher,
@@ -153,19 +179,12 @@ class BunnyVideoMonitorController extends Controller
                 'effective_bw_limit_gb' => $effectiveBwLimitGb,
                 'bw_pct' => $bwPct,
                 'sessions' => $sessions,
-                'status' => $status,
+                'status' => (string) $teacher->bunny_status,
             ];
         });
 
-        // Sort alerts first on the current page (blocked -> warning -> ok) and apply optional status filter
-        $priority = ['blocked' => 0, 'warning' => 1, 'ok' => 2];
-        $sortedRows = $pageRows
-            ->when($statusFilter !== null, fn ($c) => $c->where('status', $statusFilter))
-            ->sortBy(fn ($r) => $priority[$r['status']] ?? 2)
-            ->values();
-
         $rows = new LengthAwarePaginator(
-            $sortedRows,
+            $transformedRows,
             $paginatedTeachers->total(),
             $paginatedTeachers->perPage(),
             $paginatedTeachers->currentPage(),
