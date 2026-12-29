@@ -914,5 +914,18 @@
     "New Password (Optional)": "كلمة مرور جديدة (اختياري)",
     "Leave empty to keep current password": "اتركه فارغاً للإبقاء على كلمة المرور الحالية",
     "Update Teacher": "حفظ التعديلات",
-    "Create Teacher": "إنشاء المدرس"
+    "Create Teacher": "إنشاء المدرس",
+    "Search Students": "بحث في الطلاب",
+    "Search name, phone, or email...": "ابحث بالاسم أو رقم الهاتف أو بريد المدرس...",
+    "Added By": "المدرس المضيف",
+    "Filtered Results": "نتائج البحث",
+    "Clear Filters": "مسح الفلاتر",
+    "View student details": "عرض تفاصيل الطالب",
+    "Copy phone number": "نسخ رقم الهاتف",
+    "Total active subjects across all instructors": "إجمالي المواد المسجل فيها الطالب لدى جميع المدرسين",
+    "No subjects": "بدون مواد",
+    "Unknown Student": "طالب غير معروف",
+    "Back to Students": "العودة لسجل الطلاب",
+    "Deleted Quiz": "اختبار محذوف",
+    "N/A": "غير متوفر"
 }

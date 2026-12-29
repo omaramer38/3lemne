@@ -13,6 +13,8 @@ use App\Models\Subject;
 use App\Models\Subscription;
 use App\Models\Plan;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\Rule;
 
 class PlatformController extends Controller
 {
@@ -244,42 +246,101 @@ class PlatformController extends Controller
 
     public function students(Request $request)
     {
-        $query = Student::with('user')->withCount('subjects');
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'teacher_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('role', 'teacher'),
+            ],
+        ]);
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
-            $query->where(function($q) use ($safe) {
-                $q->where('full_name', 'like', "%{$safe}%")
-                  ->orWhere('phone', 'like', "%{$safe}%");
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $teacherId = $validated['teacher_id'] ?? null;
+
+        $query = Student::query()
+            ->select(['id', 'user_id', 'full_name', 'phone', 'created_at'])
+            ->with('user:id,name,email')
+            ->withCount('subjects');
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $isPhoneQuery = (bool) preg_match('/^[0-9+\s-]+$/', $search);
+
+            $query->where(function ($q) use ($safe, $isPhoneQuery) {
+                if ($isPhoneQuery) {
+                    // Prefix match so MySQL can use students_phone_index.
+                    $q->where('phone', 'like', "{$safe}%");
+                } else {
+                    $q->where('full_name', 'like', "%{$safe}%")
+                        ->orWhere('phone', 'like', "%{$safe}%")
+                        ->orWhereHas('user', function ($uq) use ($safe) {
+                            $uq->where('email', 'like', "%{$safe}%");
+                        });
+                }
             });
         }
 
-        if ($request->filled('teacher_id')) {
-            $query->where('user_id', $request->teacher_id);
+        if ($teacherId !== null) {
+            $query->where('user_id', $teacherId);
         }
 
-        $students = $query->latest()->paginate(50)->withQueryString();
-        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+        $students = $query->latest('created_at')->paginate(50)->withQueryString();
+        $hasFilters = $search !== '' || $teacherId !== null;
 
-        return view('admin.platform.students', compact('students', 'teachers'));
+        $totalStudents = Cache::remember(
+            'admin:students_total_count',
+            60,
+            fn () => Student::count()
+        );
+
+        $teachers = Cache::remember(
+            'admin:teachers_filter_list',
+            300,
+            fn () => User::where('role', 'teacher')
+                ->select(['id', 'name'])
+                ->orderBy('name')
+                ->get()
+        );
+
+        return view('admin.platform.students', compact('students', 'teachers', 'totalStudents', 'hasFilters'));
     }
 
     public function studentDetails(Student $student)
     {
-        $student->load(['user', 'subjects.user', 'payments', 'playlistPayments.playlist', 'quizAttempts.quiz']);
+        $student->load([
+            'user:id,name,email',
+            'subjects' => fn ($q) => $q->select('subjects.id', 'subjects.name', 'subjects.user_id')->with('user:id,name'),
+        ]);
+
+        // Aggregate payments in SQL instead of loading all payment rows into PHP memory.
+        $paymentSummary = $student->payments()
+            ->selectRaw('type, SUM(amount) as total_amount')
+            ->groupBy('type')
+            ->pluck('total_amount', 'type')
+            ->map(fn ($value) => (float) $value);
+
+        $playlistTotal = (float) $student->playlistPayments()->sum('amount');
+
+        $attemptAggregates = $student->quizAttempts()
+            ->selectRaw('COUNT(*) as total_attempts, AVG(score) as avg_score')
+            ->first();
+
+        $recentAttempts = $student->quizAttempts()
+            ->select(['id', 'quiz_id', 'student_id', 'score', 'created_at'])
+            ->with('quiz:id,title')
+            ->latest('created_at')
+            ->limit(10)
+            ->get();
 
         $stats = [
-            'total_paid' => $student->payments->sum('amount') + $student->playlistPayments->sum('amount'),
+            'total_paid' => (float) $paymentSummary->sum() + $playlistTotal,
             'subjects_count' => $student->subjects->count(),
-            'quizzes_taken' => $student->quizAttempts->count(),
-            'avg_score' => $student->quizAttempts->avg('score'),
+            'quizzes_taken' => (int) ($attemptAggregates->total_attempts ?? 0),
+            'avg_score' => (float) ($attemptAggregates->avg_score ?? 0),
         ];
 
-        // Group payments by type
-        $paymentSummary = $student->payments->groupBy('type')->map(fn($group) => $group->sum('amount'));
-        $playlistTotal = $student->playlistPayments->sum('amount');
-
-        return view('admin.platform.student_details', compact('student', 'stats', 'paymentSummary', 'playlistTotal'));
+        return view('admin.platform.student_details', compact('student', 'stats', 'paymentSummary', 'playlistTotal', 'recentAttempts'));
     }
 
     public function subjects(Request $request)

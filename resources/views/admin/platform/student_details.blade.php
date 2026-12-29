@@ -5,12 +5,15 @@
     <!-- Header -->
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
         <div class="flex items-center gap-4">
-            <a href="{{ route('admin.platform.students') }}" class="p-3 bg-white border border-slate-100 rounded-2xl text-slate-400 hover:text-blue-600 transition shadow-sm">
-                <i data-lucide="arrow-right" class="w-5 h-5"></i>
+            <a href="{{ route('admin.platform.students') }}"
+                title="{{ __('Back to Students') }}"
+                aria-label="{{ __('Back to Students') }}"
+                class="p-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl text-slate-400 hover:text-blue-600 transition shadow-sm">
+                <i data-lucide="{{ app()->getLocale() === 'ar' ? 'arrow-right' : 'arrow-left' }}" class="w-5 h-5"></i>
             </a>
             <div>
-                <h1 class="text-3xl font-black text-slate-800 tracking-tight tracking-normal-ar">{{ $student->full_name }}</h1>
-                <p class="text-slate-500 font-medium">{{ __('Student Record and Financial/Educational Analytics') }}</p>
+                <h1 class="text-3xl font-black text-slate-800 dark:text-white tracking-tight tracking-normal-ar">{{ $student->full_name ?: ($student->user?->name ?? __('Unknown Student')) }}</h1>
+                <p class="text-slate-500 dark:text-slate-400 font-medium">{{ __('Student Record and Financial/Educational Analytics') }}</p>
             </div>
         </div>
     </div>
@@ -70,7 +73,7 @@
                                     <div class="font-bold text-slate-800">{{ $subject->name }}</div>
                                 </td>
                                 <td class="px-8 py-5">
-                                    <div class="text-sm font-medium text-blue-600">{{ $subject->user->name }}</div>
+                                    <div class="text-sm font-medium text-blue-600">{{ $subject->user?->name ?? __('N/A') }}</div>
                                 </td>
                                 <td class="px-8 py-5 text-center text-xs text-slate-400 font-bold">
                                     {{ $subject->pivot->created_at?->format('Y-m-d') ?: '-' }}
@@ -98,10 +101,10 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-50">
-                            @foreach($student->quizAttempts->sortByDesc('created_at')->take(10) as $attempt)
+                            @foreach($recentAttempts as $attempt)
                             <tr class="hover:bg-slate-50/50 transition">
                                 <td class="px-8 py-5">
-                                    <div class="font-bold text-slate-800">{{ $attempt->quiz->title }}</div>
+                                    <div class="font-bold text-slate-800">{{ $attempt->quiz?->title ?? __('Deleted Quiz') }}</div>
                                 </td>
                                 <td class="px-8 py-5 text-center">
                                     <span class="text-lg font-black {{ $attempt->score >= 50 ? 'text-emerald-600' : 'text-rose-600' }}">
@@ -172,12 +175,12 @@
                         <p class="text-lg font-bold">{{ $student->phone }}</p>
                     </div>
                     <div>
-                        <p class="text-[10px] font-black uppercase text-indigo-300">{{ __('Email Address') }}</p>
-                        <p class="font-bold">{{ $student->user->email }}</p>
+                        <p class="text-[10px] font-black uppercase text-indigo-300">{{ __('Added By') }}</p>
+                        <p class="font-bold" dir="ltr">{{ $student->user?->email ?? __('N/A') }}</p>
                     </div>
                     <div>
                         <p class="text-[10px] font-black uppercase text-indigo-300">{{ __('Registration Date') }}</p>
-                        <p class="font-bold">{{ $student->created_at->format('d M Y') }}</p>
+                        <p class="font-bold">{{ $student->created_at->translatedFormat('j M Y') }}</p>
                     </div>
                 </div>
             </div>
