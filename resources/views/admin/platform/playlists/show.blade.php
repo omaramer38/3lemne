@@ -13,7 +13,7 @@
         $unpaidLabel = $playlist->requires_payment ? __('Unpaid') : __('Unpaid This Month');
     @endphp
 
-    <div class="space-y-6 animate-in fade-in duration-500">
+    <div class="space-y-4 animate-in fade-in duration-500">
 
         <!-- Header -->
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -61,71 +61,75 @@
         </div>
 
         <!-- 5 Consolidated KPI Cards -->
-        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-            <div class="premium-card p-5">
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div class="premium-card p-4">
                 <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Videos Count') }}</p>
-                <p class="mt-2 text-2xl font-black app-title">{{ number_format($playlist->videos_count ?? 0) }}</p>
+                <p class="mt-1.5 text-xl font-black app-title">{{ number_format($playlist->videos_count ?? 0) }}</p>
                 @if($otherFilesCount > 0)
-                    <p class="app-soft text-[11px] mt-1">{{ __('+:count files', ['count' => $otherFilesCount]) }}</p>
+                    <p class="app-soft text-[10px] mt-0.5">{{ __('+:count files', ['count' => $otherFilesCount]) }}</p>
                 @endif
             </div>
-            <div class="premium-card p-5">
+            <div class="premium-card p-4">
                 <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Total Views') }}</p>
-                <p class="mt-2 text-2xl font-black app-title">{{ number_format($playlist->views_count ?? 0) }}</p>
+                <p class="mt-1.5 text-xl font-black app-title">{{ number_format($playlist->views_count ?? 0) }}</p>
             </div>
-            <div class="premium-card p-5">
+            <div class="premium-card p-4">
                 <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Eligible Students') }}</p>
-                <p class="mt-2 text-2xl font-black" style="color: var(--brand-primary);">{{ number_format($eligibleStudents->total()) }}</p>
+                <p class="mt-1.5 text-xl font-black" style="color: var(--brand-primary);">{{ number_format($eligibleStudents->total()) }}</p>
             </div>
-            <div class="premium-card p-5">
+            <div class="premium-card p-4">
                 <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ $paidLabel }}</p>
-                <p class="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">{{ number_format($paidTotalCount) }}</p>
+                <p class="mt-1.5 text-xl font-black text-emerald-600 dark:text-emerald-400">{{ number_format($paidTotalCount) }}</p>
             </div>
-            <div class="premium-card p-5">
+            <div class="premium-card p-4">
                 <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Price') }}</p>
-                <p class="mt-2 text-2xl font-black app-title" dir="ltr">
+                <p class="mt-1.5 text-xl font-black app-title" dir="ltr">
                     @if($playlist->requires_payment)
                         {{ number_format($playlist->price ?? 0) }} <span class="text-xs font-bold app-muted">{{ __('EGP') }}</span>
                     @else
-                        <span class="text-sm font-bold app-muted">{{ __('Monthly subscription') }}</span>
+                        <span class="text-xs font-bold app-muted">{{ __('Monthly subscription') }}</span>
                     @endif
                 </p>
             </div>
         </div>
 
-        <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1.25fr_0.75fr]">
-            <!-- Eligible Students (Paginated, O(1) lookup) -->
-            <div class="premium-card p-6">
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <!-- Eligible Students (Compact 2-Column Grid, Paginated, O(1) lookup) -->
+            <div class="premium-card p-4 lg:col-span-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div>
-                        <h3 class="app-title text-lg font-bold">{{ __('Student Access Overview') }}</h3>
+                        <h3 class="app-title text-base font-bold">{{ __('Student Access Overview') }}</h3>
                         <p class="mt-0.5 text-xs app-muted">
                             {{ $playlist->requires_payment
                                 ? __('Students matching this playlist scope and their playlist payment status.')
                                 : __('Students matching this playlist scope and their current month subject payment status.') }}
                         </p>
                     </div>
+                    <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0"
+                        style="background: var(--brand-soft); color: var(--brand-primary);">
+                        {{ number_format($eligibleStudents->total()) }}
+                    </span>
                 </div>
 
-                <div class="space-y-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     @forelse($eligibleStudents as $student)
                         @php $isPaid = isset($paidStudentIdMap[$student->id]); @endphp
-                        <div class="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                        <div class="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5"
                             style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
                             <div class="min-w-0">
                                 <a href="{{ route('admin.platform.students.show', $student) }}"
-                                    class="app-title text-sm font-bold hover:text-[var(--brand-primary)] transition-colors block truncate">
+                                    class="app-title text-xs sm:text-sm font-bold hover:text-[var(--brand-primary)] transition-colors block truncate">
                                     {{ $student->full_name }}
                                 </a>
-                                <p class="app-soft text-xs mt-0.5" dir="ltr">{{ $student->phone }}</p>
+                                <p class="app-soft text-[11px] mt-0.5" dir="ltr">{{ $student->phone }}</p>
                             </div>
-                            <span class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold"
+                            <span class="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold"
                                 style="{{ $isPaid ? 'background: var(--success-soft); color: #059669;' : 'background: var(--surface-secondary); border: 1px solid var(--border-primary); color: var(--text-muted);' }}">
                                 {{ $isPaid ? $paidLabel : $unpaidLabel }}
                             </span>
                         </div>
                     @empty
-                        <div class="rounded-2xl px-4 py-10 text-center text-sm app-muted"
+                        <div class="sm:col-span-2 rounded-2xl px-4 py-8 text-center text-sm app-muted"
                             style="background: var(--surface-muted); border: 1px dashed var(--border-primary);">
                             {{ __('No students currently match this playlist scope.') }}
                         </div>
@@ -133,66 +137,66 @@
                 </div>
 
                 @if($eligibleStudents->hasPages())
-                    <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-primary);">
+                    <div class="mt-3 pt-3" style="border-top: 1px solid var(--border-primary);">
                         {{ $eligibleStudents->links() }}
                     </div>
                 @endif
             </div>
 
-            <!-- Sharing & Targeting -->
-            <div class="premium-card p-6 space-y-4">
+            <!-- Sharing & Targeting (Compact 2-Column Details Grid) -->
+            <div class="premium-card p-4 space-y-3">
                 <div>
-                    <h3 class="app-title text-lg font-bold">{{ __('Sharing & Targeting') }}</h3>
+                    <h3 class="app-title text-base font-bold">{{ __('Sharing & Targeting') }}</h3>
                     <p class="mt-0.5 text-xs app-muted">{{ __('Access rules and linked instructor details.') }}</p>
                 </div>
 
-                <div class="space-y-3">
-                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Access Scope') }}</p>
-                        <p class="mt-1 text-sm font-bold app-title">{{ $scopeLabels[$playlist->access_scope] ?? $playlist->access_scope }}</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                    <div class="rounded-xl p-3 flex items-center justify-between gap-2" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <span class="app-soft text-[11px] font-bold">{{ __('Access Scope') }}</span>
+                        <span class="text-xs font-bold app-title">{{ $scopeLabels[$playlist->access_scope] ?? $playlist->access_scope }}</span>
                     </div>
 
-                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Payment Mode') }}</p>
-                        <p class="mt-1 text-sm font-bold app-title">{{ $playlist->requires_payment ? __('Playlist payment') : __('Monthly subscription') }}</p>
+                    <div class="rounded-xl p-3 flex items-center justify-between gap-2" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <span class="app-soft text-[11px] font-bold">{{ __('Payment Mode') }}</span>
+                        <span class="text-xs font-bold app-title">{{ $playlist->requires_payment ? __('Playlist payment') : __('Monthly subscription') }}</span>
                     </div>
 
-                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Instructor') }}</p>
+                    <div class="rounded-xl p-3 flex items-center justify-between gap-2" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <span class="app-soft text-[11px] font-bold">{{ __('Instructor') }}</span>
                         @if($playlist->subject?->user)
                             <a href="{{ route('admin.teachers.show', $playlist->subject->user) }}"
-                                class="mt-1 block text-sm font-bold hover:opacity-80 transition-opacity"
+                                class="text-xs font-bold hover:opacity-80 transition-opacity truncate"
                                 style="color: var(--brand-primary);">
                                 {{ $playlist->subject->user->name }}
                             </a>
                         @else
-                            <p class="mt-1 text-sm font-bold app-title">{{ __('N/A') }}</p>
+                            <span class="text-xs font-bold app-title">{{ __('N/A') }}</span>
                         @endif
                     </div>
 
-                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Subject') }}</p>
-                        <p class="mt-1 text-sm font-bold app-title">{{ $playlist->subject?->name ?? __('N/A') }}</p>
+                    <div class="rounded-xl p-3 flex items-center justify-between gap-2" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <span class="app-soft text-[11px] font-bold">{{ __('Subject') }}</span>
+                        <span class="text-xs font-bold app-title truncate">{{ $playlist->subject?->name ?? __('N/A') }}</span>
                     </div>
 
-                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Added') }}</p>
-                        <p class="mt-1 text-sm font-bold app-title">{{ $playlist->created_at->translatedFormat('j M Y') }}</p>
+                    <div class="rounded-xl p-3 flex items-center justify-between gap-2" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <span class="app-soft text-[11px] font-bold">{{ __('Added') }}</span>
+                        <span class="text-xs font-bold app-title">{{ $playlist->created_at->translatedFormat('j M Y') }}</span>
                     </div>
 
-                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Target Groups') }}</p>
+                    <div class="rounded-xl p-3 sm:col-span-2 lg:col-span-1" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[11px] font-bold">{{ __('Target Groups') }}</p>
                         @if($playlist->groups->isNotEmpty())
-                            <div class="mt-2 flex flex-wrap gap-2">
+                            <div class="mt-2 flex flex-wrap gap-1.5">
                                 @foreach($playlist->groups as $group)
-                                    <span class="rounded-full px-3 py-1 text-xs font-semibold app-title"
+                                    <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold app-title"
                                         style="background: var(--surface-secondary); border: 1px solid var(--border-primary);">
                                         {{ $group->name }}
                                     </span>
                                 @endforeach
                             </div>
                         @else
-                            <p class="mt-1 text-sm font-semibold app-muted">{{ __('All groups') }}</p>
+                            <p class="mt-1 text-xs font-semibold app-muted">{{ __('All groups') }}</p>
                         @endif
                     </div>
                 </div>
