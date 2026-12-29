@@ -137,6 +137,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/quizzes/{quiz}/reset', [\App\Http\Controllers\Admin\PlatformController::class, 'resetQuizAttempts'])->name('platform.quizzes.reset');
             Route::delete('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyQuiz'])->name('platform.quizzes.destroy');
             Route::get('/materials', [\App\Http\Controllers\Admin\PlatformController::class, 'materials'])->name('platform.materials');
+            Route::get('/materials/{material}/preview', [\App\Http\Controllers\Admin\PlatformController::class, 'previewMaterial'])->name('platform.materials.preview');
             Route::patch('/materials/{material}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleMaterialStatus'])->name('platform.materials.toggle');
             Route::post('/settings/toggle-video-system', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleGlobalVideoSystem'])->name('platform.settings.toggleVideo');
             Route::delete('/materials/{material}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyMaterial'])->name('platform.materials.destroy');

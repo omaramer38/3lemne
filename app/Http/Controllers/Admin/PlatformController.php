@@ -15,6 +15,7 @@ use App\Models\Plan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class PlatformController extends Controller
@@ -177,17 +178,19 @@ class PlatformController extends Controller
                 'integer',
                 Rule::exists('users', 'id')->where('role', 'teacher'),
             ],
-            'type' => ['nullable', Rule::in(['pdf', 'image', 'youtube_video'])],
+            'type' => ['nullable', Rule::in(['pdf', 'image', 'youtube_video', 'bunny_video'])],
+            'status' => ['nullable', Rule::in(['active', 'disabled'])],
             'sort' => ['nullable', Rule::in(['latest', 'largest', 'most_viewed'])],
         ]);
 
         $search = isset($validated['search']) ? trim($validated['search']) : '';
         $teacherId = $validated['teacher_id'] ?? null;
         $type = $validated['type'] ?? null;
+        $status = $validated['status'] ?? null;
         $sort = $validated['sort'] ?? 'latest';
 
         $query = Material::query()
-            ->select(['id', 'subject_id', 'playlist_id', 'name', 'file_path', 'file_type', 'file_size_bytes', 'public_token', 'is_active', 'created_at'])
+            ->select(['id', 'subject_id', 'playlist_id', 'name', 'file_path', 'file_type', 'provider', 'external_video_id', 'video_status', 'file_size_bytes', 'public_token', 'is_active', 'created_at'])
             ->with([
                 'subject:id,name,user_id',
                 'subject.user:id,name,email',
@@ -220,6 +223,12 @@ class PlatformController extends Controller
             $query->where('file_type', $type);
         }
 
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'disabled') {
+            $query->where('is_active', false);
+        }
+
         match ($sort) {
             'largest' => $query->orderByDesc('file_size_bytes')->orderByDesc('created_at'),
             'most_viewed' => $query->orderByDesc('views_count')->orderByDesc('created_at'),
@@ -227,7 +236,63 @@ class PlatformController extends Controller
         };
 
         $materials = $query->paginate(20)->withQueryString();
-        $hasFilters = $search !== '' || $teacherId !== null || $type !== null || $sort !== 'latest';
+
+        // Backfill missing legacy file sizes only for this bounded page of results.
+        // This keeps the admin stats useful without scanning storage for every asset.
+        $legacyMaterials = $materials->getCollection()->filter(fn (Material $material) =>
+            ! $material->isVideo()
+            && $material->file_size_bytes === null
+            && filled($material->file_path)
+            && ! preg_match('~^https?://~i', $material->file_path)
+        );
+
+        if ($legacyMaterials->isNotEmpty()) {
+            $publicDisk = Storage::disk('public');
+
+            foreach ($legacyMaterials as $material) {
+                if (! $publicDisk->exists($material->file_path)) {
+                    continue;
+                }
+
+                $material->file_size_bytes = (int) $publicDisk->size($material->file_path);
+                $material->saveQuietly();
+            }
+        }
+
+        $hasFilters = $search !== '' || $teacherId !== null || $type !== null || $status !== null || $sort !== 'latest';
+
+        $overviewAgg = DB::table('materiales')
+            ->selectRaw("
+                COUNT(*) as total_count,
+                COALESCE(SUM(CASE WHEN file_type NOT IN ('youtube_video', 'bunny_video') THEN COALESCE(file_size_bytes, 0) ELSE 0 END), 0) as total_storage_bytes,
+                SUM(CASE WHEN file_type = 'bunny_video' THEN 1 ELSE 0 END) as bunny_videos_count,
+                SUM(CASE WHEN file_type = 'youtube_video' THEN 1 ELSE 0 END) as youtube_videos_count,
+                SUM(CASE WHEN file_type IN ('pdf', 'image') THEN 1 ELSE 0 END) as docs_count,
+                SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END) as disabled_count
+            ")
+            ->first();
+
+        $overview = [
+            'total_count' => (int) ($overviewAgg->total_count ?? 0),
+            'total_storage_bytes' => (int) ($overviewAgg->total_storage_bytes ?? 0),
+            'bunny_videos_count' => (int) ($overviewAgg->bunny_videos_count ?? 0),
+            'youtube_videos_count' => (int) ($overviewAgg->youtube_videos_count ?? 0),
+            'docs_count' => (int) ($overviewAgg->docs_count ?? 0),
+            'disabled_count' => (int) ($overviewAgg->disabled_count ?? 0),
+        ];
+
+        $topStorageTeachers = DB::table('materiales')
+            ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
+            ->join('users', 'users.id', '=', 'subjects.user_id')
+            ->whereNull('subjects.deleted_at')
+            ->whereNotIn('materiales.file_type', ['youtube_video', 'bunny_video'])
+            ->whereNotNull('materiales.file_size_bytes')
+            ->where('materiales.file_size_bytes', '>', 0)
+            ->groupBy('users.id', 'users.name')
+            ->selectRaw('users.id, users.name, SUM(materiales.file_size_bytes) as total_bytes')
+            ->orderByDesc('total_bytes')
+            ->limit(3)
+            ->get();
 
         $teachers = Cache::remember(
             'admin:teachers_filter_list',
@@ -240,7 +305,32 @@ class PlatformController extends Controller
 
         $videoSystemActive = (string) \App\Models\Setting::get('video_system_active', '1') === '1';
 
-        return view('admin.platform.materials', compact('materials', 'teachers', 'videoSystemActive', 'hasFilters', 'sort'));
+        return view('admin.platform.materials', compact(
+            'materials',
+            'teachers',
+            'videoSystemActive',
+            'hasFilters',
+            'sort',
+            'overview',
+            'topStorageTeachers'
+        ));
+    }
+
+    public function previewMaterial(Material $material)
+    {
+        abort_if($material->isVideo(), 404);
+        abort_unless($material->file_path, 404);
+
+        $path = ltrim($material->file_path, '/');
+        if (str_contains($path, '..') || str_contains($path, "\0")) {
+            abort(400);
+        }
+
+        abort_unless(Storage::disk('public')->exists($path), 404);
+
+        return Storage::disk('public')->response($path, basename($path), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function toggleMaterialStatus(Material $material)

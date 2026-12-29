@@ -6,6 +6,9 @@
             if (! $bytes || $bytes <= 0) {
                 return '—';
             }
+            if ($bytes >= 1024 * 1024 * 1024) {
+                return number_format($bytes / 1024 / 1024 / 1024, 2) . ' GB';
+            }
             if ($bytes >= 1024 * 1024) {
                 return number_format($bytes / 1024 / 1024, 2) . ' MB';
             }
@@ -21,11 +24,54 @@
                 <h1 class="app-title text-2xl sm:text-3xl font-bold tracking-tight">{{ __('Cloud Assets') }}</h1>
                 <p class="app-muted text-sm mt-1">{{ __('Global file management and storage monitoring.') }}</p>
             </div>
-            <div class="premium-card px-5 py-3 flex flex-col items-center border-s-4" style="border-inline-start-color: #f59e0b !important;">
-                <span class="app-muted text-[10px] font-bold uppercase tracking-wider">{{ __('Total Files') }}</span>
-                <span class="app-title text-xl font-bold">{{ number_format($materials->total()) }}</span>
-            </div>
         </div>
+
+        <!-- Storage & Content Type KPI Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+            <div class="premium-card p-4">
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Total Files') }}</p>
+                <p class="app-title text-xl font-black mt-1">{{ number_format($overview['total_count']) }}</p>
+            </div>
+            <div class="premium-card p-4">
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Storage Used') }}</p>
+                <p class="text-xl font-black mt-1" style="color: var(--brand-primary);" dir="ltr">
+                    {{ $overview['total_storage_bytes'] > 0 ? $formatSize($overview['total_storage_bytes']) : '0 KB' }}
+                </p>
+            </div>
+            <a href="{{ route('admin.platform.materials', ['type' => 'bunny_video']) }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Protected Video') }}</p>
+                <p class="text-xl font-black mt-1 text-indigo-600 dark:text-indigo-400">{{ number_format($overview['bunny_videos_count']) }}</p>
+            </a>
+            <a href="{{ route('admin.platform.materials', ['type' => 'youtube_video']) }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Regular Video') }}</p>
+                <p class="text-xl font-black mt-1 text-rose-600 dark:text-rose-400">{{ number_format($overview['youtube_videos_count']) }}</p>
+            </a>
+            <div class="premium-card p-4">
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('PDF & Images') }}</p>
+                <p class="text-xl font-black mt-1 text-amber-600 dark:text-amber-400">{{ number_format($overview['docs_count']) }}</p>
+            </div>
+            <a href="{{ route('admin.platform.materials', ['status' => 'disabled']) }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
+                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Disabled') }}</p>
+                <p class="text-xl font-black mt-1 {{ $overview['disabled_count'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'app-title' }}">{{ number_format($overview['disabled_count']) }}</p>
+            </a>
+        </div>
+
+        @if($topStorageTeachers->isNotEmpty())
+            <div class="premium-card px-5 py-3.5 flex flex-wrap items-center gap-3">
+                <span class="app-soft text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                    <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
+                    <span>{{ __('Top Storage Usage') }}:</span>
+                </span>
+                @foreach($topStorageTeachers as $topTeacher)
+                    <a href="{{ route('admin.platform.materials', ['teacher_id' => $topTeacher->id, 'sort' => 'largest']) }}"
+                        class="inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-bold transition-premium hover:opacity-85 no-underline"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        <span>{{ $topTeacher->name }}</span>
+                        <span class="text-[11px] font-black" style="color: var(--brand-primary);" dir="ltr">{{ $formatSize((int) $topTeacher->total_bytes) }}</span>
+                    </a>
+                @endforeach
+            </div>
+        @endif
 
         <!-- Global Video Control -->
         <div class="premium-card p-5" style="background: var(--warning-soft) !important; border-color: color-mix(in srgb, #f59e0b 30%, transparent) !important;">
@@ -55,7 +101,7 @@
         <!-- Filters -->
         <div class="premium-card p-4 sm:p-5">
             <form action="{{ route('admin.platform.materials') }}" method="GET" class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-                <div class="relative md:col-span-4">
+                <div class="relative md:col-span-3">
                     <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none app-soft">
                         <i data-lucide="search" class="w-4 h-4"></i>
                     </div>
@@ -68,7 +114,7 @@
 
                 <div class="md:col-span-2">
                     <select name="teacher_id" aria-label="{{ __('Instructor') }}"
-                        class="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                         style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
                         <option value="">{{ __('All Instructors') }}</option>
                         @foreach($teachers as $teacher)
@@ -81,18 +127,29 @@
 
                 <div class="md:col-span-2">
                     <select name="type" aria-label="{{ __('All Formats') }}"
-                        class="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                         style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
                         <option value="">{{ __('All Formats') }}</option>
+                        <option value="bunny_video" @selected(request('type') === 'bunny_video')>{{ __('Protected Video (Bunny)') }}</option>
+                        <option value="youtube_video" @selected(request('type') === 'youtube_video')>{{ __('Regular Video (YouTube)') }}</option>
                         <option value="pdf" @selected(request('type') === 'pdf')>{{ __('PDF Documents') }}</option>
                         <option value="image" @selected(request('type') === 'image')>{{ __('Images') }}</option>
-                        <option value="youtube_video" @selected(request('type') === 'youtube_video')>{{ __('Videos') }}</option>
+                    </select>
+                </div>
+
+                <div class="md:col-span-1">
+                    <select name="status" aria-label="{{ __('Status') }}"
+                        class="w-full px-2.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
+                        <option value="">{{ __('All Statuses') }}</option>
+                        <option value="active" @selected(request('status') === 'active')>{{ __('Active') }}</option>
+                        <option value="disabled" @selected(request('status') === 'disabled')>{{ __('Disabled') }}</option>
                     </select>
                 </div>
 
                 <div class="md:col-span-2">
                     <select name="sort" aria-label="{{ __('Sort By') }}"
-                        class="w-full px-3.5 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                         style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary);">
                         <option value="latest" @selected($sort === 'latest')>{{ __('Latest') }}</option>
                         <option value="largest" @selected($sort === 'largest')>{{ __('Largest Size') }}</option>
@@ -118,7 +175,7 @@
                     @endif
                 </div>
             </form>
-            @foreach(['search', 'teacher_id', 'type', 'sort'] as $field)
+            @foreach(['search', 'teacher_id', 'type', 'status', 'sort'] as $field)
                 @error($field)
                     <p class="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{{ $message }}</p>
                 @enderror
@@ -129,7 +186,7 @@
         <div class="space-y-4">
             <div class="premium-card overflow-hidden">
                 <div class="overflow-x-auto w-full">
-                    <table class="min-w-[820px] w-full text-start border-collapse">
+                    <table class="min-w-[880px] w-full text-start border-collapse">
                         <thead>
                             <tr>
                                 <th class="px-6 py-4 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Asset Detail') }}</th>
@@ -143,18 +200,29 @@
                         <tbody class="divide-y" style="border-color: var(--border-primary);">
                             @forelse($materials as $material)
                                 @php
-                                    $typeStr = strtolower((string) $material->file_type);
-                                    $icon = match (true) {
-                                        str_contains($typeStr, 'video') => 'play-circle',
-                                        str_contains($typeStr, 'pdf') => 'file-text',
-                                        str_contains($typeStr, 'image') => 'image',
+                                    $isBunny = $material->file_type === 'bunny_video';
+                                    $isYoutube = $material->file_type === 'youtube_video';
+                                    $isVideo = $isBunny || $isYoutube;
+                                    $icon = match ($material->file_type) {
+                                        'bunny_video' => 'shield-check',
+                                        'youtube_video' => 'play-circle',
+                                        'pdf' => 'file-text',
+                                        'image' => 'image',
                                         default => 'file',
                                     };
-                                    $iconStyle = match (true) {
-                                        str_contains($typeStr, 'video') => 'background: var(--danger-soft); color: #e11d48;',
-                                        str_contains($typeStr, 'pdf') => 'background: var(--warning-soft); color: #b45309;',
-                                        str_contains($typeStr, 'image') => 'background: var(--success-soft); color: #059669;',
+                                    $iconStyle = match ($material->file_type) {
+                                        'bunny_video' => 'background: var(--brand-soft); color: var(--brand-primary);',
+                                        'youtube_video' => 'background: var(--danger-soft); color: #e11d48;',
+                                        'pdf' => 'background: var(--warning-soft); color: #b45309;',
+                                        'image' => 'background: var(--success-soft); color: #059669;',
                                         default => 'background: var(--surface-muted); color: var(--text-muted);',
+                                    };
+                                    $typeBadge = match ($material->file_type) {
+                                        'bunny_video' => ['label' => __('Protected Video (Bunny)'), 'style' => 'background: var(--brand-soft); color: var(--brand-primary);'],
+                                        'youtube_video' => ['label' => __('Regular Video (YouTube)'), 'style' => 'background: var(--danger-soft); color: #e11d48;'],
+                                        'pdf' => ['label' => 'PDF', 'style' => 'background: var(--warning-soft); color: #b45309;'],
+                                        'image' => ['label' => __('Image'), 'style' => 'background: var(--success-soft); color: #059669;'],
+                                        default => ['label' => strtoupper((string) $material->file_type), 'style' => 'background: var(--surface-muted); color: var(--text-muted);'],
                                     };
                                 @endphp
                                 <tr class="transition-premium hover:bg-[var(--brand-soft)]" style="border-color: var(--border-primary);">
@@ -163,9 +231,15 @@
                                             <div class="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center" style="{{ $iconStyle }}">
                                                 <i data-lucide="{{ $icon }}" class="w-5 h-5"></i>
                                             </div>
-                                            <div class="max-w-[240px] min-w-0">
+                                            <div class="max-w-[260px] min-w-0">
                                                 <p class="app-title text-sm font-bold leading-tight truncate" title="{{ $material->name }}">{{ $material->name }}</p>
-                                                <p class="app-soft text-[11px] mt-1 truncate">{{ $material->subject?->name ?? __('Global') }}</p>
+                                                <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                    <span class="inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold" style="{{ $typeBadge['style'] }}">
+                                                        {{ $typeBadge['label'] }}
+                                                    </span>
+                                                    <span class="app-soft text-[11px] truncate">{{ $material->subject?->name ?? __('Global') }}</span>
+                                                    <span class="app-soft text-[10px]">· {{ $material->created_at?->translatedFormat('j M Y') }}</span>
+                                                </div>
                                             </div>
                                         </div>
                                     </td>
@@ -191,7 +265,7 @@
                                         @endif
                                     </td>
                                     <td class="px-5 py-4 text-center">
-                                        @if($material->file_type === 'youtube_video')
+                                        @if($isVideo)
                                             <div class="flex flex-col items-center">
                                                 <span class="app-title text-xs font-black">{{ number_format($material->views_count ?? 0) }}</span>
                                                 <span class="app-soft text-[10px]">{{ __('Views') }}</span>
@@ -212,16 +286,27 @@
                                                 {{ $material->is_active ? __('Active') : __('Disabled') }}
                                             </button>
                                         </form>
+                                        @if($isBunny && $material->video_status)
+                                            <p class="app-soft text-[10px] font-semibold mt-1">{{ __(ucfirst($material->video_status)) }}</p>
+                                        @endif
                                     </td>
                                     <td class="px-6 py-4 text-end">
                                         <div class="flex items-center justify-end gap-2">
-                                            @if($material->file_type === 'youtube_video' && $material->public_token)
+                                            @if($isVideo && $material->public_token)
                                                 <a href="{{ url('/v/' . $material->public_token) }}" target="_blank" rel="noopener noreferrer"
                                                     title="{{ __('Open video') }}"
                                                     aria-label="{{ __('Open video') }}"
                                                     class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
                                                     style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
                                                     <i data-lucide="external-link" class="w-4 h-4"></i>
+                                                </a>
+                                            @elseif(! $isVideo && $material->file_path)
+                                                <a href="{{ route('admin.platform.materials.preview', $material) }}" target="_blank" rel="noopener noreferrer"
+                                                    title="{{ __('Preview file') }}"
+                                                    aria-label="{{ __('Preview file') }}"
+                                                    class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
+                                                    style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
+                                                    <i data-lucide="eye" class="w-4 h-4"></i>
                                                 </a>
                                             @endif
                                             <form action="{{ route('admin.platform.materials.destroy', $material) }}" method="POST"

@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -109,5 +110,102 @@ it('searches by file name and teacher name/email, sorts by largest size, and avo
         ->assertDontSee('onsubmit=', false)
         ->assertDontSee('nav role="navigation"', false);
 
-    expect(count($queries))->toBeLessThanOrEqual(10);
+    expect(count($queries))->toBeLessThanOrEqual(12);
+});
+
+it('distinguishes bunny protected video from youtube video, filters by status, shows KPIs and top storage teachers, and serves preview safely', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('materials/doc.pdf', '%PDF-1.4 sample');
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'دكتور طارق']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'فيزياء']);
+
+    $pdf = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'مذكرة الفيزياء',
+        'file_path' => 'materials/doc.pdf',
+        'file_type' => 'pdf',
+        'file_size_bytes' => 2 * 1024 * 1024,
+        'is_active' => true,
+    ]);
+
+    Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'حصة محمية',
+        'file_path' => 'bunny://vid-1',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'vid-1',
+        'video_status' => 'ready',
+        'is_active' => true,
+    ]);
+
+    Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'حصة يوتيوب',
+        'file_path' => 'https://youtube.com/watch?v=abc',
+        'file_type' => 'youtube_video',
+        'is_active' => false,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.materials'))
+        ->assertOk()
+        ->assertSee('فيديو محمي (Bunny)')
+        ->assertSee('فيديو عادي (YouTube)')
+        ->assertSee('2.00 MB')
+        ->assertSee('دكتور طارق')
+        ->assertSee(route('admin.platform.materials.preview', $pdf), false)
+        ->assertViewHas('overview', fn (array $o) => $o['total_count'] === 3
+            && $o['bunny_videos_count'] === 1
+            && $o['youtube_videos_count'] === 1
+            && $o['docs_count'] === 1
+            && $o['disabled_count'] === 1);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.materials', ['type' => 'bunny_video']))
+        ->assertOk()
+        ->assertSee('حصة محمية')
+        ->assertDontSee('حصة يوتيوب')
+        ->assertDontSee('مذكرة الفيزياء');
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.materials', ['status' => 'disabled']))
+        ->assertOk()
+        ->assertSee('حصة يوتيوب')
+        ->assertDontSee('حصة محمية');
+
+    $this->actingAs($teacher)
+        ->get(route('admin.platform.materials.preview', $pdf))
+        ->assertForbidden();
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.materials.preview', $pdf))
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+});
+
+it('backfills a missing legacy file size for materials on the current page', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('materials/legacy.pdf', str_repeat('a', 1024 * 1024));
+
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'أحياء']);
+    $material = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'ملزمة قديمة',
+        'file_path' => 'materials/legacy.pdf',
+        'file_type' => 'pdf',
+        'file_size_bytes' => null,
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.materials'))
+        ->assertOk()
+        ->assertSee('1.00 MB');
+
+    expect($material->fresh()->file_size_bytes)->toBe(1024 * 1024);
 });

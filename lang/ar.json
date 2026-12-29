@@ -976,5 +976,14 @@
     "None": "بدون قائمة",
     "Open video": "فتح الفيديو",
     "Are you sure you want to disable the video system for all students?": "هل أنت متأكد من إيقاف نظام الفيديو لكل الطلاب على المنصة؟",
-    "Are you sure you want to enable the video system?": "هل أنت متأكد من تفعيل نظام الفيديو لكل الطلاب؟"
+    "Are you sure you want to enable the video system?": "هل أنت متأكد من تفعيل نظام الفيديو لكل الطلاب؟",
+    "Storage Used": "المساحة المستهلكة",
+    "Protected Video": "فيديو محمي",
+    "Regular Video": "فيديو عادي",
+    "Protected Video (Bunny)": "فيديو محمي (Bunny)",
+    "Regular Video (YouTube)": "فيديو عادي (YouTube)",
+    "PDF & Images": "مستندات وصور",
+    "Top Storage Usage": "أكبر استهلاك للتخزين",
+    "Preview file": "معاينة الملف",
+    "Image": "صورة"
 }
