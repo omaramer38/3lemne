@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -31,6 +32,16 @@ class Student extends Authenticatable
     protected $casts = [
         'password' => 'hashed',
     ];
+
+    protected static function booted(): void
+    {
+        $clearAdminCount = static fn () => Cache::forget('admin:students_total_count');
+
+        static::created($clearAdminCount);
+        static::deleted($clearAdminCount);
+        static::restored($clearAdminCount);
+        static::forceDeleted($clearAdminCount);
+    }
 
     public function getNameAttribute(): string
     {

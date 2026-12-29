@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -60,6 +61,18 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        $clearTeacherFilterCache = static function (User $user): void {
+            if ($user->role === 'teacher' || $user->getOriginal('role') === 'teacher') {
+                Cache::forget('admin:teachers_filter_list');
+            }
+        };
+
+        static::saved($clearTeacherFilterCache);
+        static::deleted($clearTeacherFilterCache);
     }
 
     public function isAdmin(): bool

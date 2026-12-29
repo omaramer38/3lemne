@@ -266,16 +266,22 @@ class PlatformController extends Controller
         if ($search !== '') {
             $safe = addcslashes($search, '%_\\');
             $isPhoneQuery = (bool) preg_match('/^[0-9+\s-]+$/', $search);
+            $isEmailQuery = str_contains($search, '@');
 
-            $query->where(function ($q) use ($safe, $isPhoneQuery) {
+            $query->where(function ($q) use ($safe, $isPhoneQuery, $isEmailQuery) {
                 if ($isPhoneQuery) {
                     // Prefix match so MySQL can use students_phone_index.
                     $q->where('phone', 'like', "{$safe}%");
+                } elseif ($isEmailQuery) {
+                    // Prefix match so MySQL can use users_email_unique index.
+                    $q->whereHas('user', function ($uq) use ($safe) {
+                        $uq->where('email', 'like', "{$safe}%");
+                    });
                 } else {
                     $q->where('full_name', 'like', "%{$safe}%")
-                        ->orWhere('phone', 'like', "%{$safe}%")
+                        ->orWhere('phone', 'like', "{$safe}%")
                         ->orWhereHas('user', function ($uq) use ($safe) {
-                            $uq->where('email', 'like', "%{$safe}%");
+                            $uq->where('email', 'like', "{$safe}%");
                         });
                 }
             });

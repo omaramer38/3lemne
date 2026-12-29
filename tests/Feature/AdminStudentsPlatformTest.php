@@ -183,3 +183,36 @@ it('creates and drops listing indexes on students table cleanly', function () {
     expect(Schema::hasIndex('students', 'students_deleted_created_index'))->toBeTrue();
     expect(Schema::hasIndex('students', 'students_user_deleted_created_index'))->toBeTrue();
 });
+
+it('invalidates cached student count and teacher filter list immediately on model changes', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'أستاذ قديم']);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.students'))
+        ->assertOk()
+        ->assertViewHas('totalStudents', 0)
+        ->assertSee('أستاذ قديم');
+
+    $student = Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'طالب جديد',
+        'phone' => '01111111111',
+    ]);
+
+    $teacher->update(['name' => 'أستاذ محدث']);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.students'))
+        ->assertOk()
+        ->assertViewHas('totalStudents', 1)
+        ->assertSee('أستاذ محدث')
+        ->assertDontSee('أستاذ قديم');
+
+    $student->delete();
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.students'))
+        ->assertOk()
+        ->assertViewHas('totalStudents', 0);
+});
