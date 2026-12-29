@@ -988,5 +988,18 @@
     "Image": "صورة",
     "Files Storage (PDF/Images)": "تخزين الملفات (PDF/صور)",
     "Local server disk": "على مساحة السيرفر",
-    "Protected Video Monitor": "مراقبة الفيديو المحمي"
+    "Protected Video Monitor": "مراقبة الفيديو المحمي",
+    "Search playlist name or instructor...": "ابحث باسم قائمة التشغيل أو المدرس...",
+    "All Students": "كل طلاب المادة",
+    "Specific Groups": "مجموعات محددة",
+    "Specific Students": "طلاب محددون",
+    "Monthly subscription": "اشتراك شهري",
+    "Playlist payment": "دفع للقائمة",
+    "Access": "الوصول",
+    "Eligible": "طالب مؤهل",
+    "Assigned": "مضاف للقائمة",
+    ":count paid": ":count مدفوع",
+    "+:count files": "+:count ملفات",
+    "Stopped": "متوقفة",
+    "Playlist status updated successfully.": "تم تحديث حالة قائمة التشغيل بنجاح."
 }

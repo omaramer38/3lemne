@@ -6,47 +6,102 @@ use App\Http\Controllers\Controller;
 use App\Models\Playlist;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class PlaylistManagementController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Playlist::with(['subject.user', 'groups:id,name'])->withCount([
-            'materials',
-            'views',
-            'students',
-            'students as paid_students_count' => function ($query) {
-                $query->where('playlist_student.has_paid', true);
-            },
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'teacher_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('role', 'teacher'),
+            ],
+            'status' => ['nullable', Rule::in(['active', 'stopped'])],
         ]);
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
-            $query->where('name', 'like', "%{$safe}%");
-        }
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $teacherId = $validated['teacher_id'] ?? null;
+        $status = $validated['status'] ?? null;
 
-        if ($request->filled('teacher_id')) {
-            $query->whereHas('subject', function($q) use ($request) {
-                $q->where('user_id', $request->teacher_id);
+        $query = Playlist::query()
+            ->select(['id', 'subject_id', 'name', 'access_scope', 'requires_payment', 'price', 'is_active', 'created_at'])
+            ->with([
+                'subject' => fn ($q) => $q->select(['id', 'name', 'user_id'])
+                    ->withCount('students')
+                    ->with('user:id,name,email'),
+            ])
+            ->withCount([
+                'materials',
+                'materials as videos_count' => fn ($q) => $q->whereIn('file_type', ['youtube_video', 'bunny_video']),
+                'views',
+                'students',
+                'students as paid_students_count' => fn ($q) => $q->where('playlist_student.has_paid', true),
+            ]);
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $isEmailQuery = str_contains($search, '@');
+
+            $query->where(function ($q) use ($safe, $isEmailQuery) {
+                if ($isEmailQuery) {
+                    $q->whereHas('subject.user', fn ($uq) => $uq->where('email', 'like', "{$safe}%"));
+                } else {
+                    $q->where('name', 'like', "%{$safe}%")
+                        ->orWhereHas('subject.user', function ($uq) use ($safe) {
+                            $uq->where('name', 'like', "%{$safe}%")
+                                ->orWhere('email', 'like', "{$safe}%");
+                        });
+                }
             });
         }
 
-        $playlists = $query->latest()->paginate(20)->withQueryString();
-        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+        if ($teacherId !== null) {
+            $query->whereHas('subject', fn ($q) => $q->where('user_id', $teacherId));
+        }
 
-        return view('admin.platform.playlists.index', compact('playlists', 'teachers'));
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'stopped') {
+            $query->where('is_active', false);
+        }
+
+        $playlists = $query->latest('created_at')->paginate(20)->withQueryString();
+        $hasFilters = $search !== '' || $teacherId !== null || $status !== null;
+
+        $totalPlaylists = Cache::remember(
+            'admin:playlists_total_count',
+            60,
+            fn () => Playlist::count()
+        );
+
+        $teachers = Cache::remember(
+            'admin:teachers_filter_list',
+            300,
+            fn () => User::where('role', 'teacher')
+                ->select(['id', 'name'])
+                ->orderBy('name')
+                ->get()
+        );
+
+        return view('admin.platform.playlists.index', compact('playlists', 'teachers', 'totalPlaylists', 'hasFilters'));
     }
 
     public function show(Playlist $playlist)
     {
-        $playlist->load(['subject.user', 'groups:id,name', 'students:id,full_name,phone', 'subject.students' => function ($query) {
-            $query->select('students.id', 'students.full_name', 'students.phone');
-        }, 'materials' => function ($q) {
-            $q->withCount(['views as unique_views_count' => function ($query) {
-                $query->select(DB::raw('count(distinct(student_id))'));
-            }]);
-        }]);
+        $playlist->load([
+            'subject.user:id,name,email',
+            'groups:id,name',
+            'students:id,full_name,phone',
+            'subject.students' => fn ($query) => $query->select('students.id', 'students.full_name', 'students.phone'),
+            'materials' => fn ($q) => $q->withCount([
+                'views as unique_views_count' => fn ($query) => $query->select(DB::raw('count(distinct(student_id))')),
+            ]),
+        ]);
 
         $playlist->loadCount(['materials', 'views', 'students']);
 
@@ -69,7 +124,8 @@ class PlaylistManagementController extends Controller
             ])
             ->groupBy('video_views.student_id', 'students.full_name', 'students.phone', 'groups.name')
             ->orderByDesc('views_count')
-            ->get();
+            ->paginate(30)
+            ->withQueryString();
 
         return view('admin.platform.playlists.show', compact('playlist', 'watchers'));
     }
@@ -77,6 +133,8 @@ class PlaylistManagementController extends Controller
     public function toggle(Playlist $playlist)
     {
         $playlist->update(['is_active' => !$playlist->is_active]);
-        return back()->with('success', 'Playlist status updated successfully.');
+        Cache::forget('admin:playlists_total_count');
+
+        return back()->with('success', __('Playlist status updated successfully.'));
     }
 }

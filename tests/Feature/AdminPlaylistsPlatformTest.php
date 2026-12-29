@@ -1,0 +1,135 @@
+<?php
+
+use App\Models\Material;
+use App\Models\Playlist;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Cache::flush();
+    app()->setLocale('ar');
+});
+
+it('forbids non-admin users from accessing admin playlists page', function () {
+    $teacher = User::factory()->create(['role' => 'teacher']);
+
+    $this->actingAs($teacher)
+        ->get(route('admin.platform.playlists.index'))
+        ->assertForbidden();
+});
+
+it('validates search, teacher_id, and status inputs safely', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $this->actingAs($admin)
+        ->from(route('admin.platform.playlists.index'))
+        ->get(route('admin.platform.playlists.index', ['search' => ['bad']]))
+        ->assertRedirect(route('admin.platform.playlists.index'))
+        ->assertSessionHasErrors('search');
+
+    $this->actingAs($admin)
+        ->from(route('admin.platform.playlists.index'))
+        ->get(route('admin.platform.playlists.index', ['status' => 'deleted']))
+        ->assertRedirect(route('admin.platform.playlists.index'))
+        ->assertSessionHasErrors('status');
+
+    $this->actingAs($admin)
+        ->from(route('admin.platform.playlists.index'))
+        ->get(route('admin.platform.playlists.index', ['teacher_id' => $admin->id]))
+        ->assertRedirect(route('admin.platform.playlists.index'))
+        ->assertSessionHasErrors('teacher_id');
+});
+
+it('separates videos from other files, shows eligible students for ALL scope, filters by status, and avoids N+1', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'أحمد علي', 'email' => 'teacher@example.com']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'أحياء']);
+
+    $student1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب 1', 'phone' => '01011111111']);
+    $student2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب 2', 'phone' => '01022222222']);
+    $subject->students()->attach([$student1->id, $student2->id]);
+
+    $activePlaylist = Playlist::create([
+        'subject_id' => $subject->id,
+        'name' => 'الوحدة الأولى',
+        'access_scope' => 'all',
+        'requires_payment' => false,
+        'is_active' => true,
+    ]);
+
+    Material::create([
+        'subject_id' => $subject->id,
+        'playlist_id' => $activePlaylist->id,
+        'name' => 'حصة محمية',
+        'file_path' => 'bunny://v1',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'v1',
+        'is_active' => true,
+    ]);
+
+    Material::create([
+        'subject_id' => $subject->id,
+        'playlist_id' => $activePlaylist->id,
+        'name' => 'ملزمة PDF',
+        'file_path' => 'materials/a.pdf',
+        'file_type' => 'pdf',
+        'file_size_bytes' => 1024,
+        'is_active' => true,
+    ]);
+
+    Playlist::create([
+        'subject_id' => $subject->id,
+        'name' => 'الوحدة المتوقفة',
+        'access_scope' => 'students',
+        'requires_payment' => true,
+        'is_active' => false,
+    ]);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $response = $this->actingAs($admin)
+        ->get(route('admin.platform.playlists.index', ['status' => 'active']));
+
+    $queries = DB::getQueryLog();
+    DB::disableQueryLog();
+
+    $response->assertOk()
+        ->assertSee('الوحدة الأولى')
+        ->assertDontSee('الوحدة المتوقفة')
+        ->assertSee('كل طلاب المادة')
+        ->assertSee('اشتراك شهري')
+        ->assertSee('طالب مؤهل')
+        ->assertSee('+1 ملفات')
+        ->assertSee('نتائج البحث')
+        ->assertSee(route('admin.teachers.show', $teacher), false)
+        ->assertDontSee('nav role="navigation"', false)
+        ->assertViewHas('totalPlaylists', 2);
+
+    expect(count($queries))->toBeLessThanOrEqual(10);
+});
+
+it('paginates watchers on playlist details page', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'فيزياء']);
+    $playlist = Playlist::create([
+        'subject_id' => $subject->id,
+        'name' => 'مراجعة',
+        'access_scope' => 'all',
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.playlists.show', $playlist))
+        ->assertOk()
+        ->assertViewHas('watchers', fn ($watchers) => $watchers instanceof LengthAwarePaginator);
+});
