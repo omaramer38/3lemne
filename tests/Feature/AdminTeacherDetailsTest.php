@@ -141,7 +141,11 @@ it('renders teacher subjects, SQL aggregates, usage, subscriptions, and hides su
         ->assertSee('أحياء')
         ->assertSee('باقة المحترفين')
         ->assertSee('500') // total subject revenue (300 + 200)
+        ->assertSee('400') // paid to platform total
         ->assertSee('5.0') // storage MB
+        ->assertSee(route('admin.platform.quizzes', ['teacher_id' => $teacher->id]), false)
+        ->assertSee(route('admin.platform.materials', ['teacher_id' => $teacher->id]), false)
+        ->assertSee('data-confirm=', false)
         ->assertDontSee(route('admin.platform.subjects'), false)
         ->assertSee('المراقبة والنظام')
         ->assertSee('المدرسون والمحتوى')
@@ -150,10 +154,12 @@ it('renders teacher subjects, SQL aggregates, usage, subscriptions, and hides su
         ->assertViewHas('stats', fn (array $stats) => $stats['subjects_count'] === 1
             && $stats['students_count'] === 1
             && abs($stats['storage_used_mb'] - 5.0) < 0.01
-            && abs($stats['total_revenue'] - 500.0) < 0.01);
+            && abs($stats['total_revenue'] - 500.0) < 0.01
+            && abs($stats['month_revenue'] - 500.0) < 0.01
+            && abs($stats['platform_paid_total'] - 400.0) < 0.01);
 
     // Bounded query count (no N+1)
-    expect(count($queries))->toBeLessThanOrEqual(12);
+    expect(count($queries))->toBeLessThanOrEqual(14);
 });
 
 it('links teachers index rows to admin.teachers.show', function () {

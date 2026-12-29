@@ -959,5 +959,14 @@
     "Rejected": "مرفوض",
     "View details": "عرض التفاصيل",
     "Last Paid Subscription Expiry": "تاريخ انتهاء آخر اشتراك مدفوع",
-    ":count legacy file(s) not measured yet": "يوجد :count ملف قديم غير مقاس الحجم بعد"
+    ":count legacy file(s) not measured yet": "يوجد :count ملف قديم غير مقاس الحجم بعد",
+    "Limit Reached": "وصل للحد الأقصى",
+    "Near Limit": "اقترب من الحد",
+    "Teacher Revenue (Students)": "إيراد المدرس (من الطلاب)",
+    "This Month": "هذا الشهر",
+    "Paid to Platform (Total)": "إجمالي مدفوعات المدرس للمنصة",
+    "No students": "بدون طلاب",
+    ":count inactive": ":count غير نشط",
+    "Are you sure you want to suspend this teacher?": "هل أنت متأكد من تعليق حساب هذا المدرس؟",
+    "Are you sure you want to activate this teacher?": "هل أنت متأكد من تفعيل حساب هذا المدرس؟"
 }

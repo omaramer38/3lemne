@@ -240,7 +240,14 @@ class TeacherController extends Controller
 
         $subjects = $teacher->subjects()
             ->select(['id', 'user_id', 'name', 'created_at'])
-            ->withCount(['students', 'quizzes', 'materials', 'playlists'])
+            ->withCount([
+                'students',
+                'quizzes',
+                'quizzes as inactive_quizzes_count' => fn ($q) => $q->where('is_active', false),
+                'materials',
+                'materials as inactive_materials_count' => fn ($q) => $q->where('is_active', false),
+                'playlists',
+            ])
             ->withSum('payments as subject_revenue', 'amount')
             ->withSum('playlistPayments as playlist_revenue', 'amount')
             ->latest('created_at')
@@ -303,17 +310,32 @@ class TeacherController extends Controller
             }
         }
 
-        $subjectPaymentsTotal = (float) DB::table('student_payments')
+        $now = Carbon::now();
+        $monthStart = $now->copy()->startOfMonth()->toDateTimeString();
+        $monthEnd = $now->copy()->endOfMonth()->toDateTimeString();
+
+        $subjectPaymentAgg = DB::table('student_payments')
             ->join('subjects', 'subjects.id', '=', 'student_payments.subject_id')
             ->where('subjects.user_id', $teacher->id)
             ->whereNull('subjects.deleted_at')
-            ->sum('student_payments.amount');
+            ->selectRaw('COALESCE(SUM(student_payments.amount), 0) as total_amount, COALESCE(SUM(CASE WHEN student_payments.paid_at BETWEEN ? AND ? THEN student_payments.amount ELSE 0 END), 0) as month_amount', [$monthStart, $monthEnd])
+            ->first();
 
-        $playlistPaymentsTotal = (float) DB::table('playlist_payments')
+        $playlistPaymentAgg = DB::table('playlist_payments')
             ->join('subjects', 'subjects.id', '=', 'playlist_payments.subject_id')
             ->where('subjects.user_id', $teacher->id)
             ->whereNull('subjects.deleted_at')
-            ->sum('playlist_payments.amount');
+            ->selectRaw('COALESCE(SUM(playlist_payments.amount), 0) as total_amount, COALESCE(SUM(CASE WHEN playlist_payments.paid_at BETWEEN ? AND ? THEN playlist_payments.amount ELSE 0 END), 0) as month_amount', [$monthStart, $monthEnd])
+            ->first();
+
+        $subjectPaymentsTotal = (float) ($subjectPaymentAgg->total_amount ?? 0);
+        $playlistPaymentsTotal = (float) ($playlistPaymentAgg->total_amount ?? 0);
+        $teacherMonthRevenue = (float) ($subjectPaymentAgg->month_amount ?? 0) + (float) ($playlistPaymentAgg->month_amount ?? 0);
+
+        $platformPaidTotal = (float) $teacher->subscriptions()
+            ->where('status', 'paid')
+            ->whereNull('deleted_at')
+            ->sum('amount');
 
         $subscriptions = $teacher->subscriptions()
             ->select(['id', 'user_id', 'plan_id', 'amount', 'method', 'status', 'started_at', 'ended_at', 'created_at'])
@@ -327,7 +349,6 @@ class TeacherController extends Controller
             ->whereNull('deleted_at')
             ->max('ended_at');
 
-        $now = Carbon::now();
         $lastPaidExpiry = $lastPaidExpiryRaw ? Carbon::parse($lastPaidExpiryRaw) : null;
         $isSubscriptionExpired = $lastPaidExpiry !== null && $lastPaidExpiry->lt($now);
         $isExpiringSoon = $lastPaidExpiry !== null && ! $isSubscriptionExpired && $lastPaidExpiry->lte($now->copy()->addDays(7));
@@ -340,6 +361,8 @@ class TeacherController extends Controller
             'storage_limit_mb' => (int) ($teacher->plan?->storage_limit_mb ?? 0),
             'storage_unknown_count' => max(0, $storageUnknownCount),
             'total_revenue' => $subjectPaymentsTotal + $playlistPaymentsTotal,
+            'month_revenue' => $teacherMonthRevenue,
+            'platform_paid_total' => $platformPaidTotal,
             'active_expiry' => $lastPaidExpiry,
             'is_subscription_expired' => $isSubscriptionExpired,
             'is_expiring_soon' => $isExpiringSoon,

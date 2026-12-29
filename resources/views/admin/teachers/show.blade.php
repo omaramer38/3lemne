@@ -71,7 +71,8 @@
                         <span>{{ __('WhatsApp') }}</span>
                     </a>
                 @endif
-                <form method="POST" action="{{ route('admin.teachers.toggleStatus', $teacher) }}" class="inline">
+                <form method="POST" action="{{ route('admin.teachers.toggleStatus', $teacher) }}" class="inline"
+                    data-confirm="{{ $teacher->status === 'active' ? __('Are you sure you want to suspend this teacher?') : __('Are you sure you want to activate this teacher?') }}">
                     @csrf @method('PATCH')
                     <button type="submit"
                         class="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-premium hover:opacity-90 cursor-pointer"
@@ -97,20 +98,28 @@
                 <p class="app-muted text-xs font-medium">{{ __('Total subjects taught by this instructor') }}</p>
             </div>
 
-            <div class="premium-card p-5 space-y-2">
+            <a href="{{ route('admin.platform.students', ['teacher_id' => $teacher->id]) }}"
+                class="premium-card p-5 space-y-2 block no-underline transition-premium hover:opacity-95">
                 <div class="flex items-center justify-between gap-2">
                     <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Students Usage') }}</p>
                     <span class="app-muted text-[11px] font-bold" dir="ltr">
                         {{ number_format($stats['students_count']) }}@if($stats['student_limit'] > 0) / {{ number_format($stats['student_limit']) }}@endif
                     </span>
                 </div>
-                <p class="app-title text-2xl font-black">{{ number_format($stats['students_count']) }}</p>
+                <div class="flex items-center justify-between gap-2">
+                    <p class="app-title text-2xl font-black">{{ number_format($stats['students_count']) }}</p>
+                    @if($stats['student_limit'] > 0 && $studentUsagePct >= 100)
+                        <span class="rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--danger-soft); color: #e11d48;">{{ __('Limit Reached') }}</span>
+                    @elseif($stats['student_limit'] > 0 && $studentUsagePct >= 80)
+                        <span class="rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--warning-soft); color: #b45309;">{{ __('Near Limit') }}</span>
+                    @endif
+                </div>
                 @if($stats['student_limit'] > 0)
                     <div class="h-1.5 w-full rounded-full overflow-hidden" style="background: var(--surface-muted);">
-                        <div class="h-full rounded-full {{ $studentUsagePct >= 85 ? 'bg-amber-500' : 'bg-indigo-500' }}" style="width: {{ $studentUsagePct }}%"></div>
+                        <div class="h-full rounded-full {{ $studentUsagePct >= 100 ? 'bg-rose-500' : ($studentUsagePct >= 80 ? 'bg-amber-500' : 'bg-indigo-500') }}" style="width: {{ $studentUsagePct }}%"></div>
                     </div>
                 @endif
-            </div>
+            </a>
 
             <div class="premium-card p-5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -119,10 +128,17 @@
                         {{ number_format($stats['storage_used_mb'], 1) }}@if($stats['storage_limit_mb'] > 0) / {{ number_format($stats['storage_limit_mb']) }}@endif MB
                     </span>
                 </div>
-                <p class="app-title text-2xl font-black" dir="ltr">{{ number_format($stats['storage_used_mb'], 1) }} <span class="text-xs font-bold app-muted">MB</span></p>
+                <div class="flex items-center justify-between gap-2">
+                    <p class="app-title text-2xl font-black" dir="ltr">{{ number_format($stats['storage_used_mb'], 1) }} <span class="text-xs font-bold app-muted">MB</span></p>
+                    @if($stats['storage_limit_mb'] > 0 && $storageUsagePct >= 100)
+                        <span class="rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--danger-soft); color: #e11d48;">{{ __('Limit Reached') }}</span>
+                    @elseif($stats['storage_limit_mb'] > 0 && $storageUsagePct >= 80)
+                        <span class="rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--warning-soft); color: #b45309;">{{ __('Near Limit') }}</span>
+                    @endif
+                </div>
                 @if($stats['storage_limit_mb'] > 0)
                     <div class="h-1.5 w-full rounded-full overflow-hidden" style="background: var(--surface-muted);">
-                        <div class="h-full rounded-full {{ $storageUsagePct >= 85 ? 'bg-rose-500' : 'bg-emerald-500' }}" style="width: {{ $storageUsagePct }}%"></div>
+                        <div class="h-full rounded-full {{ $storageUsagePct >= 100 ? 'bg-rose-500' : ($storageUsagePct >= 80 ? 'bg-amber-500' : 'bg-emerald-500') }}" style="width: {{ $storageUsagePct }}%"></div>
                     </div>
                 @endif
                 @if(($stats['storage_unknown_count'] ?? 0) > 0)
@@ -133,13 +149,13 @@
             </div>
 
             <div class="premium-card p-5 space-y-2">
-                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Total Revenue') }}</p>
+                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Teacher Revenue (Students)') }}</p>
                 <div class="flex items-baseline gap-1.5">
                     <span class="text-2xl font-black text-emerald-600 dark:text-emerald-400" dir="ltr">{{ number_format($stats['total_revenue']) }}</span>
                     <span class="app-muted text-xs font-bold">{{ __('EGP') }}</span>
                 </div>
                 <p class="app-muted text-xs font-medium">
-                    {{ __('Plan') }}: <span class="app-title font-bold">{{ $teacher->plan?->name ?? '—' }}</span>
+                    {{ __('This Month') }}: <span class="app-title font-bold" dir="ltr">{{ number_format($stats['month_revenue'] ?? 0) }} {{ __('EGP') }}</span>
                 </p>
             </div>
         </div>
@@ -176,7 +192,14 @@
                                 @forelse($subjects as $subject)
                                     <tr class="transition-premium hover:bg-[var(--brand-soft)]" style="border-color: var(--border-primary);">
                                         <td class="px-6 py-4">
-                                            <div class="app-title text-sm font-bold">{{ $subject->name }}</div>
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="app-title text-sm font-bold">{{ $subject->name }}</span>
+                                                @if(($subject->students_count ?? 0) === 0)
+                                                    <span class="rounded-full px-2 py-0.5 text-[10px] font-bold" style="background: var(--warning-soft); color: #b45309;">
+                                                        {{ __('No students') }}
+                                                    </span>
+                                                @endif
+                                            </div>
                                             <div class="app-soft text-[11px] font-medium mt-0.5">
                                                 #{{ $subject->id }}
                                             </div>
@@ -187,8 +210,28 @@
                                                 {{ number_format($subject->students_count ?? 0) }}
                                             </span>
                                         </td>
-                                        <td class="px-4 py-4 text-center app-title text-sm font-bold">{{ number_format($subject->quizzes_count ?? 0) }}</td>
-                                        <td class="px-4 py-4 text-center app-title text-sm font-bold">{{ number_format($subject->materials_count ?? 0) }}</td>
+                                        <td class="px-4 py-4 text-center">
+                                            <a href="{{ route('admin.platform.quizzes', ['teacher_id' => $teacher->id]) }}"
+                                                class="app-title text-sm font-bold hover:text-[var(--brand-primary)] transition-colors">
+                                                {{ number_format($subject->quizzes_count ?? 0) }}
+                                            </a>
+                                            @if(($subject->inactive_quizzes_count ?? 0) > 0)
+                                                <p class="text-[10px] font-semibold mt-0.5" style="color: #b45309;">
+                                                    {{ __(':count inactive', ['count' => $subject->inactive_quizzes_count]) }}
+                                                </p>
+                                            @endif
+                                        </td>
+                                        <td class="px-4 py-4 text-center">
+                                            <a href="{{ route('admin.platform.materials', ['teacher_id' => $teacher->id]) }}"
+                                                class="app-title text-sm font-bold hover:text-[var(--brand-primary)] transition-colors">
+                                                {{ number_format($subject->materials_count ?? 0) }}
+                                            </a>
+                                            @if(($subject->inactive_materials_count ?? 0) > 0)
+                                                <p class="text-[10px] font-semibold mt-0.5" style="color: #b45309;">
+                                                    {{ __(':count inactive', ['count' => $subject->inactive_materials_count]) }}
+                                                </p>
+                                            @endif
+                                        </td>
                                         <td class="px-4 py-4 text-center app-title text-sm font-bold">{{ number_format($subject->playlists_count ?? 0) }}</td>
                                         <td class="px-6 py-4 text-end whitespace-nowrap">
                                             <span class="text-sm font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
@@ -249,6 +292,12 @@
                             </p>
                         </div>
                         <div class="p-3.5 rounded-xl" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                            <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Paid to Platform (Total)') }}</p>
+                            <p class="text-sm font-black mt-0.5" style="color: var(--brand-primary);" dir="ltr">
+                                {{ number_format($stats['platform_paid_total'] ?? 0) }} {{ __('EGP') }}
+                            </p>
+                        </div>
+                        <div class="p-3.5 rounded-xl" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
                             <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Registration Date') }}</p>
                             <p class="app-title text-sm font-bold mt-0.5">{{ $teacher->created_at->translatedFormat('j M Y') }}</p>
                         </div>
@@ -287,4 +336,16 @@
             </div>
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+                form.addEventListener('submit', function (event) {
+                    if (!window.confirm(form.dataset.confirm)) {
+                        event.preventDefault();
+                    }
+                });
+            });
+        });
+    </script>
 @endsection
