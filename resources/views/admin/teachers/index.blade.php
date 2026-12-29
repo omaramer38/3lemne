@@ -117,7 +117,9 @@
                                     {{ mb_strtoupper(mb_substr($teacher->name, 0, 1)) }}
                                 </div>
                                 <div class="min-w-0">
-                                    <h3 class="font-black text-slate-900 dark:text-white leading-tight truncate">{{ $teacher->name }}</h3>
+                                    <h3 class="font-black text-slate-900 dark:text-white leading-tight truncate">
+                                        <a href="{{ route('admin.teachers.show', $teacher) }}" class="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">{{ $teacher->name }}</a>
+                                    </h3>
                                     <p class="text-[10px] font-bold text-slate-400 mt-1 truncate">{{ $teacher->email }}</p>
                                 </div>
                             </div>
@@ -233,7 +235,9 @@
                                                 {{ mb_strtoupper(mb_substr($teacher->name, 0, 1)) }}
                                             </div>
                                             <div class="min-w-0">
-                                                <p class="truncate text-sm font-black text-slate-900 dark:text-white leading-tight">{{ $teacher->name }}</p>
+                                                <p class="truncate text-sm font-black text-slate-900 dark:text-white leading-tight">
+                                                    <a href="{{ route('admin.teachers.show', $teacher) }}" class="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors">{{ $teacher->name }}</a>
+                                                </p>
                                                 <p class="mt-1 text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">{{ $teacher->email }}</p>
                                             </div>
                                         </div>
@@ -266,6 +270,9 @@
                                     </td>
                                     <td class="px-6 py-4">
                                         <div class="flex items-center {{ $isRtl ? 'justify-end' : 'justify-end' }} gap-1.5">
+                                            <a href="{{ route('admin.teachers.show', $teacher) }}" title="{{ __('View details') }}" aria-label="{{ __('View details') }}" class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600 hover:text-white transition-premium">
+                                                <i data-lucide="eye" class="h-4 w-4"></i>
+                                            </a>
                                             @if($phoneDigits)
                                                 <a href="https://wa.me/{{ $phoneDigits }}" target="_blank" rel="noopener noreferrer" title="{{ __('WhatsApp') }}" class="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white transition-premium">
                                                     <i data-lucide="message-circle" class="h-4 w-4"></i>

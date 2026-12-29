@@ -232,6 +232,88 @@ class TeacherController extends Controller
         return view('admin.teachers.index', compact('teachers', 'plans', 'overview', 'search', 'planId', 'status'));
     }
 
+    public function show(User $teacher)
+    {
+        abort_unless($teacher->role === 'teacher', 404);
+
+        $teacher->load('plan:id,name,max_students,storage_limit_mb,has_protected_video,video_storage_gb,video_bandwidth_gb');
+
+        $subjects = $teacher->subjects()
+            ->select(['id', 'user_id', 'name', 'grade', 'created_at'])
+            ->withCount(['students', 'quizzes', 'materials', 'playlists'])
+            ->withSum('payments as subject_revenue', 'amount')
+            ->withSum('playlistPayments as playlist_revenue', 'amount')
+            ->latest('created_at')
+            ->paginate(20)
+            ->withQueryString();
+
+        $subjects->getCollection()->transform(function ($subject) {
+            $subject->total_revenue = (float) ($subject->subject_revenue ?? 0) + (float) ($subject->playlist_revenue ?? 0);
+
+            return $subject;
+        });
+
+        // Unique students across created students + enrolled subject students via SQL.
+        $studentsCount = (int) DB::table('students')
+            ->whereNull('students.deleted_at')
+            ->where(function ($q) use ($teacher) {
+                $q->where('students.user_id', $teacher->id)
+                    ->orWhereExists(function ($sub) use ($teacher) {
+                        $sub->select(DB::raw(1))
+                            ->from('student_subjects')
+                            ->join('subjects', 'subjects.id', '=', 'student_subjects.subject_id')
+                            ->whereColumn('student_subjects.student_id', 'students.id')
+                            ->where('subjects.user_id', $teacher->id)
+                            ->whereNull('subjects.deleted_at');
+                    });
+            })
+            ->count('students.id');
+
+        $storageUsedBytes = (int) DB::table('materiales')
+            ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
+            ->where('subjects.user_id', $teacher->id)
+            ->whereNull('subjects.deleted_at')
+            ->where('materiales.file_type', '!=', 'youtube_video')
+            ->whereNotNull('materiales.file_size_bytes')
+            ->sum('materiales.file_size_bytes');
+
+        $subjectPaymentsTotal = (float) DB::table('student_payments')
+            ->join('subjects', 'subjects.id', '=', 'student_payments.subject_id')
+            ->where('subjects.user_id', $teacher->id)
+            ->whereNull('subjects.deleted_at')
+            ->sum('student_payments.amount');
+
+        $playlistPaymentsTotal = (float) DB::table('playlist_payments')
+            ->join('subjects', 'subjects.id', '=', 'playlist_payments.subject_id')
+            ->where('subjects.user_id', $teacher->id)
+            ->whereNull('subjects.deleted_at')
+            ->sum('playlist_payments.amount');
+
+        $subscriptions = $teacher->subscriptions()
+            ->select(['id', 'user_id', 'plan_id', 'amount', 'method', 'status', 'started_at', 'ended_at', 'created_at'])
+            ->with('plan:id,name')
+            ->latest('created_at')
+            ->limit(10)
+            ->get();
+
+        $activeExpiry = $teacher->subscriptions()
+            ->where('status', 'paid')
+            ->whereNull('deleted_at')
+            ->max('ended_at');
+
+        $stats = [
+            'subjects_count' => $subjects->total(),
+            'students_count' => $studentsCount,
+            'student_limit' => $teacher->getMaxStudentsLimit(),
+            'storage_used_mb' => round($storageUsedBytes / 1024 / 1024, 2),
+            'storage_limit_mb' => (int) ($teacher->plan?->storage_limit_mb ?? 0),
+            'total_revenue' => $subjectPaymentsTotal + $playlistPaymentsTotal,
+            'active_expiry' => $activeExpiry ? Carbon::parse($activeExpiry) : null,
+        ];
+
+        return view('admin.teachers.show', compact('teacher', 'subjects', 'subscriptions', 'stats'));
+    }
+
     public function create()
     {
         return view('admin.teachers.create', [

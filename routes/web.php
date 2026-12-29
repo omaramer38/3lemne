@@ -121,7 +121,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             
             Route::get('/system-incidents', [\App\Http\Controllers\Admin\IncidentController::class, 'index'])->name('system-incidents.index');
             Route::get('/analytics/teachers', [\App\Http\Controllers\Admin\AnalyticsController::class, 'teachers'])->name('analytics.teachers');
-            Route::resource('teachers', TeacherController::class)->except(['show']);
+            Route::resource('teachers', TeacherController::class);
             Route::resource('plans', PlanController::class)->except(['show']);
             Route::resource('coupons', CouponController::class)->except(['show']);
             Route::resource('announcements', \App\Http\Controllers\Admin\AnnouncementController::class)->except(['show', 'create', 'edit']);

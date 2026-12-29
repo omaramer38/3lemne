@@ -50,42 +50,66 @@
                     $adminSystemStatus = $adminSystemStatus ?? \App\Services\SystemLoadMonitor::STATUS_NORMAL;
                     $adminQuizzesPaused = $adminQuizzesPaused ?? false;
 
-                    $navItems = [
-                        ['route' => 'admin.dashboard', 'icon' => 'layout-dashboard', 'label' => __('Dashboard')],
-                        ['route' => 'admin.system-health', 'icon' => 'activity', 'label' => __('System Health')],
-                        ['route' => 'admin.system-incidents.index', 'icon' => 'shield-alert', 'label' => __('Incidents')],
-                        ['route' => 'admin.analytics.teachers', 'icon' => 'bar-chart-3', 'label' => __('Performance')],
-                        ['route' => 'admin.teachers.index', 'icon' => 'user-check', 'label' => __('Teachers')],
-                        ['route' => 'admin.platform.students', 'icon' => 'users', 'label' => __('Students')],
-                        ['route' => 'admin.platform.subjects', 'icon' => 'book-open', 'label' => __('Subjects')],
-                        ['route' => 'admin.platform.materials', 'icon' => 'folder-open', 'label' => __('Materials')],
-                        ['route' => 'admin.platform.playlists.index', 'icon' => 'layers', 'label' => __('Playlists')],
-                        ['route' => 'admin.bunny.index', 'icon' => 'shield-check', 'label' => __('الفيديو المحمي')],
-                        ['route' => 'admin.platform.quizzes', 'icon' => 'clipboard-check', 'label' => __('Quizzes')],
-                        ['route' => 'admin.platform.assignments', 'icon' => 'file-text', 'label' => __('Assignments')],
-                        ['route' => 'admin.platform.subscriptions', 'icon' => 'credit-card', 'label' => __('Financials'), 'badge' => $pendingSubscriptionsCount],
-                        ['route' => 'admin.plans.index', 'icon' => 'shield-check', 'label' => __('Plans')],
-                        ['route' => 'admin.coupons.index', 'icon' => 'ticket-percent', 'label' => __('Coupons')],
-                        ['route' => 'admin.announcements.index', 'icon' => 'megaphone', 'label' => __('Broadcast')],
-                        ['route' => 'admin.tutorials.index', 'icon' => 'video', 'label' => __('Tutorials')],
-                        ['route' => 'profile.edit', 'icon' => 'user-circle', 'label' => __('Profile')],
-                        ['route' => 'admin.settings.index', 'icon' => 'settings', 'label' => __('Settings')],
+                    $navGroups = [
+                        [
+                            'label' => __('Monitoring & Overview'),
+                            'items' => [
+                                ['route' => 'admin.dashboard', 'icon' => 'layout-dashboard', 'label' => __('Dashboard')],
+                                ['route' => 'admin.system-health', 'icon' => 'activity', 'label' => __('System Health')],
+                                ['route' => 'admin.system-incidents.index', 'icon' => 'shield-alert', 'label' => __('Incidents')],
+                                ['route' => 'admin.analytics.teachers', 'icon' => 'bar-chart-3', 'label' => __('Performance')],
+                            ],
+                        ],
+                        [
+                            'label' => __('Tenants & Content'),
+                            'items' => [
+                                ['route' => 'admin.teachers.index', 'icon' => 'user-check', 'label' => __('Teachers'), 'pattern' => 'admin.teachers.*'],
+                                ['route' => 'admin.platform.students', 'icon' => 'users', 'label' => __('Students')],
+                                ['route' => 'admin.platform.materials', 'icon' => 'folder-open', 'label' => __('Materials')],
+                                ['route' => 'admin.platform.playlists.index', 'icon' => 'layers', 'label' => __('Playlists')],
+                                ['route' => 'admin.bunny.index', 'icon' => 'shield-check', 'label' => __('الفيديو المحمي')],
+                                ['route' => 'admin.platform.quizzes', 'icon' => 'clipboard-check', 'label' => __('Quizzes')],
+                                ['route' => 'admin.platform.assignments', 'icon' => 'file-text', 'label' => __('Assignments')],
+                            ],
+                        ],
+                        [
+                            'label' => __('Billing & Plans'),
+                            'items' => [
+                                ['route' => 'admin.platform.subscriptions', 'icon' => 'credit-card', 'label' => __('Financials'), 'badge' => $pendingSubscriptionsCount],
+                                ['route' => 'admin.plans.index', 'icon' => 'shield-check', 'label' => __('Plans')],
+                                ['route' => 'admin.coupons.index', 'icon' => 'ticket-percent', 'label' => __('Coupons')],
+                            ],
+                        ],
+                        [
+                            'label' => __('Operations & Settings'),
+                            'items' => [
+                                ['route' => 'admin.announcements.index', 'icon' => 'megaphone', 'label' => __('Broadcast')],
+                                ['route' => 'admin.tutorials.index', 'icon' => 'video', 'label' => __('Tutorials')],
+                                ['route' => 'profile.edit', 'icon' => 'user-circle', 'label' => __('Profile')],
+                                ['route' => 'admin.settings.index', 'icon' => 'settings', 'label' => __('Settings')],
+                            ],
+                        ],
                     ];
                 @endphp
 
-                @foreach ($navItems as $item)
-                    @php $active = request()->routeIs($item['route'] . '*'); @endphp
-                    <a href="{{ route($item['route']) }}" class="shell-nav-link {{ $active ? 'is-active' : '' }} locale-aware-row justify-between rounded-2xl px-4 py-3 text-sm font-semibold transition-premium">
-                        <span class="locale-aware-row">
-                            <i data-lucide="{{ $item['icon'] }}" class="h-5 w-5 {{ $active ? 'text-white' : 'text-slate-400' }}"></i>
-                            <span>{{ $item['label'] }}</span>
-                        </span>
-                        @if (!empty($item['badge']))
-                            <span class="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-black {{ $active ? 'bg-white text-indigo-700' : 'bg-amber-500 text-white' }}">
-                                {{ $item['badge'] }}
-                            </span>
-                        @endif
-                    </a>
+                @foreach ($navGroups as $groupIndex => $group)
+                    <div class="{{ $groupIndex > 0 ? 'pt-3 mt-3 border-t border-slate-200/60 dark:border-slate-800/70' : '' }} space-y-1">
+                        <p class="app-soft px-4 pb-1 text-[10px] font-bold uppercase tracking-wider">{{ $group['label'] }}</p>
+                        @foreach ($group['items'] as $item)
+                            @php $active = request()->routeIs($item['pattern'] ?? ($item['route'] . '*')); @endphp
+                            <a href="{{ route($item['route']) }}" class="shell-nav-link {{ $active ? 'is-active' : '' }} locale-aware-row justify-between rounded-2xl px-4 py-2.5 text-sm font-semibold transition-premium">
+                                <span class="locale-aware-row">
+                                    <i data-lucide="{{ $item['icon'] }}" class="h-4 w-4 {{ $active ? 'text-white' : 'text-slate-400' }}"></i>
+                                    <span>{{ $item['label'] }}</span>
+                                </span>
+                                @if (!empty($item['badge']))
+                                    <span class="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-black {{ $active ? 'bg-white text-indigo-700' : 'bg-amber-500 text-white' }}">
+                                        {{ $item['badge'] }}
+                                    </span>
+                                @endif
+                            </a>
+                        @endforeach
+                    </div>
                 @endforeach
 
                 <div class="mt-6 border-t border-slate-200/70 pt-6 dark:border-slate-800/80">
