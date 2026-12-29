@@ -193,6 +193,69 @@ it('creates and drops listing indexes on playlists table cleanly', function () {
     expect(Schema::hasIndex('playlists', 'playlists_active_created_index'))->toBeTrue();
 });
 
+it('scopes paidTotalCount to eligible group students and excludes future-dated payments in the same month', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'تاريخ']);
+
+    $groupA = Group::create(['subject_id' => $subject->id, 'name' => 'مجموعة أ']);
+    $groupB = Group::create(['subject_id' => $subject->id, 'name' => 'مجموعة ب']);
+
+    $inGroupPaidNow = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب أ مسدد', 'phone' => '01055555551']);
+    $inGroupFuture = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب أ مستقبلي', 'phone' => '01055555552']);
+    $outGroupPaid = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب ب مسدد', 'phone' => '01055555553']);
+
+    $subject->students()->attach([
+        $inGroupPaidNow->id => ['group_id' => $groupA->id],
+        $inGroupFuture->id => ['group_id' => $groupA->id],
+        $outGroupPaid->id => ['group_id' => $groupB->id],
+    ]);
+
+    StudentPayment::create([
+        'user_id' => $teacher->id,
+        'student_id' => $inGroupPaidNow->id,
+        'subject_id' => $subject->id,
+        'type' => 'monthly',
+        'amount' => 200,
+        'paid_at' => now()->subMinute(),
+    ]);
+
+    // Future-dated payment inside the same month (must NOT count yet)
+    StudentPayment::create([
+        'user_id' => $teacher->id,
+        'student_id' => $inGroupFuture->id,
+        'subject_id' => $subject->id,
+        'type' => 'monthly',
+        'amount' => 200,
+        'paid_at' => now()->addHour(),
+    ]);
+
+    // Paid student in Group B (outside playlist scope — must NOT count)
+    StudentPayment::create([
+        'user_id' => $teacher->id,
+        'student_id' => $outGroupPaid->id,
+        'subject_id' => $subject->id,
+        'type' => 'monthly',
+        'amount' => 200,
+        'paid_at' => now()->subMinute(),
+    ]);
+
+    $playlist = Playlist::create([
+        'subject_id' => $subject->id,
+        'name' => 'قائمة أ فقط',
+        'access_scope' => 'groups',
+        'requires_payment' => false,
+        'is_active' => true,
+    ]);
+    $playlist->groups()->attach($groupA->id);
+
+    $this->actingAs($admin)
+        ->get(route('admin.platform.playlists.show', $playlist))
+        ->assertOk()
+        ->assertViewHas('eligibleStudents', fn ($students) => $students->total() === 2)
+        ->assertViewHas('paidTotalCount', 1);
+});
+
 it('computes eligible students for free group-scoped playlists in batch and invalidates total cache on model changes', function () {
     $admin = User::factory()->create(['role' => 'admin']);
     $teacher = User::factory()->create(['role' => 'teacher']);

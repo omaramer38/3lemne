@@ -179,6 +179,8 @@ class PlaylistManagementController extends Controller
             });
         }
 
+        $eligibleIdsSubquery = (clone $eligibleQuery)->select('students.id')->distinct();
+
         $eligibleStudents = $eligibleQuery
             ->distinct()
             ->orderBy('students.full_name')
@@ -193,7 +195,9 @@ class PlaylistManagementController extends Controller
             $paidTotalCount = (int) DB::table('playlist_student')
                 ->where('playlist_id', $playlist->id)
                 ->where('has_paid', true)
-                ->count();
+                ->whereIn('student_id', $eligibleIdsSubquery)
+                ->distinct()
+                ->count('student_id');
 
             if ($pageStudentIds !== []) {
                 $paidIds = DB::table('playlist_student')
@@ -205,16 +209,17 @@ class PlaylistManagementController extends Controller
                 $paidStudentIdMap = array_fill_keys($paidIds, true);
             }
         } else {
-            // Monthly subscription playlists use current month's subject payment, not playlist_student.has_paid.
+            // Monthly subscription playlists count only eligible students paid up to now this month.
             $now = Carbon::now();
             $monthStart = $now->copy()->startOfMonth()->toDateTimeString();
-            $monthEnd = $now->copy()->endOfMonth()->toDateTimeString();
+            $nowStr = $now->toDateTimeString();
 
             $paidTotalCount = (int) DB::table('student_payments')
                 ->where('subject_id', $playlist->subject_id)
                 ->where('type', 'monthly')
                 ->whereNotNull('paid_at')
-                ->whereBetween('paid_at', [$monthStart, $monthEnd])
+                ->whereBetween('paid_at', [$monthStart, $nowStr])
+                ->whereIn('student_id', $eligibleIdsSubquery)
                 ->distinct()
                 ->count('student_id');
 
@@ -223,7 +228,7 @@ class PlaylistManagementController extends Controller
                     ->where('subject_id', $playlist->subject_id)
                     ->where('type', 'monthly')
                     ->whereNotNull('paid_at')
-                    ->whereBetween('paid_at', [$monthStart, $monthEnd])
+                    ->whereBetween('paid_at', [$monthStart, $nowStr])
                     ->whereIn('student_id', $pageStudentIds)
                     ->distinct()
                     ->pluck('student_id')
