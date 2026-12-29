@@ -60,7 +60,6 @@ it('renders teacher subjects, SQL aggregates, usage, subscriptions, and hides su
     $subject = Subject::create([
         'user_id' => $teacher->id,
         'name' => 'أحياء',
-        'grade' => 'الصف الثالث الثانوي',
     ]);
 
     $student = Student::create([
@@ -194,7 +193,6 @@ it('backfills legacy null file sizes and marks expired paid subscriptions clearl
     $subject = Subject::create([
         'user_id' => $teacher->id,
         'name' => 'فيزياء',
-        'grade' => 'الصف الثاني الثانوي',
     ]);
 
     $material = Material::create([

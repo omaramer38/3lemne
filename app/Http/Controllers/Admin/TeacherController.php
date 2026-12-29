@@ -239,7 +239,7 @@ class TeacherController extends Controller
         $teacher->load('plan:id,name,max_students,storage_limit_mb,has_protected_video,video_storage_gb,video_bandwidth_gb');
 
         $subjects = $teacher->subjects()
-            ->select(['id', 'user_id', 'name', 'grade', 'created_at'])
+            ->select(['id', 'user_id', 'name', 'created_at'])
             ->withCount(['students', 'quizzes', 'materials', 'playlists'])
             ->withSum('payments as subject_revenue', 'amount')
             ->withSum('playlistPayments as playlist_revenue', 'amount')

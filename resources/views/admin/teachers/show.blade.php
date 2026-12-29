@@ -178,7 +178,7 @@
                                         <td class="px-6 py-4">
                                             <div class="app-title text-sm font-bold">{{ $subject->name }}</div>
                                             <div class="app-soft text-[11px] font-medium mt-0.5">
-                                                #{{ $subject->id }}@if($subject->grade) · {{ $subject->grade }}@endif
+                                                #{{ $subject->id }}
                                             </div>
                                         </td>
                                         <td class="px-4 py-4 text-center">

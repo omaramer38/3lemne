@@ -124,7 +124,6 @@ it('computes student details percentage average across quizzes with different to
     $subject = Subject::create([
         'user_id' => $teacher->id,
         'name' => 'الرياضيات',
-        'grade' => 'الصف الثالث الثانوي',
     ]);
 
     $student = Student::create([
