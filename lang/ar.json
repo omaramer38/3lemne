@@ -1001,5 +1001,22 @@
     ":count paid": ":count مدفوع",
     "+:count files": "+:count ملفات",
     "Stopped": "متوقفة",
-    "Playlist status updated successfully.": "تم تحديث حالة قائمة التشغيل بنجاح."
+    "Playlist status updated successfully.": "تم تحديث حالة قائمة التشغيل بنجاح.",
+    "Paid This Month": "مسدد هذا الشهر",
+    "Unpaid": "غير مدفوع",
+    "Unpaid This Month": "غير مسدد هذا الشهر",
+    "Access Scope": "نطاق الوصول",
+    "Payment Mode": "نظام الدفع",
+    "Eligible Students": "الطلاب المؤهلون",
+    "Playlist Content": "محتوى قائمة التشغيل",
+    "No items in this playlist yet.": "لا توجد عناصر في قائمة التشغيل هذه بعد.",
+    "Students matching this playlist scope and their playlist payment status.": "الطلاب المؤهلون للوصول إلى القائمة وحالة دفعهم لهذه القائمة.",
+    "Students matching this playlist scope and their current month subject payment status.": "الطلاب المؤهلون للوصول وحالة سدادهم للاشتراك الشهري لهذا الشهر.",
+    "Access rules and linked instructor details.": "قواعد الوصول وبيانات المدرس المسؤول.",
+    "No students currently match this playlist scope.": "لا يوجد طلاب يطابقون نطاق هذه القائمة حالياً.",
+    "Are you sure you want to stop access to this playlist?": "هل أنت متأكد من إيقاف وصول الطلاب لهذه القائمة؟",
+    "Are you sure you want to restore access to this playlist?": "هل أنت متأكد من إعادة تفعيل وصول الطلاب لهذه القائمة؟",
+    "Disable": "تعطيل",
+    "Enable": "تفعيل",
+    "Added": "تاريخ الإضافة"
 }

@@ -1,275 +1,387 @@
 @extends('layouts.admin')
 
 @section('content')
-    <div class="space-y-8 animate-in fade-in duration-500">
+    @php
+        $isRtl = app()->getLocale() === 'ar';
+        $scopeLabels = [
+            'all' => __('All Students'),
+            'groups' => __('Specific Groups'),
+            'students' => __('Specific Students'),
+        ];
+        $otherFilesCount = max(0, (int) $playlist->materials_count - (int) $playlist->videos_count);
+        $paidLabel = $playlist->requires_payment ? __('Paid') : __('Paid This Month');
+        $unpaidLabel = $playlist->requires_payment ? __('Unpaid') : __('Unpaid This Month');
+    @endphp
+
+    <div class="space-y-6 animate-in fade-in duration-500">
 
         <!-- Header -->
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div class="flex items-center gap-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5 min-w-0">
                 <a href="{{ route('admin.platform.playlists.index') }}"
-                    class="p-2 bg-white border border-slate-200 rounded-xl text-slate-500 hover:text-indigo-600 transition-premium"
-                    title="{{ __('Back to Playlists') }}">
-                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-premium hover:opacity-85"
+                    style="background: var(--surface-secondary); border: 1px solid var(--border-primary); color: var(--text-secondary);"
+                    title="{{ __('Back to Playlists') }}"
+                    aria-label="{{ __('Back to Playlists') }}">
+                    <i data-lucide="{{ $isRtl ? 'arrow-right' : 'arrow-left' }}" class="w-5 h-5"></i>
                 </a>
-                <div>
-                    <h1 class="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">{{ $playlist->name }}</h1>
-                    <p class="text-sm text-slate-600 dark:text-slate-400 mt-1">{{ __('Managing content for ') }} <span
-                            class="font-bold text-indigo-600">{{ $playlist->subject->user->name }}</span></p>
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="app-title text-2xl sm:text-3xl font-bold tracking-tight truncate">{{ $playlist->name }}</h1>
+                        <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                            style="{{ $playlist->is_active ? 'background: var(--success-soft); color: #059669;' : 'background: var(--danger-soft); color: #e11d48;' }}">
+                            {{ $playlist->is_active ? __('Active') : __('Stopped') }}
+                        </span>
+                    </div>
+                    <p class="app-muted text-sm mt-0.5">
+                        {{ __('Subject') }}:
+                        <span class="app-title font-semibold">{{ $playlist->subject?->name ?? __('N/A') }}</span>
+                        @if($playlist->subject?->user)
+                            ·
+                            <a href="{{ route('admin.teachers.show', $playlist->subject->user) }}"
+                                class="font-bold hover:opacity-80 transition-opacity"
+                                style="color: var(--brand-primary);">
+                                {{ $playlist->subject->user->name }}
+                            </a>
+                        @endif
+                    </p>
                 </div>
             </div>
-            <div class="flex items-center gap-3">
-                <form action="{{ route('admin.platform.playlists.toggle', $playlist) }}" method="POST">
-                    @csrf
-                    @method('PATCH')
-                    <button type="submit"
-                        class="px-6 py-3 rounded-xl font-bold text-sm transition-premium shadow-md {{ $playlist->is_active ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-emerald-600 text-white hover:bg-emerald-700' }}">
-                        @if($playlist->is_active)
-                            <i data-lucide="shield-off" class="w-4 h-4 inline-block mr-2"></i> {{ __('Stop Playlist Access') }}
-                        @else
-                            <i data-lucide="shield-check" class="w-4 h-4 inline-block mr-2"></i>
-                            {{ __('Restore Playlist Access') }}
-                        @endif
-                    </button>
-                </form>
-            </div>
+
+            <form action="{{ route('admin.platform.playlists.toggle', $playlist) }}" method="POST" class="shrink-0"
+                data-confirm="{{ $playlist->is_active ? __('Are you sure you want to stop access to this playlist?') : __('Are you sure you want to restore access to this playlist?') }}">
+                @csrf
+                @method('PATCH')
+                <button type="submit"
+                    class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white transition-premium shadow-md cursor-pointer {{ $playlist->is_active ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' }}">
+                    <i data-lucide="{{ $playlist->is_active ? 'shield-off' : 'shield-check' }}" class="w-4 h-4"></i>
+                    <span>{{ $playlist->is_active ? __('Stop Playlist Access') : __('Restore Playlist Access') }}</span>
+                </button>
+            </form>
         </div>
 
-        @php
-            $eligibleStudents = $playlist->eligibleStudents();
-            $paidStudents = $playlist->students->where('pivot.has_paid', true)->values();
-        @endphp
-
-        <div class="grid gap-4 lg:grid-cols-5">
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Price') }}</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">{{ number_format($playlist->price ?? 0) }} {{ __('EGP') }}
+        <!-- 5 Consolidated KPI Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div class="premium-card p-5">
+                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Videos Count') }}</p>
+                <p class="mt-2 text-2xl font-black app-title">{{ number_format($playlist->videos_count ?? 0) }}</p>
+                @if($otherFilesCount > 0)
+                    <p class="app-soft text-[11px] mt-1">{{ __('+:count files', ['count' => $otherFilesCount]) }}</p>
+                @endif
+            </div>
+            <div class="premium-card p-5">
+                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Total Views') }}</p>
+                <p class="mt-2 text-2xl font-black app-title">{{ number_format($playlist->views_count ?? 0) }}</p>
+            </div>
+            <div class="premium-card p-5">
+                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Eligible Students') }}</p>
+                <p class="mt-2 text-2xl font-black" style="color: var(--brand-primary);">{{ number_format($eligibleStudents->total()) }}</p>
+            </div>
+            <div class="premium-card p-5">
+                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ $paidLabel }}</p>
+                <p class="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">{{ number_format($paidTotalCount) }}</p>
+            </div>
+            <div class="premium-card p-5">
+                <p class="app-soft text-[11px] font-bold uppercase tracking-wider">{{ __('Price') }}</p>
+                <p class="mt-2 text-2xl font-black app-title" dir="ltr">
+                    @if($playlist->requires_payment)
+                        {{ number_format($playlist->price ?? 0) }} <span class="text-xs font-bold app-muted">{{ __('EGP') }}</span>
+                    @else
+                        <span class="text-sm font-bold app-muted">{{ __('Monthly subscription') }}</span>
+                    @endif
                 </p>
             </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Added') }}</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">{{ $playlist->created_at->format('M d, Y') }}</p>
-            </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Videos Count') }}</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">{{ $playlist->materials_count }}</p>
-            </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Total Views') }}</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">{{ $playlist->views_count }}</p>
-            </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Subscribed Students') }}</p>
-                <p class="mt-3 text-lg font-bold text-indigo-600">{{ $playlist->students_count }}</p>
-            </div>
         </div>
 
-        <div class="grid gap-4 lg:grid-cols-4">
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Access Scope</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">{{ ucfirst($playlist->access_scope) }}</p>
-            </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Payment Mode</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">
-                    {{ $playlist->requires_payment ? 'Playlist payment' : 'Monthly subscription' }}</p>
-            </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Eligible Students</p>
-                <p class="mt-3 text-lg font-bold text-slate-900">{{ $eligibleStudents->count() }}</p>
-            </div>
-            <div class="premium-card bg-white p-5">
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Paid Students</p>
-                <p class="mt-3 text-lg font-bold text-emerald-600">{{ $paidStudents->count() }}</p>
-            </div>
-        </div>
+        <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1.25fr_0.75fr]">
+            <!-- Eligible Students (Paginated, O(1) lookup) -->
+            <div class="premium-card p-6">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h3 class="app-title text-lg font-bold">{{ __('Student Access Overview') }}</h3>
+                        <p class="mt-0.5 text-xs app-muted">
+                            {{ $playlist->requires_payment
+                                ? __('Students matching this playlist scope and their playlist payment status.')
+                                : __('Students matching this playlist scope and their current month subject payment status.') }}
+                        </p>
+                    </div>
+                </div>
 
-        <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-            <div class="premium-card bg-white p-6">
-                <h3 class="font-bold text-slate-900">{{ __('Student Access Overview') }}</h3>
-                <p class="mt-1 text-sm text-slate-500">
-                    {{ __('Students who match this playlist scope and the ones already marked as paid.') }}</p>
-
-                <div class="mt-5 space-y-3">
+                <div class="space-y-2.5">
                     @forelse($eligibleStudents as $student)
-                        <div class="flex items-center justify-between rounded-2xl border border-slate-200 px-4 py-3">
-                            <div>
-                                <p class="text-sm font-bold text-slate-900">{{ $student->full_name }}</p>
-                                <p class="text-xs text-slate-500">{{ $student->phone }}</p>
+                        @php $isPaid = isset($paidStudentIdMap[$student->id]); @endphp
+                        <div class="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                            <div class="min-w-0">
+                                <a href="{{ route('admin.platform.students.show', $student) }}"
+                                    class="app-title text-sm font-bold hover:text-[var(--brand-primary)] transition-colors block truncate">
+                                    {{ $student->full_name }}
+                                </a>
+                                <p class="app-soft text-xs mt-0.5" dir="ltr">{{ $student->phone }}</p>
                             </div>
-                            <span
-                                class="rounded-full px-3 py-1 text-[10px] font-bold uppercase {{ in_array($student->id, $paidStudents->pluck('id')->all()) ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">
-                                {{ in_array($student->id, $paidStudents->pluck('id')->all()) ? 'Paid' : 'Pending' }}
+                            <span class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold"
+                                style="{{ $isPaid ? 'background: var(--success-soft); color: #059669;' : 'background: var(--surface-secondary); border: 1px solid var(--border-primary); color: var(--text-muted);' }}">
+                                {{ $isPaid ? $paidLabel : $unpaidLabel }}
                             </span>
                         </div>
                     @empty
-                        <div
-                            class="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">
-                            No students currently match this playlist scope.
+                        <div class="rounded-2xl px-4 py-10 text-center text-sm app-muted"
+                            style="background: var(--surface-muted); border: 1px dashed var(--border-primary);">
+                            {{ __('No students currently match this playlist scope.') }}
                         </div>
                     @endforelse
                 </div>
-            </div>
 
-            <div class="premium-card bg-white p-6">
-                <h3 class="font-bold text-slate-900">{{ __('Sharing & Targeting') }}</h3>
-                <p class="mt-1 text-sm text-slate-500">
-                    {{ __('The student can open the shared playlist link and verify access using the saved phone number.') }}
-                </p>
-
-                <div class="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Teacher</p>
-                    <p class="mt-2 text-sm font-semibold text-slate-900">{{ $playlist->subject->user->name }}</p>
-                </div>
-
-                <div class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Subject</p>
-                    <p class="mt-2 text-sm font-semibold text-slate-900">{{ $playlist->subject->name }}</p>
-                </div>
-
-                @if($playlist->groups->isNotEmpty())
-                    <div class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Target Groups') }}</p>
-                        <div class="mt-3 flex flex-wrap gap-2">
-                            @foreach($playlist->groups as $group)
-                                <span
-                                    class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700 border border-slate-200">{{ $group->name }}</span>
-                            @endforeach
-                        </div>
-                    </div>
-                @else
-                    <div class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                        <p class="text-xs font-bold uppercase tracking-wider text-slate-400">{{ __('Target Groups') }}</p>
-                        <p class="mt-3 text-sm text-slate-700">{{ __('All groups') }}</p>
+                @if($eligibleStudents->hasPages())
+                    <div class="mt-4 pt-4" style="border-top: 1px solid var(--border-primary);">
+                        {{ $eligibleStudents->links() }}
                     </div>
                 @endif
             </div>
-        </div>
 
-        <div class="premium-card bg-white p-6">
-            <div class="flex items-center justify-between gap-3 mb-4">
+            <!-- Sharing & Targeting -->
+            <div class="premium-card p-6 space-y-4">
                 <div>
-                    <h3 class="font-bold text-slate-900">{{ __('Student Watchers') }}</h3>
-                    <p class="mt-1 text-sm text-slate-500">{{ __('Who watched this playlist and how many times.') }}</p>
+                    <h3 class="app-title text-lg font-bold">{{ __('Sharing & Targeting') }}</h3>
+                    <p class="mt-0.5 text-xs app-muted">{{ __('Access rules and linked instructor details.') }}</p>
+                </div>
+
+                <div class="space-y-3">
+                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Access Scope') }}</p>
+                        <p class="mt-1 text-sm font-bold app-title">{{ $scopeLabels[$playlist->access_scope] ?? $playlist->access_scope }}</p>
+                    </div>
+
+                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Payment Mode') }}</p>
+                        <p class="mt-1 text-sm font-bold app-title">{{ $playlist->requires_payment ? __('Playlist payment') : __('Monthly subscription') }}</p>
+                    </div>
+
+                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Instructor') }}</p>
+                        @if($playlist->subject?->user)
+                            <a href="{{ route('admin.teachers.show', $playlist->subject->user) }}"
+                                class="mt-1 block text-sm font-bold hover:opacity-80 transition-opacity"
+                                style="color: var(--brand-primary);">
+                                {{ $playlist->subject->user->name }}
+                            </a>
+                        @else
+                            <p class="mt-1 text-sm font-bold app-title">{{ __('N/A') }}</p>
+                        @endif
+                    </div>
+
+                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Subject') }}</p>
+                        <p class="mt-1 text-sm font-bold app-title">{{ $playlist->subject?->name ?? __('N/A') }}</p>
+                    </div>
+
+                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Added') }}</p>
+                        <p class="mt-1 text-sm font-bold app-title">{{ $playlist->created_at->translatedFormat('j M Y') }}</p>
+                    </div>
+
+                    <div class="rounded-xl p-3.5" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                        <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Target Groups') }}</p>
+                        @if($playlist->groups->isNotEmpty())
+                            <div class="mt-2 flex flex-wrap gap-2">
+                                @foreach($playlist->groups as $group)
+                                    <span class="rounded-full px-3 py-1 text-xs font-semibold app-title"
+                                        style="background: var(--surface-secondary); border: 1px solid var(--border-primary);">
+                                        {{ $group->name }}
+                                    </span>
+                                @endforeach
+                            </div>
+                        @else
+                            <p class="mt-1 text-sm font-semibold app-muted">{{ __('All groups') }}</p>
+                        @endif
+                    </div>
                 </div>
             </div>
+        </div>
 
-            <div class="responsive-table-container">
-                <table class="w-full text-left border-collapse">
-                    <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
+        <!-- Student Watchers (Paginated) -->
+        <div class="premium-card overflow-hidden">
+            <div class="px-6 py-4" style="border-bottom: 1px solid var(--border-primary);">
+                <h3 class="app-title text-lg font-bold">{{ __('Student Watchers') }}</h3>
+                <p class="mt-0.5 text-xs app-muted">{{ __('Who watched this playlist and how many times.') }}</p>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[680px] text-start border-collapse">
+                    <thead>
                         <tr>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Student') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Phone') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Group') }}</th>
-                            <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">
-                                {{ __('Views') }}</th>
-                            <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-right">
-                                {{ __('Last Watched') }}</th>
+                            <th class="px-6 py-3.5 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Student') }}</th>
+                            <th class="px-5 py-3.5 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Phone') }}</th>
+                            <th class="px-5 py-3.5 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Group') }}</th>
+                            <th class="px-5 py-3.5 text-center text-[11px] font-bold uppercase tracking-wider">{{ __('Views') }}</th>
+                            <th class="px-6 py-3.5 text-end text-[11px] font-bold uppercase tracking-wider">{{ __('Last Watched') }}</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-50">
+                    <tbody class="divide-y" style="border-color: var(--border-primary);">
                         @forelse($watchers as $watcher)
-                            <tr class="hover:bg-slate-50 transition-premium">
-                                <td class="px-6 py-5 text-sm font-bold text-slate-900">{{ $watcher->full_name }}</td>
-                                <td class="px-6 py-5 text-sm text-slate-500">{{ $watcher->phone }}</td>
-                                <td class="px-6 py-5 text-sm text-slate-500">{{ $watcher->group_name ?? __('Unknown') }}</td>
-                                <td class="px-6 py-5 text-center text-slate-900 font-bold">{{ $watcher->views_count }}</td>
-                                <td class="px-8 py-5 text-right text-sm text-slate-500">
-                                    {{ \Carbon\Carbon::parse($watcher->last_watched_at)->format('M d, Y H:i') }}</td>
+                            <tr class="transition-premium hover:bg-[var(--brand-soft)]" style="border-color: var(--border-primary);">
+                                <td class="px-6 py-4 text-sm font-bold app-title">{{ $watcher->full_name ?? __('Unknown Student') }}</td>
+                                <td class="px-5 py-4 text-sm app-muted" dir="ltr">{{ $watcher->phone ?? '—' }}</td>
+                                <td class="px-5 py-4 text-sm app-muted">{{ $watcher->group_name ?? __('Unknown') }}</td>
+                                <td class="px-5 py-4 text-center app-title font-bold">{{ number_format($watcher->views_count) }}</td>
+                                <td class="px-6 py-4 text-end text-xs app-soft font-semibold">
+                                    {{ \Carbon\Carbon::parse($watcher->last_watched_at)->translatedFormat('j M Y · h:i A') }}
+                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="px-6 py-12 text-center text-slate-400 text-sm font-medium">
-                                    {{ __('No watchers found yet for this playlist.') }}</td>
+                                <td colspan="5" class="px-6 py-10 text-center app-muted text-sm font-semibold">
+                                    {{ __('No watchers found yet for this playlist.') }}
+                                </td>
                             </tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
             @if($watchers->hasPages())
-                <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <div class="px-6 py-4" style="border-top: 1px solid var(--border-primary);">
                     {{ $watchers->links() }}
                 </div>
             @endif
         </div>
 
         <!-- Playlist Content -->
-        <div class="grid grid-cols-1 gap-6">
-            <div class="premium-card bg-white">
-                <div class="px-8 py-6 border-b border-slate-100">
-                    <h3 class="font-bold text-slate-900">{{ __('Videos in this Playlist') }}</h3>
-                </div>
-                <div class="responsive-table-container">
-                    <table class="w-full text-left border-collapse">
-                        <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
-                            <tr>
-                                <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Video Title') }}
-                                </th>
-                                <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">
-                                    {{ __('Student Views') }}</th>
-                                <th class="px-6 py-4 text-[10px] font-bold uppercase tracking-wider text-center">
-                                    {{ __('Access Status') }}</th>
-                                <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-right">
-                                    {{ __('Control') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-50">
-                            @forelse($playlist->materials as $video)
-                                <tr class="hover:bg-slate-50 transition-premium">
-                                    <td class="px-8 py-5">
-                                        <div class="flex items-center gap-3">
-                                            <div
-                                                class="w-8 h-8 rounded-lg flex items-center justify-center bg-rose-50 text-rose-500">
-                                                <i data-lucide="play-circle" class="w-4 h-4"></i>
-                                            </div>
-                                            <div>
-                                                <p class="text-sm font-bold text-slate-900 leading-tight">{{ $video->name }}</p>
-                                                <p class="text-[9px] text-slate-400 mt-1 uppercase tracking-tighter">
-                                                    {{ __('Added on') }} {{ $video->created_at->format('M d, Y') }}</p>
+        <div class="premium-card overflow-hidden">
+            <div class="px-6 py-4" style="border-bottom: 1px solid var(--border-primary);">
+                <h3 class="app-title text-lg font-bold">{{ __('Playlist Content') }}</h3>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[680px] text-start border-collapse">
+                    <thead>
+                        <tr>
+                            <th class="px-6 py-3.5 text-start text-[11px] font-bold uppercase tracking-wider">{{ __('Asset Detail') }}</th>
+                            <th class="px-5 py-3.5 text-center text-[11px] font-bold uppercase tracking-wider">{{ __('Student Views') }}</th>
+                            <th class="px-5 py-3.5 text-center text-[11px] font-bold uppercase tracking-wider">{{ __('Access Status') }}</th>
+                            <th class="px-6 py-3.5 text-end text-[11px] font-bold uppercase tracking-wider">{{ __('Control') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y" style="border-color: var(--border-primary);">
+                        @forelse($playlist->materials as $item)
+                            @php
+                                $isBunny = $item->file_type === 'bunny_video';
+                                $isYoutube = $item->file_type === 'youtube_video';
+                                $isVideo = $isBunny || $isYoutube;
+                                $icon = match ($item->file_type) {
+                                    'bunny_video' => 'shield-check',
+                                    'youtube_video' => 'play-circle',
+                                    'pdf' => 'file-text',
+                                    'image' => 'image',
+                                    default => 'file',
+                                };
+                                $iconStyle = match ($item->file_type) {
+                                    'bunny_video' => 'background: var(--brand-soft); color: var(--brand-primary);',
+                                    'youtube_video' => 'background: var(--danger-soft); color: #e11d48;',
+                                    'pdf' => 'background: var(--warning-soft); color: #b45309;',
+                                    'image' => 'background: var(--success-soft); color: #059669;',
+                                    default => 'background: var(--surface-muted); color: var(--text-muted);',
+                                };
+                                $typeLabel = match ($item->file_type) {
+                                    'bunny_video' => __('Protected Video (Bunny)'),
+                                    'youtube_video' => __('Regular Video (YouTube)'),
+                                    'pdf' => 'PDF',
+                                    'image' => __('Image'),
+                                    default => strtoupper((string) $item->file_type),
+                                };
+                            @endphp
+                            <tr class="transition-premium hover:bg-[var(--brand-soft)]" style="border-color: var(--border-primary);">
+                                <td class="px-6 py-4">
+                                    <div class="flex items-center gap-3">
+                                        <div class="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center" style="{{ $iconStyle }}">
+                                            <i data-lucide="{{ $icon }}" class="w-4 h-4"></i>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <p class="app-title text-sm font-bold leading-tight truncate">{{ $item->name }}</p>
+                                            <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                                <span class="rounded-md px-1.5 py-0.5 text-[10px] font-bold" style="{{ $iconStyle }}">
+                                                    {{ $typeLabel }}
+                                                </span>
+                                                <span class="app-soft text-[11px]">
+                                                    {{ $item->created_at?->translatedFormat('j M Y') }}
+                                                </span>
                                             </div>
                                         </div>
-                                    </td>
-                                    <td class="px-6 py-5 text-center">
-                                        <div class="inline-flex flex-col items-center px-4 py-2 bg-slate-50 rounded-xl">
-                                            <span
-                                                class="text-lg font-bold text-slate-900">{{ $video->unique_views_count }}</span>
-                                            <span
-                                                class="text-[8px] text-slate-500 uppercase font-bold">{{ __('Unique Students') }}</span>
+                                    </div>
+                                </td>
+                                <td class="px-5 py-4 text-center">
+                                    @if($isVideo)
+                                        <div class="inline-flex flex-col items-center px-3 py-1.5 rounded-xl" style="background: var(--surface-muted);">
+                                            <span class="text-base font-black app-title">{{ number_format($item->unique_views_count ?? 0) }}</span>
+                                            <span class="app-soft text-[10px] font-bold">{{ __('Unique Students') }}</span>
                                         </div>
-                                    </td>
-                                    <td class="px-6 py-5 text-center">
-                                        <span
-                                            class="px-2.5 py-1 rounded-full text-[9px] font-bold uppercase {{ $video->is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700' }}">
-                                            {{ $video->is_active ? __('Live') : __('Access Denied') }}
-                                        </span>
-                                    </td>
-                                    <td class="px-8 py-5 text-right">
-                                        <form action="{{ route('admin.platform.materials.toggle', $video) }}" method="POST"
-                                            class="inline">
+                                    @else
+                                        <span class="app-soft text-xs font-semibold">—</span>
+                                    @endif
+                                </td>
+                                <td class="px-5 py-4 text-center">
+                                    <span class="px-2.5 py-1 rounded-full text-[11px] font-bold"
+                                        style="{{ $item->is_active ? 'background: var(--success-soft); color: #059669;' : 'background: var(--danger-soft); color: #e11d48;' }}">
+                                        {{ $item->is_active ? __('Active') : __('Disabled') }}
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4 text-end">
+                                    <div class="inline-flex items-center justify-end gap-2">
+                                        <form action="{{ route('admin.platform.materials.toggle', $item) }}" method="POST" class="inline">
                                             @csrf
                                             @method('PATCH')
                                             <button type="submit"
-                                                title="{{ $video->is_active ? __('Pause Video Access') : __('Resume Video Access') }}"
-                                                class="p-2 rounded-lg {{ $video->is_active ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100' }} transition-premium">
-                                                <i data-lucide="{{ $video->is_active ? 'pause' : 'play' }}" class="w-4 h-4"></i>
+                                                title="{{ $item->is_active ? __('Disable') : __('Enable') }}"
+                                                class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium cursor-pointer"
+                                                style="{{ $item->is_active ? 'background: var(--danger-soft); color: #e11d48;' : 'background: var(--success-soft); color: #059669;' }}">
+                                                <i data-lucide="{{ $item->is_active ? 'pause' : 'play' }}" class="w-4 h-4"></i>
                                             </button>
                                         </form>
-                                        <a href="{{ url('/v/' . $video->public_token) }}" target="_blank"
-                                            title="{{ __('Open Public Video Link') }}"
-                                            class="p-2 text-slate-400 hover:text-indigo-600 transition-premium">
-                                            <i data-lucide="external-link" class="w-4 h-4"></i>
-                                        </a>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="4" class="px-8 py-12 text-center text-slate-400 text-sm font-medium">
-                                        {{ __('No videos in this playlist yet.') }}</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
+                                        @if($isYoutube && $item->public_token)
+                                            <a href="{{ url('/v/' . $item->public_token) }}" target="_blank" rel="noopener noreferrer"
+                                                title="{{ __('Open video') }}"
+                                                class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
+                                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
+                                                <i data-lucide="external-link" class="w-4 h-4"></i>
+                                            </a>
+                                        @elseif($isBunny)
+                                            <a href="{{ route('admin.bunny.index') }}"
+                                                title="{{ __('Protected Video Monitor') }}"
+                                                class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium"
+                                                style="background: var(--brand-soft); color: var(--brand-primary);">
+                                                <i data-lucide="shield-check" class="w-4 h-4"></i>
+                                            </a>
+                                        @elseif(! $isVideo && $item->file_path)
+                                            <a href="{{ route('admin.platform.materials.preview', $item) }}" target="_blank" rel="noopener noreferrer"
+                                                title="{{ __('Preview file') }}"
+                                                class="inline-flex h-9 w-9 items-center justify-center rounded-xl transition-premium hover:text-[var(--brand-primary)]"
+                                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-secondary);">
+                                                <i data-lucide="eye" class="w-4 h-4"></i>
+                                            </a>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="px-8 py-12 text-center app-muted text-sm font-semibold">
+                                    {{ __('No items in this playlist yet.') }}
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+                form.addEventListener('submit', function (event) {
+                    if (!window.confirm(form.dataset.confirm)) {
+                        event.preventDefault();
+                    }
+                });
+            });
+        });
+    </script>
 @endsection

@@ -4,12 +4,14 @@ use App\Models\Group;
 use App\Models\Material;
 use App\Models\Playlist;
 use App\Models\Student;
+use App\Models\StudentPayment;
 use App\Models\Subject;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 uses(RefreshDatabase::class);
 
@@ -118,21 +120,77 @@ it('separates videos from other files, shows eligible students for ALL scope, fi
     expect(count($queries))->toBeLessThanOrEqual(10);
 });
 
-it('paginates watchers on playlist details page', function () {
+it('paginates eligible students and watchers, checks monthly payment status accurately, and renders safe content links', function () {
     $admin = User::factory()->create(['role' => 'admin']);
-    $teacher = User::factory()->create(['role' => 'teacher']);
+    $teacher = User::factory()->create(['role' => 'teacher', 'name' => 'أحمد المدرس']);
     $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'فيزياء']);
+
+    $paidStudent = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب مسدد', 'phone' => '01044444441']);
+    $unpaidStudent = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب غير مسدد', 'phone' => '01044444442']);
+    $subject->students()->attach([$paidStudent->id, $unpaidStudent->id]);
+
+    StudentPayment::create([
+        'user_id' => $teacher->id,
+        'student_id' => $paidStudent->id,
+        'subject_id' => $subject->id,
+        'type' => 'monthly',
+        'amount' => 200,
+        'paid_at' => now(),
+    ]);
+
     $playlist = Playlist::create([
         'subject_id' => $subject->id,
         'name' => 'مراجعة',
         'access_scope' => 'all',
+        'requires_payment' => false,
+        'is_active' => true,
+    ]);
+
+    Material::create([
+        'subject_id' => $subject->id,
+        'playlist_id' => $playlist->id,
+        'name' => 'فيديو محمي',
+        'file_path' => 'bunny://b1',
+        'file_type' => 'bunny_video',
+        'provider' => 'bunny',
+        'external_video_id' => 'b1',
+        'is_active' => true,
+    ]);
+
+    $pdf = Material::create([
+        'subject_id' => $subject->id,
+        'playlist_id' => $playlist->id,
+        'name' => 'ملزمة الشرح',
+        'file_path' => 'materials/notes.pdf',
+        'file_type' => 'pdf',
         'is_active' => true,
     ]);
 
     $this->actingAs($admin)
         ->get(route('admin.platform.playlists.show', $playlist))
         ->assertOk()
-        ->assertViewHas('watchers', fn ($watchers) => $watchers instanceof LengthAwarePaginator);
+        ->assertSee('مسدد هذا الشهر')
+        ->assertSee('غير مسدد هذا الشهر')
+        ->assertSee('فيديو محمي (Bunny)')
+        ->assertSee(route('admin.bunny.index'), false)
+        ->assertSee(route('admin.platform.materials.preview', $pdf), false)
+        ->assertDontSee('/v/', false)
+        ->assertSee('data-confirm=', false)
+        ->assertViewHas('watchers', fn ($watchers) => $watchers instanceof LengthAwarePaginator)
+        ->assertViewHas('eligibleStudents', fn ($students) => $students instanceof LengthAwarePaginator && $students->total() === 2)
+        ->assertViewHas('paidTotalCount', 1);
+});
+
+it('creates and drops listing indexes on playlists table cleanly', function () {
+    $migration = require database_path('migrations/2026_12_29_163500_add_listing_indexes_to_playlists_table.php');
+
+    $migration->down();
+    expect(Schema::hasIndex('playlists', 'playlists_name_index'))->toBeFalse();
+    expect(Schema::hasIndex('playlists', 'playlists_active_created_index'))->toBeFalse();
+
+    $migration->up();
+    expect(Schema::hasIndex('playlists', 'playlists_name_index'))->toBeTrue();
+    expect(Schema::hasIndex('playlists', 'playlists_active_created_index'))->toBeTrue();
 });
 
 it('computes eligible students for free group-scoped playlists in batch and invalidates total cache on model changes', function () {

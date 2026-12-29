@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Playlist;
+use App\Models\Student;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -51,9 +53,10 @@ class PlaylistManagementController extends Controller
                 if ($isEmailQuery) {
                     $q->whereHas('subject.user', fn ($uq) => $uq->where('email', 'like', "{$safe}%"));
                 } else {
-                    $q->where('name', 'like', "%{$safe}%")
+                    // Prefix match so MySQL can use playlists_name_index / users_email_unique.
+                    $q->where('name', 'like', "{$safe}%")
                         ->orWhereHas('subject.user', function ($uq) use ($safe) {
-                            $uq->where('name', 'like', "%{$safe}%")
+                            $uq->where('name', 'like', "{$safe}%")
                                 ->orWhere('email', 'like', "{$safe}%");
                         });
                 }
@@ -128,16 +131,106 @@ class PlaylistManagementController extends Controller
     public function show(Playlist $playlist)
     {
         $playlist->load([
+            'subject:id,name,user_id',
             'subject.user:id,name,email',
             'groups:id,name',
-            'students:id,full_name,phone',
-            'subject.students' => fn ($query) => $query->select('students.id', 'students.full_name', 'students.phone'),
-            'materials' => fn ($q) => $q->withCount([
-                'views as unique_views_count' => fn ($query) => $query->select(DB::raw('count(distinct(student_id))')),
-            ]),
+            'materials' => fn ($q) => $q
+                ->select(['id', 'playlist_id', 'name', 'file_path', 'file_type', 'public_token', 'video_status', 'is_active', 'created_at'])
+                ->withCount([
+                    'views as unique_views_count' => fn ($query) => $query->select(DB::raw('count(distinct(student_id))')),
+                ])
+                ->latest('created_at'),
         ]);
 
-        $playlist->loadCount(['materials', 'views', 'students']);
+        $playlist->loadCount([
+            'materials',
+            'materials as videos_count' => fn ($q) => $q->whereIn('file_type', ['youtube_video', 'bunny_video']),
+            'views',
+            'students',
+        ]);
+
+        // Build paginated eligible students query in SQL to avoid loading all students into RAM.
+        $eligibleQuery = Student::query()
+            ->select(['students.id', 'students.full_name', 'students.phone'])
+            ->whereNull('students.deleted_at');
+
+        if ($playlist->access_scope === 'all') {
+            $eligibleQuery->join('student_subjects', function ($join) use ($playlist) {
+                $join->on('student_subjects.student_id', '=', 'students.id')
+                    ->where('student_subjects.subject_id', $playlist->subject_id)
+                    ->whereNull('student_subjects.deleted_at');
+            });
+        } elseif ($playlist->access_scope === 'groups') {
+            $groupIds = $playlist->groups->pluck('id')->all();
+            if ($groupIds === []) {
+                $eligibleQuery->whereRaw('1 = 0');
+            } else {
+                $eligibleQuery->join('student_subjects', function ($join) use ($playlist, $groupIds) {
+                    $join->on('student_subjects.student_id', '=', 'students.id')
+                        ->where('student_subjects.subject_id', $playlist->subject_id)
+                        ->whereIn('student_subjects.group_id', $groupIds)
+                        ->whereNull('student_subjects.deleted_at');
+                });
+            }
+        } else {
+            $eligibleQuery->join('playlist_student', function ($join) use ($playlist) {
+                $join->on('playlist_student.student_id', '=', 'students.id')
+                    ->where('playlist_student.playlist_id', $playlist->id);
+            });
+        }
+
+        $eligibleStudents = $eligibleQuery
+            ->distinct()
+            ->orderBy('students.full_name')
+            ->paginate(20, ['students.id', 'students.full_name', 'students.phone'], 'students_page')
+            ->withQueryString();
+
+        $pageStudentIds = $eligibleStudents->getCollection()->pluck('id')->all();
+        $paidStudentIdMap = [];
+        $paidTotalCount = 0;
+
+        if ($playlist->requires_payment) {
+            $paidTotalCount = (int) DB::table('playlist_student')
+                ->where('playlist_id', $playlist->id)
+                ->where('has_paid', true)
+                ->count();
+
+            if ($pageStudentIds !== []) {
+                $paidIds = DB::table('playlist_student')
+                    ->where('playlist_id', $playlist->id)
+                    ->where('has_paid', true)
+                    ->whereIn('student_id', $pageStudentIds)
+                    ->pluck('student_id')
+                    ->all();
+                $paidStudentIdMap = array_fill_keys($paidIds, true);
+            }
+        } else {
+            // Monthly subscription playlists use current month's subject payment, not playlist_student.has_paid.
+            $now = Carbon::now();
+            $monthStart = $now->copy()->startOfMonth()->toDateTimeString();
+            $monthEnd = $now->copy()->endOfMonth()->toDateTimeString();
+
+            $paidTotalCount = (int) DB::table('student_payments')
+                ->where('subject_id', $playlist->subject_id)
+                ->where('type', 'monthly')
+                ->whereNotNull('paid_at')
+                ->whereBetween('paid_at', [$monthStart, $monthEnd])
+                ->distinct()
+                ->count('student_id');
+
+            if ($pageStudentIds !== []) {
+                $paidIds = DB::table('student_payments')
+                    ->where('subject_id', $playlist->subject_id)
+                    ->where('type', 'monthly')
+                    ->whereNotNull('paid_at')
+                    ->whereBetween('paid_at', [$monthStart, $monthEnd])
+                    ->whereIn('student_id', $pageStudentIds)
+                    ->distinct()
+                    ->pluck('student_id')
+                    ->all();
+                $paidStudentIdMap = array_fill_keys($paidIds, true);
+            }
+        }
 
         $watchers = DB::table('video_views')
             ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
@@ -158,10 +251,16 @@ class PlaylistManagementController extends Controller
             ])
             ->groupBy('video_views.student_id', 'students.full_name', 'students.phone', 'groups.name')
             ->orderByDesc('views_count')
-            ->paginate(30)
+            ->paginate(30, ['*'], 'watchers_page')
             ->withQueryString();
 
-        return view('admin.platform.playlists.show', compact('playlist', 'watchers'));
+        return view('admin.platform.playlists.show', compact(
+            'playlist',
+            'eligibleStudents',
+            'paidStudentIdMap',
+            'paidTotalCount',
+            'watchers'
+        ));
     }
 
     public function toggle(Playlist $playlist)
