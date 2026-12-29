@@ -192,24 +192,24 @@ class StudentPlaylistController extends Controller
                         : 'Video playback is temporarily paused by administration.'];
                 }
 
-                $usage = \App\Models\TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
                 $planBandwidthGb = (float) ($plan?->video_bandwidth_gb ?? 0);
-                $bandwidthLimitBytes = $planBandwidthGb > 0
-                    ? $usage->effectiveBandwidthLimitBytes($planBandwidthGb)
-                    : 0;
-
-                if (!$isActiveSession && $bandwidthLimitBytes > 0 && (int) $usage->estimated_bandwidth_bytes >= $bandwidthLimitBytes) {
-                    return ['error' => app()->getLocale() === 'ar'
-                        ? 'تم الوصول للحد الأقصى لمشاهدات الفيديو هذا الشهر لهذه المادة. يرجى التواصل مع المدرس.'
-                        : 'Monthly video bandwidth quota reached for this teacher.'];
-                }
-
-                $signedEmbedUrl = $bunnyStream->buildSignedEmbedUrl($material->external_video_id);
 
                 if (!$isActiveSession) {
                     $estimatedBytes = max(50 * 1024 * 1024, min((int) $material->file_size_bytes, 350 * 1024 * 1024));
-                    \App\Models\TeacherVideoUsage::recordPlaybackAtomic($teacher->id, $estimatedBytes);
+                    $reserved = \App\Models\TeacherVideoUsage::tryReserveBandwidthAtomic(
+                        $teacher->id,
+                        $planBandwidthGb,
+                        $estimatedBytes
+                    );
+
+                    if (!$reserved) {
+                        return ['error' => app()->getLocale() === 'ar'
+                            ? 'تم الوصول للحد الأقصى لمشاهدات الفيديو هذا الشهر لهذه المادة. يرجى التواصل مع المدرس.'
+                            : 'Monthly video bandwidth quota reached for this teacher.'];
+                    }
                 }
+
+                $signedEmbedUrl = $bunnyStream->buildSignedEmbedUrl($material->external_video_id);
             }
 
             if (!$isActiveSession) {

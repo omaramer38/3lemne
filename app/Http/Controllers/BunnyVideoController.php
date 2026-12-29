@@ -38,6 +38,14 @@ class BunnyVideoController extends Controller
             ], 403);
         }
 
+        if ((string) \App\Models\Setting::get('video_system_active', '1') !== '1') {
+            return response()->json([
+                'message' => app()->getLocale() === 'ar'
+                    ? 'نظام الفيديو متوقف مؤقتاً من الإدارة للصيانة.'
+                    : 'Video system is temporarily paused by administration.',
+            ], 503);
+        }
+
         if (! $this->bunnyStream->isConfigured()) {
             return response()->json([
                 'message' => app()->getLocale() === 'ar'

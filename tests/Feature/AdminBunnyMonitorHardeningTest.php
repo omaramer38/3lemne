@@ -184,3 +184,56 @@ it('does not leak raw exception details when bunny connection test fails', funct
     $response->assertSessionHas('error');
     expect(session('error'))->not->toContain('INTERNAL_SECRET_HOST_LEAK');
 });
+
+it('rejects atomic bandwidth reservation when the session estimate would push usage over the limit', function () {
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $limitBytes = 1024 * 1024 * 1024; // 1 GB
+
+    $usage = TeacherVideoUsage::forTeacherCurrentMonth($teacher->id);
+    $usage->update(['estimated_bandwidth_bytes' => $limitBytes - (100 * 1024 * 1024)]); // 924 MB used
+
+    // Trying to reserve 200 MB must fail because 924 + 200 > 1024 MB
+    $reservedTooBig = TeacherVideoUsage::tryReserveBandwidthAtomic($teacher->id, 1.0, 200 * 1024 * 1024);
+    expect($reservedTooBig)->toBeFalse();
+    expect((int) $usage->fresh()->estimated_bandwidth_bytes)->toBe($limitBytes - (100 * 1024 * 1024));
+
+    // Trying to reserve 100 MB fits exactly and succeeds
+    $reservedExact = TeacherVideoUsage::tryReserveBandwidthAtomic($teacher->id, 1.0, 100 * 1024 * 1024);
+    expect($reservedExact)->toBeTrue();
+    expect((int) $usage->fresh()->estimated_bandwidth_bytes)->toBe($limitBytes);
+});
+
+it('blocks new Bunny video upload initialization when video_system_active is disabled', function () {
+    $plan = Plan::create([
+        'name' => 'باقة محمية',
+        'max_students' => 100,
+        'max_files' => 50,
+        'storage_limit_mb' => 500,
+        'has_protected_video' => true,
+        'video_storage_gb' => 10,
+        'video_bandwidth_gb' => 100,
+        'price' => 300,
+        'duration_days' => 30,
+        'status' => 'active',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'plan_id' => $plan->id, 'status' => 'active']);
+    \App\Models\Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 300,
+        'method' => 'cash',
+        'status' => 'paid',
+        'started_at' => now()->subDay(),
+        'ended_at' => now()->addDays(29),
+    ]);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'كيمياء']);
+
+    Setting::set('video_system_active', '0', 'video');
+
+    $this->actingAs($teacher)
+        ->postJson(route('materials.bunny.init', $subject), [
+            'name' => 'فيديو أثناء الإيقاف',
+            'file_size_bytes' => 1024 * 1024,
+        ])
+        ->assertStatus(503);
+});

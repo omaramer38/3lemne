@@ -37,7 +37,20 @@ class BunnyVideoMonitorController extends Controller
         $estStorageRateEgp = (float) config('services.bunny_stream.estimated_storage_egp_per_gb', 0.5);
         $maxBonusGbPerMonth = (float) config('services.bunny_stream.max_bonus_bandwidth_gb_per_month', 2000.0);
 
-        // 1. Teachers on protected video plans or who have Bunny videos (1 query)
+        // Global Bunny KPI totals via lightweight SQL aggregates (independent of current page)
+        $globalStorageAgg = DB::table('materiales')
+            ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
+            ->whereNull('subjects.deleted_at')
+            ->where('materiales.file_type', 'bunny_video')
+            ->selectRaw('COUNT(*) as videos_count, COALESCE(SUM(materiales.file_size_bytes), 0) as total_bytes, SUM(CASE WHEN materiales.file_size_bytes IS NULL THEN 1 ELSE 0 END) as unknown_size_count')
+            ->first();
+
+        $totalVideos = (int) ($globalStorageAgg->videos_count ?? 0);
+        $totalStorageBytes = (int) ($globalStorageAgg->total_bytes ?? 0);
+        $totalUnknownSizeVideos = (int) ($globalStorageAgg->unknown_size_count ?? 0);
+        $totalBandwidthBytes = (int) TeacherVideoUsage::where('period_month', $period)->sum('estimated_bandwidth_bytes');
+
+        // 1. Real DB-level pagination for teachers (only 20 rows loaded into memory per page)
         $teachersQuery = User::where('role', 'teacher')
             ->with('plan:id,name,has_protected_video,video_storage_gb,video_bandwidth_gb,max_video_views_per_student')
             ->where(function ($q) {
@@ -53,16 +66,16 @@ class BunnyVideoMonitorController extends Controller
                 if ($isEmail) {
                     $q->where('email', 'like', "{$safe}%");
                 } else {
-                    $q->where('name', 'like', "%{$safe}%")
+                    $q->where('name', 'like', "{$safe}%")
                         ->orWhere('email', 'like', "{$safe}%");
                 }
             });
         }
 
-        $teachers = $teachersQuery->get(['id', 'name', 'email', 'plan_id']);
-        $teacherIds = $teachers->pluck('id');
+        $paginatedTeachers = $teachersQuery->paginate(20, ['id', 'name', 'email', 'plan_id'])->withQueryString();
+        $teacherIds = $paginatedTeachers->getCollection()->pluck('id');
 
-        // 2. Aggregate Bunny video count, real storage size & unmeasured count (excluding deleted subjects)
+        // 2. Aggregate Bunny video count, real storage size & unmeasured count ONLY for current page teachers
         $storageStats = $teacherIds->isNotEmpty()
             ? DB::table('materiales')
                 ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
@@ -80,7 +93,7 @@ class BunnyVideoMonitorController extends Controller
                 ->keyBy('teacher_id')
             : collect();
 
-        // 3. Current month usage rows (1 query)
+        // 3. Current month usage rows ONLY for current page teachers
         $usages = $teacherIds->isNotEmpty()
             ? TeacherVideoUsage::whereIn('teacher_id', $teacherIds)
                 ->where('period_month', $period)
@@ -88,20 +101,12 @@ class BunnyVideoMonitorController extends Controller
                 ->keyBy('teacher_id')
             : collect();
 
-        $totalVideos = 0;
-        $totalStorageBytes = 0;
-        $totalBandwidthBytes = 0;
-        $totalUnknownSizeVideos = 0;
         $warningCount = 0;
         $blockedCount = 0;
 
-        $allRows = $teachers->map(function (User $teacher) use (
+        $pageRows = $paginatedTeachers->getCollection()->map(function (User $teacher) use (
             $storageStats,
             $usages,
-            &$totalVideos,
-            &$totalStorageBytes,
-            &$totalBandwidthBytes,
-            &$totalUnknownSizeVideos,
             &$warningCount,
             &$blockedCount
         ) {
@@ -135,11 +140,6 @@ class BunnyVideoMonitorController extends Controller
                 $warningCount++;
             }
 
-            $totalVideos += $videosCount;
-            $totalStorageBytes += $storageBytes;
-            $totalBandwidthBytes += $bwBytes;
-            $totalUnknownSizeVideos += $unknownSizeCount;
-
             return [
                 'teacher' => $teacher,
                 'videos_count' => $videosCount,
@@ -157,21 +157,18 @@ class BunnyVideoMonitorController extends Controller
             ];
         });
 
-        // Sort alerts first (blocked -> warning -> ok)
+        // Sort alerts first on the current page (blocked -> warning -> ok) and apply optional status filter
         $priority = ['blocked' => 0, 'warning' => 1, 'ok' => 2];
-        $filteredRows = $allRows
+        $sortedRows = $pageRows
             ->when($statusFilter !== null, fn ($c) => $c->where('status', $statusFilter))
             ->sortBy(fn ($r) => $priority[$r['status']] ?? 2)
             ->values();
 
-        // Paginate results so large platforms stay fast.
-        $perPage = 20;
-        $currentPage = LengthAwarePaginator::resolveCurrentPage();
         $rows = new LengthAwarePaginator(
-            $filteredRows->forPage($currentPage, $perPage)->values(),
-            $filteredRows->count(),
-            $perPage,
-            $currentPage,
+            $sortedRows,
+            $paginatedTeachers->total(),
+            $paginatedTeachers->perPage(),
+            $paginatedTeachers->currentPage(),
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
@@ -208,14 +205,39 @@ class BunnyVideoMonitorController extends Controller
         ]);
 
         $requestedGb = (float) $validated['bonus_gb'];
-        $usage = TeacherVideoUsage::forTeacherCurrentMonth($user->id);
-        $currentBonusGb = (float) $usage->bonus_bandwidth_gb;
+        $period = TeacherVideoUsage::currentPeriod();
 
-        if (($currentBonusGb + $requestedGb) > $maxMonthlyCumulative) {
-            return back()->with('error', "تجاوز السقف التراكمي الشهري للباندويث الإضافي ({$maxMonthlyCumulative} GB). المضاف حالياً لهذا المدرس: {$currentBonusGb} GB.");
+        $result = DB::transaction(function () use ($user, $period, $requestedGb, $maxMonthlyCumulative) {
+            $usage = TeacherVideoUsage::query()
+                ->where('teacher_id', $user->id)
+                ->where('period_month', $period)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $usage) {
+                $usage = TeacherVideoUsage::create([
+                    'teacher_id' => $user->id,
+                    'period_month' => $period,
+                    'storage_bytes' => 0,
+                    'estimated_bandwidth_bytes' => 0,
+                    'playback_sessions_count' => 0,
+                ]);
+            }
+
+            $currentBonusGb = (float) $usage->bonus_bandwidth_gb;
+            if (($currentBonusGb + $requestedGb) > $maxMonthlyCumulative) {
+                return ['ok' => false, 'current' => $currentBonusGb];
+            }
+
+            $usage->bonus_bandwidth_gb = $currentBonusGb + $requestedGb;
+            $usage->save();
+
+            return ['ok' => true, 'current' => (float) $usage->bonus_bandwidth_gb];
+        });
+
+        if (! $result['ok']) {
+            return back()->with('error', "تجاوز السقف التراكمي الشهري للباندويث الإضافي ({$maxMonthlyCumulative} GB). المضاف حالياً لهذا المدرس: {$result['current']} GB.");
         }
-
-        $usage->increment('bonus_bandwidth_gb', $requestedGb);
 
         return back()->with('success', "تم إضافة +{$requestedGb} GB باندويث إضافي للمدرس {$user->name} لهذا الشهر بنجاح.");
     }

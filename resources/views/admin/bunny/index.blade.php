@@ -103,8 +103,8 @@
 
     <!-- Filters -->
     <div class="premium-card p-4">
-        <form action="{{ route('admin.bunny.index') }}" method="GET" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div class="relative flex-1">
+        <form action="{{ route('admin.bunny.index') }}" method="GET" style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;">
+            <div class="relative" style="flex: 1 1 260px; min-width: 220px;">
                 <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none app-soft">
                     <i data-lucide="search" class="w-4 h-4"></i>
                 </div>
@@ -116,17 +116,17 @@
             </div>
 
             <select name="status" aria-label="{{ __('Status') }}"
-                class="w-full sm:w-48 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                class="rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                style="flex: 0 1 200px; min-width: 170px; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
                 <option value="">{{ __('كل الحالات') }}</option>
                 <option value="blocked" @selected(request('status') === 'blocked')>{{ __('موقوف (100%)') }}</option>
                 <option value="warning" @selected(request('status') === 'warning')>{{ __('قريب من الحد (80%+)') }}</option>
                 <option value="ok" @selected(request('status') === 'ok')>{{ __('طبيعي') }}</option>
             </select>
 
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-2 shrink-0" style="flex: 0 0 auto;">
                 <button type="submit"
-                    class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white shadow-sm transition-premium hover:opacity-95 cursor-pointer"
+                    class="inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white shadow-sm transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
                     style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 44px;">
                     <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
                     <span>{{ __('Filter') }}</span>

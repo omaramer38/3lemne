@@ -65,4 +65,45 @@ class TeacherVideoUsage extends Model
                 'updated_at' => now(),
             ]);
     }
+
+    /**
+     * Atomically check AND reserve estimated playback bandwidth in a single SQL UPDATE.
+     * Prevents concurrent requests or the final session from pushing usage past the limit.
+     */
+    public static function tryReserveBandwidthAtomic(int $teacherId, float $planBandwidthGb, int $estimatedBytes): bool
+    {
+        $safeBytes = max(0, $estimatedBytes);
+        $period = static::currentPeriod();
+
+        return DB::transaction(function () use ($teacherId, $planBandwidthGb, $safeBytes, $period) {
+            $usage = static::query()
+                ->where('teacher_id', $teacherId)
+                ->where('period_month', $period)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $usage) {
+                $usage = static::create([
+                    'teacher_id' => $teacherId,
+                    'period_month' => $period,
+                    'storage_bytes' => 0,
+                    'estimated_bandwidth_bytes' => 0,
+                    'playback_sessions_count' => 0,
+                ]);
+            }
+
+            if ($planBandwidthGb > 0) {
+                $limitBytes = $usage->effectiveBandwidthLimitBytes($planBandwidthGb);
+                if (((int) $usage->estimated_bandwidth_bytes + $safeBytes) > $limitBytes) {
+                    return false;
+                }
+            }
+
+            $usage->estimated_bandwidth_bytes = (int) $usage->estimated_bandwidth_bytes + $safeBytes;
+            $usage->playback_sessions_count = (int) $usage->playback_sessions_count + 1;
+            $usage->save();
+
+            return true;
+        });
+    }
 }
