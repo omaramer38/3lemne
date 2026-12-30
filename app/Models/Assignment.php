@@ -21,6 +21,9 @@ class Assignment extends Model
         'instructions',
         'attachment_path',
         'model_answer',
+        'grading_mode',
+        'structured_answer_key',
+        'answer_format_hint',
         'start_time',
         'due_time',
         'total_points',
@@ -42,6 +45,7 @@ class Assignment extends Model
     protected static function booted(): void
     {
         $flushCache = function (Assignment $assignment) {
+            \Illuminate\Support\Facades\Cache::forget('admin:assignments_overview_stats:v1');
             if ($assignment->subject_id) {
                 \App\Services\StudentPortalCache::forgetSubjectAssignments((int) $assignment->subject_id);
             }

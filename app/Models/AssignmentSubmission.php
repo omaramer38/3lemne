@@ -18,6 +18,8 @@ class AssignmentSubmission extends Model
         'original_filename',
         'file_type',
         'file_size_kb',
+        'student_answers',
+        'structured_result',
         'is_file_deleted',
         'submitted_at',
         'status',
@@ -35,6 +37,7 @@ class AssignmentSubmission extends Model
         'is_file_deleted' => 'boolean',
         'is_manually_graded' => 'boolean',
         'file_size_kb' => 'integer',
+        'structured_result' => 'array',
     ];
 
     public function assignment(): BelongsTo

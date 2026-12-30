@@ -71,12 +71,22 @@ class AssignmentController extends Controller
         return null;
     }
 
+    private function ensureAssignmentsEnabled(Subject $subject): void
+    {
+        abort_unless(
+            \App\Services\AssignmentsAccessService::canSubjectUse($subject),
+            403,
+            __('Assignments feature is not currently enabled for this account.')
+        );
+    }
+
     /**
      * Display a listing of assignments for the subject.
      */
     public function index(Subject $subject)
     {
         $this->authorize('view', $subject);
+        $this->ensureAssignmentsEnabled($subject);
 
         $assignments = $subject->assignments()
             ->withCount(['submissions as total_submissions', 'submissions as graded_submissions' => function ($q) {
@@ -97,6 +107,7 @@ class AssignmentController extends Controller
     public function create(Subject $subject)
     {
         $this->authorize('update', $subject);
+        $this->ensureAssignmentsEnabled($subject);
 
         $groups = $subject->groups()->orderBy('name')->get();
 
@@ -109,6 +120,7 @@ class AssignmentController extends Controller
     public function store(Request $request, Subject $subject)
     {
         $this->authorize('update', $subject);
+        $this->ensureAssignmentsEnabled($subject);
 
         $validated = $request->validate([
             'title'              => 'required|string|max:255',

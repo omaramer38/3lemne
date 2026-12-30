@@ -21,6 +21,12 @@ class StudentAssignmentController extends Controller
             abort(403, 'Unauthorized access to this subject.');
         }
 
+        abort_unless(
+            \App\Services\AssignmentsAccessService::canSubjectUse($subject),
+            403,
+            __('Assignments feature is not currently enabled for this subject.')
+        );
+
         // Reuse already-loaded subjects pivot to avoid a duplicate query
         $student->loadMissing('subjects:id');
         $groupId = $student->subjects->firstWhere('id', $subject->id)?->pivot?->group_id;
@@ -205,6 +211,12 @@ class StudentAssignmentController extends Controller
         if (!$student || !$student->isEnrolledInSubject($subject)) {
             abort(403, 'Unauthorized access to this subject.');
         }
+
+        abort_unless(
+            \App\Services\AssignmentsAccessService::canSubjectUse($subject),
+            403,
+            __('Assignments feature is not currently enabled for this subject.')
+        );
 
         abort_unless((int) $assignment->subject_id === (int) $subject->id && $assignment->is_active, 404);
 

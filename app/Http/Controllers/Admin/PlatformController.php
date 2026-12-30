@@ -277,24 +277,145 @@ class PlatformController extends Controller
 
     public function assignments(Request $request)
     {
-        $query = Assignment::with(['subject.user', 'teacher'])
-            ->withCount(['submissions as total_submissions', 'submissions as graded_submissions' => function ($q) {
-                $q->whereIn('status', ['graded', 'missed']);
-            }]);
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'teacher_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('role', 'teacher'),
+            ],
+            'status' => ['nullable', Rule::in(['open', 'upcoming', 'closed'])],
+            'grading_mode' => ['nullable', Rule::in(['structured', 'manual', 'ai'])],
+        ]);
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
-            $query->where('title', 'like', "%{$safe}%");
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $teacherId = $validated['teacher_id'] ?? null;
+        $status = $validated['status'] ?? null;
+        $gradingMode = $validated['grading_mode'] ?? null;
+        $now = \Carbon\Carbon::now();
+
+        $query = Assignment::query()
+            ->select([
+                'assignments.id',
+                'assignments.user_id',
+                'assignments.subject_id',
+                'assignments.title',
+                'assignments.grading_mode',
+                'assignments.start_time',
+                'assignments.due_time',
+                'assignments.total_points',
+                'assignments.is_active',
+                'assignments.created_at',
+            ])
+            ->with([
+                'subject:id,name',
+                'teacher:id,name',
+            ])
+            ->withCount([
+                'submissions as total_submissions',
+                'submissions as graded_submissions' => function ($q) {
+                    $q->whereIn('status', ['graded', 'missed']);
+                },
+            ]);
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $query->where(function ($q) use ($safe) {
+                $q->where('assignments.title', 'like', "%{$safe}%")
+                    ->orWhereHas('teacher', fn ($tq) => $tq->where('name', 'like', "%{$safe}%"));
+            });
         }
 
-        if ($request->filled('teacher_id')) {
-            $query->where('user_id', $request->teacher_id);
+        if ($teacherId !== null) {
+            $query->where('assignments.user_id', $teacherId);
         }
 
-        $assignments = $query->latest('due_time')->paginate(20)->withQueryString();
-        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+        if ($gradingMode !== null) {
+            $query->where('assignments.grading_mode', $gradingMode);
+        }
 
-        return view('admin.platform.assignments', compact('assignments', 'teachers'));
+        if ($status === 'open') {
+            $query->where('assignments.is_active', true)
+                ->where('assignments.start_time', '<=', $now)
+                ->where('assignments.due_time', '>=', $now);
+        } elseif ($status === 'upcoming') {
+            $query->where('assignments.is_active', true)
+                ->where('assignments.start_time', '>', $now);
+        } elseif ($status === 'closed') {
+            $query->where(function ($q) use ($now) {
+                $q->where('assignments.is_active', false)
+                    ->orWhere('assignments.due_time', '<', $now);
+            });
+        }
+
+        $assignments = $query
+            ->orderByDesc('assignments.due_time')
+            ->orderByDesc('assignments.id')
+            ->paginate(20)
+            ->withQueryString();
+
+        $hasFilters = $search !== '' || $teacherId !== null || $status !== null || $gradingMode !== null;
+
+        $overview = Cache::remember('admin:assignments_overview_stats:v1', 30, function () use ($now) {
+            $nowStr = $now->toDateTimeString();
+            $agg = DB::table('assignments')
+                ->whereNull('deleted_at')
+                ->selectRaw(
+                    'COUNT(*) as total_count, '
+                    . 'SUM(CASE WHEN is_active = 1 AND start_time <= ? AND due_time >= ? THEN 1 ELSE 0 END) as open_count, '
+                    . "SUM(CASE WHEN grading_mode = 'structured' THEN 1 ELSE 0 END) as structured_count, "
+                    . "SUM(CASE WHEN grading_mode = 'ai' THEN 1 ELSE 0 END) as ai_count",
+                    [$nowStr, $nowStr]
+                )
+                ->first();
+
+            return [
+                'total_count' => (int) ($agg->total_count ?? 0),
+                'open_count' => (int) ($agg->open_count ?? 0),
+                'structured_count' => (int) ($agg->structured_count ?? 0),
+                'ai_count' => (int) ($agg->ai_count ?? 0),
+            ];
+        });
+
+        $accessMode = \App\Services\AssignmentsAccessService::mode();
+        $pilotTeacherIds = \App\Services\AssignmentsAccessService::pilotTeacherIds();
+        $pilotTeachers = ! empty($pilotTeacherIds)
+            ? User::where('role', 'teacher')->whereIn('id', $pilotTeacherIds)->select(['id', 'name'])->orderBy('name')->get()
+            : collect();
+
+        $selectedTeacher = $teacherId !== null
+            ? User::where('role', 'teacher')->select(['id', 'name'])->find($teacherId)
+            : null;
+
+        return view('admin.platform.assignments', compact(
+            'assignments',
+            'selectedTeacher',
+            'overview',
+            'hasFilters',
+            'accessMode',
+            'pilotTeachers'
+        ));
+    }
+
+    public function updateAssignmentsAccess(Request $request)
+    {
+        $validated = $request->validate([
+            'mode' => ['required', Rule::in(\App\Services\AssignmentsAccessService::MODES)],
+            'pilot_teacher_ids' => ['nullable', 'array', 'max:200'],
+            'pilot_teacher_ids.*' => [
+                'integer',
+                Rule::exists('users', 'id')->where('role', 'teacher'),
+            ],
+        ]);
+
+        \App\Services\AssignmentsAccessService::saveSettings(
+            $validated['mode'],
+            $validated['pilot_teacher_ids'] ?? []
+        );
+
+        Cache::forget('admin:assignments_overview_stats:v1');
+
+        return back()->with('success', __('Assignments access settings updated successfully.'));
     }
 
     public function quizAnalysis(Quiz $quiz)
