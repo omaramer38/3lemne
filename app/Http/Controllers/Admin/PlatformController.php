@@ -474,11 +474,33 @@ class PlatformController extends Controller
 
     public function quizAttemptDetails(Quiz $quiz, \App\Models\QuizAttempt $attempt)
     {
-        $attempt->load(['student.user', 'responses']);
-        $questions = $attempt->randomizedQuestions();
-        $responses = $attempt->responses->keyBy('quiz_question_id');
+        abort_if((int) $attempt->quiz_id !== (int) $quiz->id, 404);
 
-        return view('admin.platform.quiz_attempt_details', compact('quiz', 'attempt', 'questions', 'responses'));
+        $attempt->setRelation('quiz', $quiz);
+        $attempt->load([
+            'student:id,full_name,phone',
+            'responses:id,quiz_attempt_id,quiz_question_id,quiz_option_id,text_response,score,ai_feedback,is_manually_graded',
+        ]);
+
+        $questions = $attempt->randomizedQuestions();
+        $responsesByQuestion = $attempt->responses->groupBy('quiz_question_id');
+        $scoringByQuestion = $attempt->questionScoringResults()->keyBy('question_id');
+
+        $maxScore = (float) ($quiz->total_score > 0
+            ? $quiz->total_score
+            : $questions->sum('points'));
+
+        $correctAnswersCount = (int) $scoringByQuestion->where('is_correct', true)->count();
+
+        return view('admin.platform.quiz_attempt_details', compact(
+            'quiz',
+            'attempt',
+            'questions',
+            'responsesByQuestion',
+            'scoringByQuestion',
+            'maxScore',
+            'correctAnswersCount'
+        ));
     }
 
     public function toggleQuizStatus(Quiz $quiz)
