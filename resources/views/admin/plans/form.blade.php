@@ -78,8 +78,13 @@
 
                     <div>
                         <label for="storage_limit_gb" class="app-soft mb-1.5 block text-xs font-bold">{{ __('مساحة الملازم والملفات (GB)') }}</label>
-                        <input type="number" name="storage_limit_gb" id="storage_limit_gb" min="0.1" max="1000" step="0.1" dir="ltr"
-                            value="{{ old('storage_limit_gb', $plan->storage_limit_gb ?? ($plan->storage_limit_mb ? round($plan->storage_limit_mb / 1024, 2) : 1)) }}"
+                        @php
+                            $defaultStorageGb = ($plan->exists && (int) $plan->storage_limit_mb > 0)
+                                ? $plan->storage_limit_gb
+                                : 1;
+                        @endphp
+                        <input type="number" name="storage_limit_gb" id="storage_limit_gb" min="0.1" max="1000" step="0.01" dir="ltr"
+                            value="{{ old('storage_limit_gb', $defaultStorageGb) }}"
                             class="w-full rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                             style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px;"
                             required>
@@ -148,6 +153,7 @@
                                 <p class="text-xs text-indigo-700/80 dark:text-indigo-300/80 mt-0.5">{{ __('لو مقفولة: المدرس يستخدم يوتيوب فقط (0 تكلفة). لو مفعّلة: يقدر يرفع على يوتيوب + فيديو محمي ومشفّر على Bunny بكوتا محددة.') }}</p>
                             </div>
                             <label class="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                                <input type="hidden" name="has_protected_video" value="0">
                                 <input id="has_protected_video" type="checkbox" name="has_protected_video" value="1"
                                     class="h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                                     @checked($videoEnabled)>
@@ -226,10 +232,17 @@
 
             const videoToggle = document.getElementById('has_protected_video');
             const bunnyFields = document.getElementById('bunny-quota-fields');
-            if (videoToggle && bunnyFields) {
-                videoToggle.addEventListener('change', () => {
-                    bunnyFields.style.display = videoToggle.checked ? '' : 'none';
+            function syncBunnyFields() {
+                if (!videoToggle || !bunnyFields) return;
+                const enabled = videoToggle.checked;
+                bunnyFields.style.display = enabled ? '' : 'none';
+                bunnyFields.querySelectorAll('input').forEach((input) => {
+                    input.disabled = !enabled;
                 });
+            }
+            if (videoToggle && bunnyFields) {
+                videoToggle.addEventListener('change', syncBunnyFields);
+                syncBunnyFields();
             }
         })();
     </script>
