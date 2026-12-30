@@ -445,6 +445,8 @@ class PlatformController extends Controller
                 'assignment_id',
                 'assignment_title',
                 'subject_name',
+                'description',
+                'instructions',
                 'grading_mode',
                 'total_points',
                 'question_attachment_path',
@@ -454,6 +456,7 @@ class PlatformController extends Controller
                 'submission_status',
                 'student_answers',
                 'submission_file_path',
+                'submission_file_url',
                 'score',
                 'is_manually_graded',
                 'teacher_feedback',
@@ -476,16 +479,20 @@ class PlatformController extends Controller
                     'graded_at',
                 ])
                 ->with([
-                    'assignment:id,subject_id,title,grading_mode,total_points,attachment_path,model_answer,structured_answer_key',
+                    'assignment:id,subject_id,title,description,instructions,grading_mode,total_points,attachment_path,model_answer,structured_answer_key',
                     'assignment.subject:id,name',
                 ])
                 ->chunkById(200, function ($submissions) use ($out, $sanitizeCsvCell) {
                     foreach ($submissions as $sub) {
                         $assignment = $sub->assignment;
+                        $filePath = $sub->is_file_deleted ? '' : (string) ($sub->file_path ?? '');
+                        $fileUrl = $filePath !== '' ? url('img/' . ltrim($filePath, '/')) : '';
                         fputcsv($out, [
                             $assignment?->id ?? '',
                             $sanitizeCsvCell($assignment?->title),
                             $sanitizeCsvCell($assignment?->subject?->name),
+                            $sanitizeCsvCell($assignment?->description),
+                            $sanitizeCsvCell($assignment?->instructions),
                             $sanitizeCsvCell($assignment?->grading_mode),
                             $assignment?->total_points ?? '',
                             $sanitizeCsvCell($assignment?->attachment_path),
@@ -494,7 +501,8 @@ class PlatformController extends Controller
                             $sub->id,
                             $sanitizeCsvCell($sub->status),
                             $sanitizeCsvCell($sub->student_answers),
-                            $sanitizeCsvCell($sub->is_file_deleted ? '' : $sub->file_path),
+                            $sanitizeCsvCell($filePath),
+                            $sanitizeCsvCell($fileUrl),
                             $sub->score ?? '',
                             $sub->is_manually_graded ? '1' : '0',
                             $sanitizeCsvCell($sub->teacher_feedback),
@@ -509,6 +517,37 @@ class PlatformController extends Controller
             'Content-Type' => 'text/csv; charset=UTF-8',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    public function assignmentDetails(Assignment $assignment)
+    {
+        $assignment->load([
+            'teacher:id,name',
+            'subject:id,name,user_id',
+        ]);
+
+        $submissions = $assignment->submissions()
+            ->select([
+                'id',
+                'assignment_id',
+                'student_id',
+                'student_answers',
+                'file_path',
+                'is_file_deleted',
+                'status',
+                'score',
+                'is_manually_graded',
+                'teacher_feedback',
+                'submitted_at',
+                'graded_at',
+            ])
+            ->with('student:id,full_name,phone')
+            ->orderByDesc('submitted_at')
+            ->orderByDesc('id')
+            ->paginate(30)
+            ->withQueryString();
+
+        return view('admin.platform.assignment_details', compact('assignment', 'submissions'));
     }
 
     public function quizAnalysis(Quiz $quiz)

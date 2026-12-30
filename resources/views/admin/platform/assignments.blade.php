@@ -205,7 +205,12 @@
                                 $gMode = $assignment->grading_mode ?? 'structured';
                             @endphp
                             <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-premium">
-                                <td class="app-title px-6 py-4 font-bold">{{ $assignment->title }}</td>
+                                <td class="app-title px-6 py-4 font-bold">
+                                    <a href="{{ \Illuminate\Support\Facades\Route::has('admin.platform.assignments.show') ? route('admin.platform.assignments.show', $assignment) : url('/admin/assignments/' . $assignment->id) }}"
+                                        class="text-indigo-600 dark:text-indigo-400 hover:underline">
+                                        {{ $assignment->title }}
+                                    </a>
+                                </td>
                                 <td class="px-5 py-4">
                                     <div class="app-title font-bold text-xs">{{ $assignment->teacher?->name ?? '—' }}</div>
                                     <div class="app-soft text-[11px]">{{ $assignment->subject?->name ?? '—' }}</div>

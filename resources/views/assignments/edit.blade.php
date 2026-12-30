@@ -161,16 +161,52 @@
                 <div class="asg-section-head">
                     <span class="asg-icon-pill"><i data-lucide="sparkles" class="w-5 h-5"></i></span>
                     <div>
-                        <h2 class="asg-section-title">{{ __('الإجابة النموذجية للتصحيح الذكي') }}</h2>
-                        <p class="asg-section-sub">{{ __('وزّع الدرجات على كل سؤال ليقيّم الذكاء الاصطناعي بدقة وعدالة.') }}</p>
+                        <h2 class="asg-section-title">{{ __('نظام التصحيح ومفاتيح الإجابة') }}</h2>
+                        <p class="asg-section-sub">{{ __('اختر التصحيح التلقائي الفوري بمفاتيح الإجابة أو التصحيح اليدوي أو الذكي.') }}</p>
                     </div>
                 </div>
 
-                <div>
-                    <label class="asg-label" for="asgModelAnswer">{{ __('الإجابة النموذجية ومعايير التصحيح') }}</label>
-                    <textarea id="asgModelAnswer" name="model_answer" rows="5" maxlength="10000" class="asg-textarea" style="min-height:130px;">{{ old('model_answer', $assignment->model_answer) }}</textarea>
+                @php $selectedGradingMode = old('grading_mode', $assignment->grading_mode ?? 'manual'); @endphp
+                <div class="asg-fields" style="display:flex; flex-direction:column; gap:1rem;">
+                    <div>
+                        <label class="asg-label" for="asgGradingMode">{{ __('نوع التصحيح') }}</label>
+                        <select id="asgGradingMode" name="grading_mode" class="asg-input"
+                            style="min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 0.875rem !important; padding-inline-end: 2rem !important;">
+                            <option value="structured" @selected($selectedGradingMode === 'structured')>{{ __('تصحيح تلقائي فوري (مفاتيح إجابة سطر بسطر)') }}</option>
+                            <option value="manual" @selected($selectedGradingMode === 'manual')>{{ __('تصحيح يدوي من المعلم') }}</option>
+                            <option value="ai" @selected($selectedGradingMode === 'ai')>{{ __('تصحيح ذكي (AI)') }}</option>
+                        </select>
+                    </div>
+
+                    <div id="asgStructuredWrap" style="{{ $selectedGradingMode === 'structured' ? '' : 'display:none;' }}">
+                        <label class="asg-label" for="asgStructuredKey">{{ __('مفاتيح الإجابة الصحيحة (كل إجابة في سطر)') }}</label>
+                        <textarea id="asgStructuredKey" name="structured_answer_key" rows="5" maxlength="5000" dir="auto"
+                                  class="asg-textarea" style="min-height:130px; font-family: ui-monospace, monospace;">{{ old('structured_answer_key', $assignment->structured_answer_key) }}</textarea>
+                        <div style="margin-top:0.875rem;">
+                            <label class="asg-label" for="asgFormatHint">{{ __('توضيح طريقة كتابة الإجابة للطالب') }}</label>
+                            <input id="asgFormatHint" type="text" name="answer_format_hint" maxlength="500"
+                                   value="{{ old('answer_format_hint', $assignment->answer_format_hint) }}"
+                                   class="asg-input">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="asg-label" for="asgModelAnswer">{{ __('الإجابة النموذجية ومعايير التصحيح (اختياري / للتدريب)') }}</label>
+                        <textarea id="asgModelAnswer" name="model_answer" rows="4" maxlength="10000" class="asg-textarea" style="min-height:110px;">{{ old('model_answer', $assignment->model_answer) }}</textarea>
+                    </div>
                 </div>
             </div>
+            <script>
+                (function () {
+                    const sel = document.getElementById('asgGradingMode');
+                    const wrap = document.getElementById('asgStructuredWrap');
+                    if (sel && wrap) {
+                        sel.addEventListener('change', () => {
+                            wrap.style.display = sel.value === 'structured' ? '' : 'none';
+                        });
+                    }
+                })();
+            </script>
 
             <!-- Card 4: File Limits & Targeting -->
             <div class="asg-card">

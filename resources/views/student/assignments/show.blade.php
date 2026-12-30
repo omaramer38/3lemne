@@ -123,6 +123,27 @@
                     </div>
                 @endif
 
+                <!-- Structured Instant Grading Breakdown -->
+                @if (!empty($submission->structured_result['details']))
+                    <div class="p-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold app-title">{{ $t('Instant Auto-Grading Result:', 'نتيجة التصحيح التلقائي الفوري:') }}</span>
+                            <span class="text-xs font-black text-indigo-600 dark:text-indigo-400" dir="ltr">
+                                {{ $submission->structured_result['correct'] ?? 0 }} / {{ $submission->structured_result['total'] ?? 0 }}
+                            </span>
+                        </div>
+                        <div class="grid gap-1.5">
+                            @foreach ($submission->structured_result['details'] as $item)
+                                <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-xs {{ ($item['is_correct'] ?? false) ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-300' }}">
+                                    <span class="font-bold">#{{ $item['index'] ?? $loop->iteration }}</span>
+                                    <span class="font-mono font-bold" dir="auto">{{ ($item['submitted'] ?? '') !== '' ? $item['submitted'] : '—' }}</span>
+                                    <span class="font-black">{{ ($item['is_correct'] ?? false) ? '✓' : '✗' }}</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+
                 <!-- Teacher Feedback -->
                 @if ($submission->teacher_feedback)
                     <div class="p-4 bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30 rounded-xl space-y-1">
@@ -186,23 +207,59 @@
                 </div>
             </div>
         @elseif ($assignment->isOpen())
-            <!-- Upload Form Card -->
+            @php
+                $isStructured = ($assignment->grading_mode ?? 'manual') === 'structured'
+                    && trim((string) ($assignment->structured_answer_key ?? '')) !== '';
+            @endphp
+            <!-- Submission Form Card -->
             <form action="{{ route('student.assignments.submit', [$subject, $assignment]) }}" method="POST" enctype="multipart/form-data"
                   class="surface-card border border-slate-200 dark:border-slate-700 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6">
                 @csrf
                 <div class="border-b border-slate-100 dark:border-slate-700/80 pb-4">
                     <h2 class="text-lg sm:text-xl font-bold app-title flex items-center gap-2">
                         <i data-lucide="upload-cloud" class="w-6 h-6 text-indigo-600 dark:text-indigo-400"></i>
-                        <span>{{ $t('Submit Solution', 'رفع حل الواجب') }}</span>
+                        <span>{{ $t('Submit Solution', 'تسليم حل الواجب') }}</span>
                     </h2>
-                    <p class="text-xs app-muted mt-1">{{ $t('Upload your solution file matching the allowed formats below.', 'ارفع ملف الحل بصيغة مطابقة للصيغ المسموح بها أدناه.') }}</p>
+                    <p class="text-xs app-muted mt-1">
+                        {{ $isStructured
+                            ? $t('Write each answer on a separate line in order. Your score will be calculated immediately.', 'اكتب كل إجابة في سطر مستقل بنفس الترتيب وسيتم تصحيحك فوراً.')
+                            : $t('Upload your solution file matching the allowed formats below.', 'ارفع ملف الحل بصيغة مطابقة للصيغ المسموح بها أدناه.') }}
+                    </p>
                 </div>
+
+                @if ($isStructured)
+                    @if ($assignment->answer_format_hint)
+                        <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 dark:bg-indigo-500/10 dark:border-indigo-500/30 text-xs sm:text-sm font-medium text-indigo-900 dark:text-indigo-200">
+                            <strong class="block mb-0.5">{{ $t('Answer Format Instructions:', 'تعليمات تنسيق الإجابة:') }}</strong>
+                            <span>{{ $assignment->answer_format_hint }}</span>
+                        </div>
+                    @endif
+
+                    <div>
+                        <label for="student_answers" class="block text-sm font-bold app-title mb-2">
+                            {{ $t('Your Answers (one per line)', 'إجاباتك (كل إجابة في سطر مستقل)') }} <span class="text-rose-500">*</span>
+                        </label>
+                        <textarea id="student_answers" name="student_answers" rows="6" required maxlength="5000" dir="auto"
+                                  placeholder="1&#10;3.14&#10;a&#10;34N"
+                                  class="w-full rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                  style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); padding: 0.75rem 1rem !important; min-height: 140px;">{{ old('student_answers') }}</textarea>
+                        @error('student_answers')
+                            <p class="mt-2 text-xs font-bold text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                        @enderror
+                        <p class="text-xs app-muted mt-1.5">{{ $t('Leave a blank line if you want to skip a question without shifting the rest.', 'اترك سطراً فارغاً إذا أردت تخطي سؤال بدون تحريك ترتيب باقي الإجابات.') }}</p>
+                    </div>
+                @endif
 
                 <div>
                     <label for="submission_file" class="block text-sm font-bold app-title mb-2">
-                        {{ $t('Choose file from device', 'اختر ملف الحل من جهازك') }} <span class="text-rose-500">*</span>
+                        {{ $isStructured
+                            ? $t('Solution photo / file (optional)', 'صورة خطوات الحل (اختياري)')
+                            : $t('Choose file from device', 'اختر ملف الحل من جهازك') }}
+                        @unless($isStructured)
+                            <span class="text-rose-500">*</span>
+                        @endunless
                     </label>
-                    <input type="file" id="submission_file" name="submission_file" required accept="{{ $acceptAttr }}"
+                    <input type="file" id="submission_file" name="submission_file" @unless($isStructured) required @endunless accept="{{ $acceptAttr }}"
                            class="w-full text-sm app-muted file:me-4 file:py-2.5 file:px-5 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 transition cursor-pointer">
                     @error('submission_file')
                         <p class="mt-2 text-xs font-bold text-rose-600 dark:text-rose-400">{{ $message }}</p>

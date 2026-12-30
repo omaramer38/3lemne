@@ -169,13 +169,24 @@ it('defaults assignments access mode to disabled (fail-closed)', function () {
 });
 
 it('grades decimals, preserves blank lines, preserves multi-letter unit case, and handles Arabic digits', function () {
-    // 1. Numeric with Arabic digits, decimals (3.14 MUST stay 3.14!), & numbering prefix
-    $numeric = StructuredAnswerGrader::grade("1\n3.14\n3", "1) ١\n2. 3.14\n3- ٣", 15.0);
+    // 1. Numeric with Arabic digits, decimals (3.14!), ranges (1-2!), & numbering prefix with whitespace
+    $numeric = StructuredAnswerGrader::grade("1\n3.14\n1-2", "1) ١\n2. 3.14\n1-2", 15.0);
     expect($numeric['total'])->toBe(3);
     expect($numeric['correct'])->toBe(3);
     expect($numeric['score'])->toBe(15.0);
+    expect(StructuredAnswerGrader::normalize('1-2'))->toBe('1-2');
+    expect(StructuredAnswerGrader::normalize('1- 2'))->toBe('2');
 
-    // 2. Internal blank lines MUST NOT shift Q3 into Q2's slot!
+    // 2. Leading blank lines MUST be preserved so Q1 skipped keeps Q2 in slot #2!
+    $withLeadingBlank = StructuredAnswerGrader::grade("10\n20\n30", "\n20\n30", 15.0);
+    expect($withLeadingBlank['total'])->toBe(3);
+    expect($withLeadingBlank['correct'])->toBe(2);
+    expect($withLeadingBlank['details'][0]['is_correct'])->toBeFalse();
+    expect($withLeadingBlank['details'][1]['is_correct'])->toBeTrue();
+    expect($withLeadingBlank['details'][2]['is_correct'])->toBeTrue();
+    expect($withLeadingBlank['score'])->toBe(10.0);
+
+    // 3. Internal blank lines MUST NOT shift Q3 into Q2's slot!
     $withBlank = StructuredAnswerGrader::grade("10\n20\n30", "10\n\n30", 15.0);
     expect($withBlank['total'])->toBe(3);
     expect($withBlank['correct'])->toBe(2);
@@ -212,6 +223,8 @@ it('streams anonymized ML training dataset CSV and forbids non-admin export', fu
         'user_id' => $teacher->id,
         'subject_id' => $subject->id,
         'title' => 'واجب تدريب',
+        'description' => 'وصف السؤال الكامل للتدريب',
+        'instructions' => 'تعليمات الحل',
         'grading_mode' => 'structured',
         'structured_answer_key' => "3.14\n54ms",
         'model_answer' => 'حل نموذجي',
@@ -225,6 +238,7 @@ it('streams anonymized ML training dataset CSV and forbids non-admin export', fu
         'assignment_id' => $assignment->id,
         'student_id' => $student->id,
         'student_answers' => "3.14\n54ms",
+        'file_path' => 'assignments/1/submissions/1/solution.jpg',
         'score' => 10,
         'status' => 'graded',
         'submitted_at' => now(),
@@ -240,12 +254,23 @@ it('streams anonymized ML training dataset CSV and forbids non-admin export', fu
         ->assertOk();
 
     $csv = $response->streamedContent();
-    expect($csv)->toContain('assignment_id,assignment_title,subject_name');
+    expect($csv)->toContain('assignment_id,assignment_title,subject_name,description,instructions');
+    expect($csv)->toContain('وصف السؤال الكامل للتدريب');
     expect($csv)->toContain('حل نموذجي');
     expect($csv)->toContain('3.14');
+    expect($csv)->toContain('submission_file_url');
     // PII MUST NOT be exported!
     expect($csv)->not->toContain('اسم سري لا يجب تصديره');
     expect($csv)->not->toContain('01098765432');
+
+    // Admin assignment details viewer shows question, model answer, structured key, and submissions
+    $this->actingAs($admin)
+        ->get(route('admin.platform.assignments.show', $assignment))
+        ->assertOk()
+        ->assertSee('وصف السؤال الكامل للتدريب')
+        ->assertSee('حل نموذجي')
+        ->assertSee('3.14')
+        ->assertSee('54ms');
 });
 
 it('rolls back and re-applies structured grading migration cleanly', function () {

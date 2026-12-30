@@ -4,7 +4,7 @@ namespace App\Services;
 
 /**
  * Zero-cost, deterministic pure-PHP grader for structured assignment answer keys.
- * Supports decimals (3.14), numeric lists (1, 2, 3), letters (a, b, c), and value+unit tokens (34N, 53s, 54ms).
+ * Supports decimals (3.14), ranges/expressions (1-2), numeric lists (1, 2, 3), letters (a, b, c), and value+unit tokens (34N, 53s, 54ms).
  */
 class StructuredAnswerGrader
 {
@@ -12,9 +12,9 @@ class StructuredAnswerGrader
     private const LATIN_DIGITS  = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
     /**
-     * Parse newline-separated answer lines while PRESERVING internal blank lines
-     * so skipping question #2 never shifts question #3 into slot #2.
-     * Only leading/trailing completely empty lines are trimmed.
+     * Parse newline-separated answer lines while PRESERVING leading and internal blank lines
+     * so skipping question #1 or #2 never shifts subsequent answers.
+     * Only trailing empty lines are trimmed.
      *
      * @return array<int, string>
      */
@@ -27,14 +27,9 @@ class StructuredAnswerGrader
         $lines = preg_split('/\r\n|\r|\n/', $raw) ?: [];
         $lines = array_map('trim', $lines);
 
-        // Trim only trailing empty lines so positional alignment is preserved.
+        // Trim only trailing empty lines so leading/internal positions stay aligned.
         while (! empty($lines) && end($lines) === '') {
             array_pop($lines);
-        }
-
-        // Trim only leading empty lines if present.
-        while (! empty($lines) && reset($lines) === '') {
-            array_shift($lines);
         }
 
         return array_values($lines);
@@ -43,15 +38,15 @@ class StructuredAnswerGrader
     /**
      * Normalize a single answer token:
      * - Arabic/Persian digits -> Latin digits
-     * - Strip optional leading item numbering ONLY when clearly delimited (e.g. "1) 3.14", "2. 3.14", "3- a")
-     *   NEVER corrupt decimals like "3.14"!
+     * - Strip optional leading item numbering ONLY when followed by whitespace (e.g. "1) 3.14", "2. 3.14", "3- a")
+     *   NEVER corrupt decimals ("3.14") or expressions/ranges ("1-2")!
      * - Remove whitespace so "34 ms" == "34ms"
      * - Case-fold single-letter MCQ choices (a/A -> a), while preserving unit case (54ms != 54Ms).
      */
     public static function normalize(string $value): string
     {
         $converted = str_replace(self::ARABIC_DIGITS, self::LATIN_DIGITS, trim($value));
-        $converted = preg_replace('/^\d+\s*(?:[\)\-:]\s*|\.\s+)/u', '', $converted) ?? $converted;
+        $converted = preg_replace('/^\d+\s*[\)\.\-:]\s+/u', '', $converted) ?? $converted;
         $converted = preg_replace('/\s+/u', '', $converted) ?? $converted;
 
         if (preg_match('/^[a-zA-Z]$/', $converted) === 1) {

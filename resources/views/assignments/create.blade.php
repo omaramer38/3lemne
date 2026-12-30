@@ -168,24 +168,63 @@
                 </div>
             </div>
 
-            <!-- Card 3: AI Model Answer & Rubric -->
+            <!-- Card 3: Grading Mode, Structured Answer Key & Model Answer -->
             <div class="asg-card">
                 <div class="asg-section-head">
                     <span class="asg-icon-pill"><i data-lucide="sparkles" class="w-5 h-5"></i></span>
                     <div>
-                        <h2 class="asg-section-title">{{ __('الإجابة النموذجية للتصحيح الذكي') }}</h2>
-                        <p class="asg-section-sub">{{ __('وزّع الدرجات على كل سؤال ليقيّم الذكاء الاصطناعي بدقة وعدالة.') }}</p>
+                        <h2 class="asg-section-title">{{ __('نظام التصحيح ومفاتيح الإجابة') }}</h2>
+                        <p class="asg-section-sub">{{ __('اختر التصحيح التلقائي الفوري بمفاتيح الإجابة (بدون AI أو ضغط على السيرفر) أو التصحيح اليدوي.') }}</p>
                     </div>
                 </div>
 
-                <div>
-                    <label class="asg-label" for="asgModelAnswer">{{ __('الإجابة النموذجية ومعايير التصحيح') }}</label>
-                    <textarea id="asgModelAnswer" name="model_answer" rows="5" maxlength="10000"
-                              placeholder="مثال: س1 (5 درجات): تعريف البناء الضوئي + المعادلة.&#10;س2 (5 درجات): دور الكلوروفيل في امتصاص الضوء."
-                              class="asg-textarea" style="min-height:130px;">{{ old('model_answer') }}</textarea>
-                    <p class="asg-hint">{{ __('يعتمد التصحيح الذكي الجماعي على هذه الإجابة لتقييم الحلول النصية (DOCX وPDF النصي) بالعامية أو الفصحى وإعطاء ملاحظات مختصرة لكل طالب.') }}</p>
+                @php $selectedGradingMode = old('grading_mode', 'structured'); @endphp
+                <div class="asg-fields" style="display:flex; flex-direction:column; gap:1rem;">
+                    <div>
+                        <label class="asg-label" for="asgGradingMode">{{ __('نوع التصحيح') }}</label>
+                        <select id="asgGradingMode" name="grading_mode" class="asg-input"
+                            style="min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 0.875rem !important; padding-inline-end: 2rem !important;">
+                            <option value="structured" @selected($selectedGradingMode === 'structured')>{{ __('تصحيح تلقائي فوري (مفاتيح إجابة سطر بسطر)') }}</option>
+                            <option value="manual" @selected($selectedGradingMode === 'manual')>{{ __('تصحيح يدوي من المعلم') }}</option>
+                            <option value="ai" @selected($selectedGradingMode === 'ai')>{{ __('تصحيح ذكي (AI)') }}</option>
+                        </select>
+                    </div>
+
+                    <div id="asgStructuredWrap" style="{{ $selectedGradingMode === 'structured' ? '' : 'display:none;' }}">
+                        <label class="asg-label" for="asgStructuredKey">{{ __('مفاتيح الإجابة الصحيحة (كل إجابة في سطر)') }}</label>
+                        <textarea id="asgStructuredKey" name="structured_answer_key" rows="5" maxlength="5000" dir="auto"
+                                  placeholder="مثال:&#10;3.14&#10;a&#10;34N&#10;53s"
+                                  class="asg-textarea" style="min-height:130px; font-family: ui-monospace, monospace;">{{ old('structured_answer_key') }}</textarea>
+                        <p class="asg-hint">{{ __('يدعم الأرقام العشرية (3.14)، النطاقات (1-2)، الحروف (a/b/c)، والوحدات (34N، 54ms). السطر الفارغ يُحفظ في مكانه.') }}</p>
+
+                        <div style="margin-top:0.875rem;">
+                            <label class="asg-label" for="asgFormatHint">{{ __('توضيح طريقة كتابة الإجابة للطالب') }}</label>
+                            <input id="asgFormatHint" type="text" name="answer_format_hint" maxlength="500"
+                                   value="{{ old('answer_format_hint') }}"
+                                   placeholder="مثال: اكتب كل إجابة في سطر مستقل بنفس الترتيب مع الوحدة مثل 34N"
+                                   class="asg-input">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="asg-label" for="asgModelAnswer">{{ __('الإجابة النموذجية ومعايير التصحيح (اختياري / للتدريب)') }}</label>
+                        <textarea id="asgModelAnswer" name="model_answer" rows="4" maxlength="10000"
+                                  placeholder="مثال: س1 (5 درجات): تعريف البناء الضوئي + المعادلة.&#10;س2 (5 درجات): دور الكلوروفيل في امتصاص الضوء."
+                                  class="asg-textarea" style="min-height:110px;">{{ old('model_answer') }}</textarea>
+                    </div>
                 </div>
             </div>
+            <script>
+                (function () {
+                    const sel = document.getElementById('asgGradingMode');
+                    const wrap = document.getElementById('asgStructuredWrap');
+                    if (sel && wrap) {
+                        sel.addEventListener('change', () => {
+                            wrap.style.display = sel.value === 'structured' ? '' : 'none';
+                        });
+                    }
+                })();
+            </script>
 
             <!-- Card 4: File Upload Limits & Targeting -->
             <div class="asg-card">
