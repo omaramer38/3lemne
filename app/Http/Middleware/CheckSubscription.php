@@ -38,25 +38,30 @@ class CheckSubscription
                     : 'Your account is currently inactive. Please subscribe to a plan first to get started.');
             }
 
-            // 2. Check if they have a plan assigned
-            if (!$user->plan_id) {
-                return $this->redirectWithWarning($request, 'ar' === app()->getLocale()
-                    ? 'من فضلك اختر خطة اشتراك لتتمكن من استخدام المنصة.'
-                    : 'Please choose a subscription plan to use the platform.');
-            }
-
-            // 3. Resolve currently active paid subscription (never returns future rows; TTL capped to ended_at).
+            // 2. Resolve currently active paid subscription (never returns future rows; TTL capped to ended_at).
             $subscription = \App\Models\Subscription::resolveActiveForUser($user);
 
             if (! $subscription) {
+                if (! $user->plan_id) {
+                    return $this->redirectWithWarning($request, 'ar' === app()->getLocale()
+                        ? 'من فضلك اختر خطة اشتراك لتتمكن من استخدام المنصة.'
+                        : 'Please choose a subscription plan to use the platform.');
+                }
+
                 return $this->redirectWithWarning($request, 'ar' === app()->getLocale()
                     ? 'اشتراكك انتهى. من فضلك قم بتجديد الاشتراك للوصول إلى لوحة التحكم.'
                     : 'Your subscription has expired. Please renew to access your dashboard.');
             }
 
-            // Auto-sync user.plan_id when a queued renewal becomes the active subscription.
+            // Auto-sync user.plan_id when missing or when a queued renewal becomes active.
             if ($subscription->plan_id && (int) $user->plan_id !== (int) $subscription->plan_id) {
                 $user->update(['plan_id' => $subscription->plan_id]);
+            }
+
+            if (! $user->plan_id) {
+                return $this->redirectWithWarning($request, 'ar' === app()->getLocale()
+                    ? 'من فضلك اختر خطة اشتراك لتتمكن من استخدام المنصة.'
+                    : 'Please choose a subscription plan to use the platform.');
             }
         }
 
