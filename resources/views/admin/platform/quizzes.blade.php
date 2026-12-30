@@ -124,7 +124,7 @@
                         <label for="quiz-status" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Status') }}</label>
                         <select id="quiz-status" name="status"
                             class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 0.875rem !important; padding-inline-end: 2rem !important;">
                             <option value="">{{ __('All Statuses') }}</option>
                             <option value="active" @selected(request('status') === 'active')>{{ __('Active') }}</option>
                             <option value="inactive" @selected(request('status') === 'inactive')>{{ __('Inactive') }}</option>
@@ -135,7 +135,7 @@
                         <label for="quiz-date-filter" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Schedule') }}</label>
                         <select id="quiz-date-filter" name="date_filter"
                             class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 0.875rem !important; padding-inline-end: 2rem !important;">
                             <option value="">{{ __('All Dates') }}</option>
                             <option value="active_now" @selected(request('date_filter') === 'active_now')>{{ __('Active Now') }}</option>
                             <option value="upcoming" @selected(request('date_filter') === 'upcoming')>{{ __('Upcoming') }}</option>
@@ -148,7 +148,7 @@
                         <label for="quiz-sort" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Sort By') }}</label>
                         <select id="quiz-sort" name="sort"
                             class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 0.875rem !important; padding-inline-end: 2rem !important;">
                             <option value="latest" @selected($sort === 'latest')>{{ __('Latest') }}</option>
                             <option value="most_engaged" @selected($sort === 'most_engaged')>{{ __('Most Engaged') }}</option>
                             <option value="most_questions" @selected($sort === 'most_questions')>{{ __('Most Questions') }}</option>

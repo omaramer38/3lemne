@@ -145,13 +145,13 @@
                         <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
                             aria-label="{{ __('Search student name or phone...') }}"
                             class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="width: 100%; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; height: 44px; line-height: 1.5; padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; padding-inline-start: 2.75rem !important; padding-inline-end: 1rem !important;"
+                            style="width: 100%; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 2.75rem !important; padding-inline-end: 1rem !important;"
                             placeholder="{{ __('Search student name or phone...') }}">
                     </div>
 
                     <select name="status" aria-label="{{ __('Status') }}"
                         class="rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="flex: 0 1 210px; min-width: 170px; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                        style="flex: 0 1 210px; min-width: 170px; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px; line-height: 1.5 !important; padding-top: 0.45rem !important; padding-bottom: 0.45rem !important; padding-inline-start: 0.875rem !important; padding-inline-end: 2rem !important;">
                         <option value="">{{ __('All Statuses') }}</option>
                         <option value="submitted" @selected(request('status') === 'submitted')>{{ __('Submitted') }}</option>
                         <option value="timed_out" @selected(request('status') === 'timed_out')>{{ __('Timed Out') }}</option>
@@ -162,7 +162,7 @@
                     <div style="display: flex; align-items: center; gap: 0.5rem; flex: 0 0 auto;">
                         <button type="submit"
                             class="inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
-                            style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 44px; height: 44px; padding-inline: 1.25rem;">
+                            style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 46px; padding-inline: 1.25rem;">
                             <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
                             <span>{{ __('Filter') }}</span>
                         </button>
