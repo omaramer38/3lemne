@@ -121,20 +121,35 @@
                                         <span class="text-xs font-bold text-slate-500">{{ __('Correct') }}</span>
                                         <span class="text-lg font-black text-emerald-600">{{ $q->correct_count }}</span>
                                     </div>
+                                    @if(($q->partial_count ?? 0) > 0)
+                                        <div class="flex items-center justify-between p-3 bg-white rounded-2xl border border-slate-100">
+                                            <span class="text-xs font-bold text-slate-500">{{ __('Partial Credit') }}</span>
+                                            <span class="text-lg font-black text-amber-500">{{ $q->partial_count }}</span>
+                                        </div>
+                                    @endif
                                     <div class="flex items-center justify-between p-3 bg-white rounded-2xl border border-slate-100">
                                         <span class="text-xs font-bold text-slate-500">{{ __('Incorrect') }}</span>
                                         <span class="text-lg font-black text-rose-600">{{ $q->incorrect_count }}</span>
                                     </div>
+                                    @if(($q->pending_count ?? 0) > 0)
+                                        <div class="flex items-center justify-between p-3 bg-white rounded-2xl border border-slate-100">
+                                            <span class="text-xs font-bold text-slate-500">{{ __('Pending Grading') }}</span>
+                                            <span class="text-lg font-black text-indigo-600">{{ $q->pending_count }}</span>
+                                        </div>
+                                    @endif
                                 </div>
 
                                 @php
-                                    $successRate = $q->total_responses > 0 ? ($q->correct_count / $q->total_responses) * 100 : 0;
-                                    $rateColor = $successRate >= 70 ? 'text-emerald-600' : ($successRate >= 40 ? 'text-amber-500' : 'text-rose-600');
+                                    $gradedCount = max($q->total_responses - ($q->pending_count ?? 0), 0);
+                                    $successRate = $gradedCount > 0 ? ($q->correct_count / $gradedCount) * 100 : null;
+                                    $rateColor = $successRate === null
+                                        ? 'text-slate-400'
+                                        : ($successRate >= 70 ? 'text-emerald-600' : ($successRate >= 40 ? 'text-amber-500' : 'text-rose-600'));
                                 @endphp
                                 
                                 <div class="pt-2 text-center">
                                     <p class="text-[10px] font-black text-slate-400 uppercase mb-1">{{ __('Success Rate') }}</p>
-                                    <p class="text-3xl font-black {{ $rateColor }}">{{ round($successRate, 1) }}%</p>
+                                    <p class="text-3xl font-black {{ $rateColor }}">{{ $successRate !== null ? round($successRate, 1) . '%' : '—' }}</p>
                                 </div>
                             </div>
                         </div>
