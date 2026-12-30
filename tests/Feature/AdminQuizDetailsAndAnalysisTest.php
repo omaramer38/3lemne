@@ -242,19 +242,29 @@ it('handles essay text responses, multi-select exact matching, and null pending 
 
     $s1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب متفوق', 'phone' => '01000010001']);
     $s2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب جزئي', 'phone' => '01000010002']);
+    $s3 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب درجة جزئية', 'phone' => '01000010003']);
+    $s4 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب صفر', 'phone' => '01000010004']);
 
     $a1 = QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s1->id, 'started_at' => now()->subMinutes(15), 'is_completed' => true, 'status' => 'submitted', 'score' => 9.5]);
     $a2 = QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s2->id, 'started_at' => now()->subMinutes(10), 'is_completed' => true, 'status' => 'submitted', 'score' => null]);
+    $a3 = QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s3->id, 'started_at' => now()->subMinutes(9), 'is_completed' => true, 'status' => 'submitted', 'score' => null]);
+    $a4 = QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s4->id, 'started_at' => now()->subMinutes(8), 'is_completed' => true, 'status' => 'submitted', 'score' => null]);
 
-    // Student 1 selected BOTH correct options (exact match => correct!)
+    // Student 1: multi-select exact match (correct) + essay full score (correct)
     QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt1->id]);
     QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt2->id]);
     QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $essayQuestion->id, 'text_response' => 'إجابة كاملة', 'score' => 5]);
 
-    // Student 2 selected 1 correct + 1 wrong (NOT exact match => incorrect!)
+    // Student 2: multi-select wrong set (incorrect) + essay ungraded (pending)
     QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt1->id]);
     QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt3->id]);
     QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $essayQuestion->id, 'text_response' => 'إجابة غير مصححة', 'score' => null]);
+
+    // Student 3: essay partial credit (0 < score < points)
+    QuizResponse::create(['quiz_attempt_id' => $a3->id, 'quiz_question_id' => $essayQuestion->id, 'text_response' => 'إجابة جزئية', 'score' => 3]);
+
+    // Student 4: essay graded zero (incorrect)
+    QuizResponse::create(['quiz_attempt_id' => $a4->id, 'quiz_question_id' => $essayQuestion->id, 'text_response' => 'إجابة خاطئة', 'score' => 0]);
 
     // Details page must show قيد التصحيح for null score instead of 0.00
     $this->actingAs($admin)
@@ -263,7 +273,7 @@ it('handles essay text responses, multi-select exact matching, and null pending 
         ->assertSee('قيد التصحيح')
         ->assertDontSee('0.00');
 
-    // Analysis page must accurately count multi-select & essay responses
+    // Analysis page must accurately count multi-select (pure SQL) & all 4 essay buckets
     $analysisResponse = $this->actingAs($admin)
         ->get(route('admin.platform.quizzes.analysis', $quiz))
         ->assertOk();
@@ -274,7 +284,44 @@ it('handles essay text responses, multi-select exact matching, and null pending 
     expect($questionsData->get($msQuestion->id)->correct_count)->toBe(1);
     expect($questionsData->get($msQuestion->id)->incorrect_count)->toBe(1);
 
-    expect($questionsData->get($essayQuestion->id)->total_responses)->toBe(2);
-    expect($questionsData->get($essayQuestion->id)->correct_count)->toBe(1);
-    expect($questionsData->get($essayQuestion->id)->incorrect_count)->toBe(1);
+    $essayData = $questionsData->get($essayQuestion->id);
+    expect($essayData->total_responses)->toBe(4);
+    expect($essayData->correct_count)->toBe(1);
+    expect($essayData->partial_count)->toBe(1);
+    expect($essayData->incorrect_count)->toBe(1);
+    expect($essayData->pending_count)->toBe(1);
+});
+
+it('returns null avg_score and renders dash when all completed attempts have null score', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'تاريخ']);
+    $student = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب مقالي', 'phone' => '01000099999']);
+
+    $quiz = Quiz::create([
+        'subject_id' => $subject->id,
+        'user_id' => $teacher->id,
+        'title' => 'مقال تاريخي',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'is_active' => true,
+        'total_score' => 10,
+    ]);
+
+    QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student->id,
+        'started_at' => now()->subMinutes(10),
+        'is_completed' => true,
+        'status' => 'submitted',
+        'score' => null,
+    ]);
+
+    $response = $this->actingAs($admin)
+        ->get(route('admin.platform.quizzes.show', $quiz))
+        ->assertOk()
+        ->assertSee('قيد التصحيح');
+
+    expect($response->viewData('stats')['avg_score'])->toBeNull();
 });

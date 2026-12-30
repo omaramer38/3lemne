@@ -267,7 +267,7 @@ class PlatformController extends Controller
             'completed' => (int) ($aggregates->completed ?? 0),
             'absent_count' => (int) ($aggregates->absent_count ?? 0),
             'live_now' => (int) ($aggregates->live_now ?? 0),
-            'avg_score' => $aggregates->avg_score !== null ? (float) $aggregates->avg_score : 0.0,
+            'avg_score' => $aggregates->avg_score !== null ? (float) $aggregates->avg_score : null,
         ];
 
         $hasFilters = $search !== '' || $statusFilter !== null;
@@ -343,13 +343,17 @@ class PlatformController extends Controller
                 ->selectRaw(
                     'quiz_responses.quiz_question_id, '
                     . 'COUNT(*) as total_responses, '
-                    . 'SUM(CASE WHEN quiz_responses.score IS NOT NULL AND quiz_questions.points > 0 AND quiz_responses.score >= quiz_questions.points THEN 1 ELSE 0 END) as correct_count'
+                    . 'SUM(CASE WHEN quiz_responses.score IS NOT NULL AND quiz_questions.points > 0 AND quiz_responses.score >= quiz_questions.points THEN 1 ELSE 0 END) as correct_count, '
+                    . 'SUM(CASE WHEN quiz_responses.score IS NOT NULL AND quiz_questions.points > 0 AND quiz_responses.score > 0 AND quiz_responses.score < quiz_questions.points THEN 1 ELSE 0 END) as partial_count, '
+                    . 'SUM(CASE WHEN quiz_responses.score IS NOT NULL AND quiz_responses.score <= 0 THEN 1 ELSE 0 END) as incorrect_count, '
+                    . 'SUM(CASE WHEN quiz_responses.score IS NULL THEN 1 ELSE 0 END) as pending_count'
                 )
                 ->get()
                 ->keyBy('quiz_question_id');
         }
 
-        // Multi-select question exact-set matching via SQL GROUP_CONCAT (matches QuizAttempt::questionScoringResults)
+        // Multi-select exact-set matching computed PURELY inside SQL:
+        // returns at most 1 row per multi-select question regardless of student count.
         $multiSelectCorrectSets = $quiz->questions
             ->filter(fn ($q) => ($q->type ?? 'multiple_choice') !== 'essay' && $q->options->where('is_correct', true)->count() > 1)
             ->mapWithKeys(fn ($q) => [
@@ -359,35 +363,55 @@ class PlatformController extends Controller
         $multiSelectStats = [];
         if ($multiSelectCorrectSets->isNotEmpty()) {
             $isSqlite = DB::getDriverName() === 'sqlite';
-            $concatExpr = $isSqlite
-                ? 'GROUP_CONCAT(DISTINCT quiz_responses.quiz_option_id)'
-                : 'GROUP_CONCAT(DISTINCT quiz_responses.quiz_option_id ORDER BY quiz_responses.quiz_option_id ASC SEPARATOR \',\')';
+            $questionIds = $multiSelectCorrectSets->keys()->map(fn ($id) => (int) $id)->values()->all();
 
-            $attemptSets = DB::table('quiz_responses')
-                ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
-                ->where('quiz_attempts.quiz_id', $quiz->id)
-                ->where('quiz_attempts.status', '!=', 'absent')
-                ->whereIn('quiz_responses.quiz_question_id', $multiSelectCorrectSets->keys()->all())
-                ->whereNotNull('quiz_responses.quiz_option_id')
-                ->groupBy('quiz_responses.quiz_question_id', 'quiz_responses.quiz_attempt_id')
-                ->selectRaw("quiz_responses.quiz_question_id, quiz_responses.quiz_attempt_id, {$concatExpr} as selected_ids")
+            $caseWhenParts = [];
+            $caseBindings = [];
+            foreach ($multiSelectCorrectSets as $qId => $correctCsv) {
+                $caseWhenParts[] = 'WHEN quiz_question_id = ? AND selected_ids = ? THEN 1';
+                $caseBindings[] = (int) $qId;
+                $caseBindings[] = $correctCsv;
+            }
+            $correctCaseSql = 'CASE ' . implode(' ', $caseWhenParts) . ' ELSE 0 END';
+
+            if ($isSqlite) {
+                // SQLite does not support ORDER BY inside GROUP_CONCAT; pre-sort distinct pairs in subquery.
+                $sortedPairs = DB::table('quiz_responses')
+                    ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                    ->where('quiz_attempts.quiz_id', $quiz->id)
+                    ->where('quiz_attempts.status', '!=', 'absent')
+                    ->whereIn('quiz_responses.quiz_question_id', $questionIds)
+                    ->whereNotNull('quiz_responses.quiz_option_id')
+                    ->select(['quiz_responses.quiz_question_id', 'quiz_responses.quiz_attempt_id', 'quiz_responses.quiz_option_id'])
+                    ->distinct()
+                    ->orderBy('quiz_responses.quiz_option_id');
+
+                $attemptSetsSub = DB::query()
+                    ->fromSub($sortedPairs, 'sorted_pairs')
+                    ->groupBy('quiz_question_id', 'quiz_attempt_id')
+                    ->selectRaw('quiz_question_id, quiz_attempt_id, GROUP_CONCAT(quiz_option_id) as selected_ids');
+            } else {
+                $attemptSetsSub = DB::table('quiz_responses')
+                    ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                    ->where('quiz_attempts.quiz_id', $quiz->id)
+                    ->where('quiz_attempts.status', '!=', 'absent')
+                    ->whereIn('quiz_responses.quiz_question_id', $questionIds)
+                    ->whereNotNull('quiz_responses.quiz_option_id')
+                    ->groupBy('quiz_responses.quiz_question_id', 'quiz_responses.quiz_attempt_id')
+                    ->selectRaw("quiz_responses.quiz_question_id, quiz_responses.quiz_attempt_id, GROUP_CONCAT(DISTINCT quiz_responses.quiz_option_id ORDER BY quiz_responses.quiz_option_id ASC SEPARATOR ',') as selected_ids");
+            }
+
+            $rows = DB::query()
+                ->fromSub($attemptSetsSub, 'attempt_sets')
+                ->groupBy('quiz_question_id')
+                ->selectRaw("quiz_question_id, COUNT(*) as total_responses, SUM({$correctCaseSql}) as correct_count", $caseBindings)
                 ->get();
 
-            foreach ($attemptSets as $row) {
-                $qId = (int) $row->quiz_question_id;
-                $selectedNormalized = collect(explode(',', (string) $row->selected_ids))
-                    ->filter(fn ($v) => $v !== '')
-                    ->map(fn ($v) => (int) $v)
-                    ->unique()
-                    ->sort()
-                    ->values()
-                    ->implode(',');
-
-                $multiSelectStats[$qId] ??= ['total' => 0, 'correct' => 0];
-                $multiSelectStats[$qId]['total']++;
-                if ($selectedNormalized === $multiSelectCorrectSets->get($qId)) {
-                    $multiSelectStats[$qId]['correct']++;
-                }
+            foreach ($rows as $row) {
+                $multiSelectStats[(int) $row->quiz_question_id] = [
+                    'total' => (int) $row->total_responses,
+                    'correct' => (int) $row->correct_count,
+                ];
             }
         }
 
@@ -396,13 +420,18 @@ class PlatformController extends Controller
                 $essayAgg = $essayStatsByQuestion->get($question->id);
                 $totalResponses = (int) ($essayAgg->total_responses ?? 0);
                 $correctCount = (int) ($essayAgg->correct_count ?? 0);
+                $partialCount = (int) ($essayAgg->partial_count ?? 0);
+                $incorrectCount = (int) ($essayAgg->incorrect_count ?? 0);
+                $pendingCount = (int) ($essayAgg->pending_count ?? 0);
 
                 return (object) [
                     'id' => $question->id,
                     'text' => $question->question_text,
                     'image_path' => $question->image_path,
                     'correct_count' => $correctCount,
-                    'incorrect_count' => max($totalResponses - $correctCount, 0),
+                    'partial_count' => $partialCount,
+                    'incorrect_count' => $incorrectCount,
+                    'pending_count' => $pendingCount,
                     'options_stats' => collect(),
                     'total_responses' => $totalResponses,
                 ];

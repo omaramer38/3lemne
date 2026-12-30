@@ -113,7 +113,7 @@
             <div class="premium-card p-4">
                 <p class="app-soft text-[11px] font-bold">{{ __('Average Score') }}</p>
                 <div class="flex items-baseline gap-1 mt-1" dir="ltr">
-                    <span class="text-2xl font-black text-blue-600 dark:text-blue-400">{{ $stats['completed'] > 0 ? number_format($stats['avg_score'], 1) : '—' }}</span>
+                    <span class="text-2xl font-black text-blue-600 dark:text-blue-400">{{ $stats['avg_score'] !== null ? number_format($stats['avg_score'], 1) : '—' }}</span>
                     <span class="app-soft text-xs font-bold">/ {{ $formattedMaxScore }}</span>
                 </div>
             </div>
