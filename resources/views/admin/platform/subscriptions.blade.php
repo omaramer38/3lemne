@@ -181,7 +181,15 @@
                             </div>
                             <div>
                                 <span class="app-soft text-[10px] font-bold block mb-0.5">{{ __('Validity') }}</span>
-                                <span class="text-xs font-black text-rose-600 dark:text-rose-400" dir="ltr">{{ $sub->ended_at?->format('d/m/Y') ?? '—' }}</span>
+                                @php
+                                    $expiryClass = match(true) {
+                                        !$sub->ended_at => 'app-soft',
+                                        $sub->ended_at->isPast() => 'text-rose-600 dark:text-rose-400',
+                                        $sub->ended_at->lte(\Carbon\Carbon::now()->addDays(7)) => 'text-amber-600 dark:text-amber-400',
+                                        default => 'text-emerald-600 dark:text-emerald-400',
+                                    };
+                                @endphp
+                                <span class="text-xs font-black {{ $expiryClass }}" dir="ltr">{{ $sub->ended_at?->format('d/m/Y') ?? '—' }}</span>
                             </div>
                         </div>
 
@@ -324,7 +332,14 @@
                                     </td>
                                     <td class="px-4 py-4 text-center whitespace-nowrap">
                                         @if($sub->ended_at)
-                                            <span class="text-[11px] font-black text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-2.5 py-1 rounded-lg" dir="ltr">
+                                            @php
+                                                $expiryBadgeClass = match(true) {
+                                                    $sub->ended_at->isPast() => 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10',
+                                                    $sub->ended_at->lte(\Carbon\Carbon::now()->addDays(7)) => 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10',
+                                                    default => 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10',
+                                                };
+                                            @endphp
+                                            <span class="text-[11px] font-black px-2.5 py-1 rounded-lg {{ $expiryBadgeClass }}" dir="ltr">
                                                 {{ $sub->ended_at->format('d/m/Y') }}
                                             </span>
                                         @else

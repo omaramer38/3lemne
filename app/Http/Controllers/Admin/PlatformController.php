@@ -1291,8 +1291,9 @@ class PlatformController extends Controller
             fn () => Plan::select(['id', 'name'])->orderBy('name')->get()
         );
 
-        $overview = Cache::remember('admin:subscriptions_overview_stats:v1', 30, function () {
+        $overview = Cache::remember('admin:subscriptions_overview_stats:v2', 30, function () {
             $agg = DB::table('subscriptions')
+                ->whereNull('deleted_at')
                 ->selectRaw("
                     COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) as total_revenue,
                     SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_count,
@@ -1342,8 +1343,20 @@ class PlatformController extends Controller
     public function approveSubscription(Subscription $subscription)
     {
         $result = DB::transaction(function () use ($subscription) {
+            // Lock parent user row FIRST so concurrent approvals of two different
+            // pending subscriptions for the same teacher are strictly serialized.
+            $lockedUser = User::query()
+                ->select(['id', 'plan_id', 'status'])
+                ->whereKey($subscription->user_id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $lockedUser) {
+                return ['ok' => false, 'error' => __('Subscription plan or user record is missing.')];
+            }
+
             $locked = Subscription::query()
-                ->with(['plan:id,duration_days', 'user:id,plan_id,status'])
+                ->with(['plan:id,duration_days'])
                 ->whereKey($subscription->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -1356,7 +1369,7 @@ class PlatformController extends Controller
                 return ['ok' => false, 'error' => __('Only pending subscriptions can be approved.')];
             }
 
-            if (! $locked->plan || ! $locked->user) {
+            if (! $locked->plan) {
                 return ['ok' => false, 'error' => __('Subscription plan or user record is missing.')];
             }
 
@@ -1382,13 +1395,17 @@ class PlatformController extends Controller
                 'admin_note' => null,
             ]);
 
-            $locked->user->update([
-                'plan_id' => $locked->plan_id,
-                'status' => 'active',
-            ]);
+            // Only switch plan_id immediately when there is no currently running active subscription.
+            // Future-queued renewals keep the active plan until their started_at arrives.
+            $userUpdates = ['status' => 'active'];
+            if (! $activeEnd) {
+                $userUpdates['plan_id'] = $locked->plan_id;
+            }
+            $lockedUser->update($userUpdates);
 
             Cache::forget("user_subscription:{$locked->user_id}");
             Cache::forget('admin:subscriptions_overview_stats:v1');
+            Cache::forget('admin:subscriptions_overview_stats:v2');
 
             return ['ok' => true, 'message' => __('Subscription approved and teacher account activated.')];
         });
@@ -1426,6 +1443,7 @@ class PlatformController extends Controller
             ]);
 
             Cache::forget('admin:subscriptions_overview_stats:v1');
+            Cache::forget('admin:subscriptions_overview_stats:v2');
 
             return ['ok' => true];
         });

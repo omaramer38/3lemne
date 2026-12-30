@@ -130,7 +130,10 @@ it('extends active teacher subscription without losing remaining paid days and f
     ]);
 
     Cache::put("user_subscription:{$teacher->id}", 'cached', 60);
-    Cache::put('admin:subscriptions_overview_stats:v1', ['total_revenue' => 500], 30);
+    Cache::put('admin:subscriptions_overview_stats:v2', ['total_revenue' => 500], 30);
+
+    $otherPlan = createBillingPlan('Ultra', 30, 1500);
+    $renewal->update(['plan_id' => $otherPlan->id]);
 
     $this->actingAs($admin)
         ->post(route('admin.platform.subscriptions.approve', $renewal))
@@ -140,8 +143,10 @@ it('extends active teacher subscription without losing remaining paid days and f
     expect($freshRenewal->status)->toBe('paid');
     expect($freshRenewal->started_at->toDateString())->toBe($currentEnd->toDateString());
     expect($freshRenewal->ended_at->toDateString())->toBe($currentEnd->copy()->addDays(30)->toDateString());
+    // Queued future renewal MUST NOT overwrite currently active plan_id immediately!
+    expect((int) $teacher->fresh()->plan_id)->toBe((int) $plan->id);
     expect(Cache::has("user_subscription:{$teacher->id}"))->toBeFalse();
-    expect(Cache::has('admin:subscriptions_overview_stats:v1'))->toBeFalse();
+    expect(Cache::has('admin:subscriptions_overview_stats:v2'))->toBeFalse();
 });
 
 it('rejects pending subscription with note and blocks receipt path traversal', function () {
@@ -200,6 +205,9 @@ it('computes accurate filtered revenue, avoids N+1, and rolls back migration cle
     Subscription::create(['user_id' => $t2->id, 'plan_id' => $planB->id, 'amount' => 2000, 'method' => 'card', 'status' => 'paid']);
     Subscription::create(['user_id' => $t2->id, 'plan_id' => $planB->id, 'amount' => 2000, 'method' => 'card', 'status' => 'failed']);
 
+    $deletedPaid = Subscription::create(['user_id' => $t1->id, 'plan_id' => $planA->id, 'amount' => 5000, 'method' => 'cash', 'status' => 'paid']);
+    $deletedPaid->delete(); // Soft-deleted MUST NOT pollute totalRevenue or overview!
+
     $filtered = $this->actingAs($admin)
         ->get(route('admin.platform.subscriptions', ['plan_id' => $planA->id]))
         ->assertOk()
@@ -208,7 +216,7 @@ it('computes accurate filtered revenue, avoids N+1, and rolls back migration cle
     expect($filtered->viewData('filteredRevenue'))->toBe(900.0);
     expect($filtered->viewData('totalRevenue'))->toBe(2900.0);
 
-    Cache::forget('admin:subscriptions_overview_stats:v1');
+    Cache::forget('admin:subscriptions_overview_stats:v2');
     Cache::forget('admin:plans_filter_list');
     DB::flushQueryLog();
     DB::enableQueryLog();
