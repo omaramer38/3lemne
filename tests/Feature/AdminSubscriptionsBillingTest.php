@@ -235,3 +235,39 @@ it('computes accurate filtered revenue, avoids N+1, and rolls back migration cle
     expect(Schema::hasIndex('subscriptions', 'subscriptions_created_at_id_index'))->toBeTrue();
     expect(Schema::hasIndex('subscriptions', 'subscriptions_status_created_index'))->toBeTrue();
 });
+
+it('auto-syncs user.plan_id in CheckSubscription when a queued renewal becomes active', function () {
+    $oldPlan = createBillingPlan('Classic', 30, 500);
+    $newPlan = createBillingPlan('Ultra', 30, 1500);
+    $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'plan_id' => $oldPlan->id]);
+
+    // Old subscription just expired
+    Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $oldPlan->id,
+        'amount' => 500,
+        'method' => 'instapay',
+        'status' => 'paid',
+        'started_at' => now()->subDays(31),
+        'ended_at' => now()->subHour(),
+    ]);
+
+    // Queued renewal is now active!
+    Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $newPlan->id,
+        'amount' => 1500,
+        'method' => 'instapay',
+        'status' => 'paid',
+        'started_at' => now()->subMinutes(30),
+        'ended_at' => now()->addDays(29),
+    ]);
+
+    Cache::forget("user_subscription:{$teacher->id}");
+
+    $this->actingAs($teacher)
+        ->get(route('subjects.index'))
+        ->assertOk();
+
+    expect((int) $teacher->fresh()->plan_id)->toBe((int) $newPlan->id);
+});
