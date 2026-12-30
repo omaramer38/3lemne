@@ -31,95 +31,184 @@ class PlatformController extends Controller
             ],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
             'date_filter' => ['nullable', Rule::in(['active_now', 'upcoming', 'started', 'ended'])],
+            'sort' => ['nullable', Rule::in(['latest', 'most_engaged', 'most_questions'])],
         ]);
 
         $search = isset($validated['search']) ? trim($validated['search']) : '';
         $teacherId = $validated['teacher_id'] ?? null;
         $status = $validated['status'] ?? null;
         $dateFilter = $validated['date_filter'] ?? null;
+        $sort = $validated['sort'] ?? 'latest';
+        $now = \Carbon\Carbon::now();
+        $nowStr = $now->toDateTimeString();
 
         $query = Quiz::query()
-            ->select(['id', 'subject_id', 'user_id', 'title', 'start_time', 'end_time', 'is_active', 'created_at'])
+            ->select([
+                'quizzes.id',
+                'quizzes.subject_id',
+                'quizzes.user_id',
+                'quizzes.title',
+                'quizzes.start_time',
+                'quizzes.end_time',
+                'quizzes.duration_minutes',
+                'quizzes.is_active',
+                'quizzes.total_score',
+                'quizzes.created_at',
+            ])
+            ->selectRaw(
+                'CASE WHEN quizzes.is_active = 1 AND ('
+                . '(quizzes.start_time <= ? AND quizzes.end_time >= ?) '
+                . 'OR EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.start_time <= ? AND group_quiz.end_time >= ?)'
+                . ') THEN 1 ELSE 0 END as is_live_now',
+                [$nowStr, $nowStr, $nowStr, $nowStr]
+            )
+            ->selectRaw(
+                'CASE WHEN quizzes.end_time < ? AND NOT EXISTS ('
+                . 'SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.end_time >= ?'
+                . ') THEN 1 ELSE 0 END as is_schedule_ended',
+                [$nowStr, $nowStr]
+            )
             ->with([
-                'user:id,name,email',
+                'user:id,name',
                 'subject:id,name',
             ])
-            ->withCount(['attempts', 'questions']);
+            ->withCount([
+                'questions',
+                'groups',
+                'attempts as attempts_count' => fn ($q) => $q->where('status', '!=', 'absent'),
+                'attempts as live_attempts_count' => fn ($q) => $q->where('is_completed', false)->where('status', 'started'),
+            ]);
 
         if ($search !== '') {
             $safe = addcslashes($search, '%_\\');
-            $isEmailQuery = str_contains($search, '@');
 
-            $query->where(function ($q) use ($safe, $isEmailQuery) {
-                if ($isEmailQuery) {
-                    $q->whereHas('user', fn ($uq) => $uq->where('email', 'like', "{$safe}%"));
-                } else {
-                    $q->where('title', 'like', "%{$safe}%")
-                        ->orWhereHas('user', function ($uq) use ($safe) {
-                            $uq->where('name', 'like', "%{$safe}%")
-                                ->orWhere('email', 'like', "{$safe}%");
-                        });
-                }
+            $query->where(function ($q) use ($safe) {
+                $q->where('quizzes.title', 'like', "%{$safe}%")
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$safe}%"));
             });
         }
 
         if ($teacherId !== null) {
-            $query->where('user_id', $teacherId);
+            $query->where('quizzes.user_id', $teacherId);
         }
 
         if ($status === 'active') {
-            $query->where('is_active', true);
+            $query->where('quizzes.is_active', true);
         } elseif ($status === 'inactive') {
-            $query->where('is_active', false);
+            $query->where('quizzes.is_active', false);
         }
 
         if ($dateFilter !== null) {
-            $now = \Carbon\Carbon::now();
             if ($dateFilter === 'active_now') {
-                $query->where('is_active', true)
-                    ->where('start_time', '<=', $now)
-                    ->where('end_time', '>=', $now);
+                $query->where('quizzes.is_active', true)
+                    ->where(function ($q) use ($nowStr) {
+                        $q->where(function ($base) use ($nowStr) {
+                            $base->where('quizzes.start_time', '<=', $nowStr)
+                                ->where('quizzes.end_time', '>=', $nowStr);
+                        })->orWhereExists(function ($sub) use ($nowStr) {
+                            $sub->select(DB::raw(1))
+                                ->from('group_quiz')
+                                ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
+                                ->where('group_quiz.start_time', '<=', $nowStr)
+                                ->where('group_quiz.end_time', '>=', $nowStr);
+                        });
+                    });
             } elseif ($dateFilter === 'upcoming') {
-                $query->where('start_time', '>', $now);
+                $query->where('quizzes.start_time', '>', $nowStr)
+                    ->whereNotExists(function ($sub) use ($nowStr) {
+                        $sub->select(DB::raw(1))
+                            ->from('group_quiz')
+                            ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
+                            ->where('group_quiz.start_time', '<=', $nowStr);
+                    });
             } elseif ($dateFilter === 'started') {
-                $query->where('start_time', '<=', $now);
+                $query->where(function ($q) use ($nowStr) {
+                    $q->where('quizzes.start_time', '<=', $nowStr)
+                        ->orWhereExists(function ($sub) use ($nowStr) {
+                            $sub->select(DB::raw(1))
+                                ->from('group_quiz')
+                                ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
+                                ->where('group_quiz.start_time', '<=', $nowStr);
+                        });
+                });
             } elseif ($dateFilter === 'ended') {
-                $query->where('end_time', '<', $now);
+                $query->where('quizzes.end_time', '<', $nowStr)
+                    ->whereNotExists(function ($sub) use ($nowStr) {
+                        $sub->select(DB::raw(1))
+                            ->from('group_quiz')
+                            ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
+                            ->where('group_quiz.end_time', '>=', $nowStr);
+                    });
             }
         }
 
-        $quizzes = $query->latest('created_at')->paginate(20)->withQueryString();
-        $hasFilters = $search !== '' || $teacherId !== null || $status !== null || $dateFilter !== null;
+        match ($sort) {
+            'most_engaged' => $query->orderByDesc('attempts_count')->orderByDesc('quizzes.id'),
+            'most_questions' => $query->orderByDesc('questions_count')->orderByDesc('quizzes.id'),
+            default => $query->orderByDesc('quizzes.created_at')->orderByDesc('quizzes.id'),
+        };
 
-        $overview = Cache::remember('admin:quizzes_overview_stats', 30, function () {
-            $now = \Carbon\Carbon::now()->toDateTimeString();
+        $quizzes = $query->paginate(20)->withQueryString();
+        $hasFilters = $search !== '' || $teacherId !== null || $status !== null || $dateFilter !== null || $sort !== 'latest';
+
+        $overview = Cache::remember('admin:quizzes_overview_stats', 30, function () use ($nowStr) {
             $agg = DB::table('quizzes')
                 ->whereNull('deleted_at')
                 ->selectRaw(
                     'COUNT(*) as total_count, '
                     . 'SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_count, '
-                    . 'SUM(CASE WHEN is_active = 1 AND start_time <= ? AND end_time >= ? THEN 1 ELSE 0 END) as live_now_count',
-                    [$now, $now]
+                    . 'SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END) as inactive_count, '
+                    . 'SUM(CASE WHEN is_active = 1 AND ('
+                    . '(start_time <= ? AND end_time >= ?) '
+                    . 'OR EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.start_time <= ? AND group_quiz.end_time >= ?)'
+                    . ') THEN 1 ELSE 0 END) as live_now_count',
+                    [$nowStr, $nowStr, $nowStr, $nowStr]
                 )
                 ->first();
 
             return [
                 'total_count' => (int) ($agg->total_count ?? 0),
                 'active_count' => (int) ($agg->active_count ?? 0),
+                'inactive_count' => (int) ($agg->inactive_count ?? 0),
                 'live_now_count' => (int) ($agg->live_now_count ?? 0),
             ];
         });
 
-        $teachers = Cache::remember(
-            'admin:teachers_filter_list',
-            300,
-            fn () => User::where('role', 'teacher')
-                ->select(['id', 'name'])
-                ->orderBy('name')
-                ->get()
-        );
+        // Scalable: never load all teachers into memory or HTML; only hydrate the selected one.
+        $selectedTeacher = $teacherId !== null
+            ? User::where('role', 'teacher')->select(['id', 'name'])->find($teacherId)
+            : null;
 
-        return view('admin.platform.quizzes', compact('quizzes', 'teachers', 'overview', 'hasFilters'));
+        return view('admin.platform.quizzes', compact('quizzes', 'selectedTeacher', 'overview', 'hasFilters', 'sort'));
+    }
+
+    public function searchQuizTeachers(Request $request)
+    {
+        $validated = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $term = isset($validated['q']) ? trim($validated['q']) : '';
+
+        $query = User::query()
+            ->where('role', 'teacher')
+            ->select(['id', 'name']);
+
+        if ($term !== '') {
+            $safe = addcslashes($term, '%_\\');
+            $query->where('name', 'like', "%{$safe}%");
+        }
+
+        $teachers = $query
+            ->orderBy('name')
+            ->limit(15)
+            ->get()
+            ->map(fn (User $teacher) => [
+                'id' => $teacher->id,
+                'name' => $teacher->name,
+            ]);
+
+        return response()->json(['data' => $teachers]);
     }
 
     public function quizDetails(Quiz $quiz)

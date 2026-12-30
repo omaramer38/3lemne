@@ -1,6 +1,14 @@
 @extends('layouts.admin')
 
 @section('content')
+    @php
+        $baseQuery = request()->except(['page']);
+        $kpiUrl = fn (array $overrides) => route('admin.platform.quizzes', array_filter(
+            array_merge($baseQuery, $overrides),
+            fn ($v) => $v !== null && $v !== ''
+        ));
+    @endphp
+
     <div class="space-y-6 animate-in fade-in duration-500">
 
         <!-- Header -->
@@ -11,36 +19,62 @@
             </div>
         </div>
 
-        <!-- KPI Strip -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <a href="{{ route('admin.platform.quizzes') }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
-                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Total Quizzes') }}</p>
-                <p class="app-title text-xl font-black mt-1">{{ number_format($overview['total_count']) }}</p>
+        <!-- KPI Strip (preserves other active filters) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            @php
+                $isAllActive = !request()->filled('status') && !request()->filled('date_filter');
+                $isActiveSelected = request('status') === 'active' && !request()->filled('date_filter');
+                $isLiveSelected = request('date_filter') === 'active_now';
+                $isInactiveSelected = request('status') === 'inactive';
+            @endphp
+
+            <a href="{{ $kpiUrl(['status' => null, 'date_filter' => null]) }}"
+                class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
+                style="{{ $isAllActive ? 'border-color: var(--brand-primary); box-shadow: 0 0 0 1px var(--brand-primary);' : '' }}">
+                <p class="app-soft text-[11px] font-bold">{{ __('Total Quizzes') }}</p>
+                <p class="app-title text-2xl font-black mt-1">{{ number_format($overview['total_count']) }}</p>
             </a>
-            <a href="{{ route('admin.platform.quizzes', ['status' => 'active']) }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
-                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Active') }}</p>
-                <p class="text-xl font-black mt-1 text-emerald-600 dark:text-emerald-400">{{ number_format($overview['active_count']) }}</p>
+
+            <a href="{{ $kpiUrl(['status' => 'active', 'date_filter' => null]) }}"
+                class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
+                style="{{ $isActiveSelected ? 'border-color: #10b981; box-shadow: 0 0 0 1px #10b981;' : '' }}">
+                <p class="app-soft text-[11px] font-bold">{{ __('Active') }}</p>
+                <p class="text-2xl font-black mt-1 text-emerald-600 dark:text-emerald-400">{{ number_format($overview['active_count']) }}</p>
             </a>
-            <a href="{{ route('admin.platform.quizzes', ['date_filter' => 'active_now']) }}" class="premium-card p-4 block no-underline transition-premium hover:opacity-90">
-                <p class="app-soft text-[10px] font-bold uppercase tracking-wider">{{ __('Live Now') }}</p>
-                <p class="text-xl font-black mt-1 text-indigo-600 dark:text-indigo-400">{{ number_format($overview['live_now_count']) }}</p>
+
+            <a href="{{ $kpiUrl(['status' => 'active', 'date_filter' => 'active_now']) }}"
+                class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
+                style="{{ $isLiveSelected ? 'border-color: #6366f1; box-shadow: 0 0 0 1px #6366f1;' : '' }}">
+                <p class="app-soft text-[11px] font-bold">{{ __('Live Now') }}</p>
+                <p class="text-2xl font-black mt-1 text-indigo-600 dark:text-indigo-400">{{ number_format($overview['live_now_count']) }}</p>
+            </a>
+
+            <a href="{{ $kpiUrl(['status' => 'inactive', 'date_filter' => null]) }}"
+                class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
+                style="{{ $isInactiveSelected ? 'border-color: #f43f5e; box-shadow: 0 0 0 1px #f43f5e;' : '' }}">
+                <p class="app-soft text-[11px] font-bold">{{ __('Inactive') }}</p>
+                <p class="text-2xl font-black mt-1 {{ $overview['inactive_count'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'app-title' }}">{{ number_format($overview['inactive_count']) }}</p>
             </a>
         </div>
 
         <!-- Filters -->
         <div class="premium-card p-4 sm:p-5">
-            <form action="{{ route('admin.platform.quizzes') }}" method="GET" class="space-y-3">
-                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                    <div class="relative flex-1">
-                        <div class="absolute inset-y-0 start-0 ps-3.5 flex items-center pointer-events-none app-soft" style="inset-inline-start: 0.875rem;">
-                            <i data-lucide="search" class="w-4 h-4"></i>
+            <form action="{{ route('admin.platform.quizzes') }}" method="GET" class="space-y-4">
+                <!-- Row 1: Search + Actions -->
+                <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+                    <div class="flex-1 min-w-0">
+                        <label for="quiz-search" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Search Assessments') }}</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none app-soft" style="inset-inline-start: 0.875rem;">
+                                <i data-lucide="search" class="w-4 h-4"></i>
+                            </div>
+                            <input id="quiz-search" type="text" name="search" value="{{ request('search') }}" maxlength="255"
+                                class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 2.6rem; padding-inline-end: 1rem;"
+                                placeholder="{{ __('Search title or teacher name...') }}">
                         </div>
-                        <input id="quiz-search" type="text" name="search" value="{{ request('search') }}" maxlength="255"
-                            aria-label="{{ __('Search Assessments') }}"
-                            class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 2.6rem; padding-inline-end: 1rem;"
-                            placeholder="{{ __('Search title or instructor...') }}">
                     </div>
+
                     <div class="flex items-center gap-2 shrink-0">
                         <button type="submit"
                             class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
@@ -60,35 +94,69 @@
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <select id="quiz-teacher" name="teacher_id" aria-label="{{ __('Teacher') }}"
-                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
-                        <option value="">{{ __('All Teachers') }}</option>
-                        @foreach($teachers as $teacher)
-                            <option value="{{ $teacher->id }}" @selected((string) request('teacher_id') === (string) $teacher->id)>
-                                {{ $teacher->name }}
-                            </option>
-                        @endforeach
-                    </select>
+                <!-- Row 2: Scalable Teacher Picker + Status + Schedule + Sort -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <!-- Scalable Teacher Autocomplete -->
+                    <div class="relative" id="teacher-picker"
+                        data-endpoint="{{ route('admin.platform.quizzes.teachers-search') }}"
+                        data-loading-text="{{ __('Loading...') }}"
+                        data-empty-text="{{ __('No matching teachers found') }}">
+                        <label for="teacher-search-input" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Teacher') }}</label>
+                        <input type="hidden" name="teacher_id" id="teacher-id-input" value="{{ $selectedTeacher?->id }}">
+                        <div class="relative">
+                            <input id="teacher-search-input" type="text" autocomplete="off"
+                                value="{{ $selectedTeacher?->name }}"
+                                placeholder="{{ __('Type teacher name to search...') }}"
+                                class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 0.875rem; padding-inline-end: 2.25rem;">
+                            <button type="button" id="teacher-clear-btn"
+                                aria-label="{{ __('Clear teacher') }}"
+                                title="{{ __('Clear teacher') }}"
+                                class="absolute inset-y-0 flex items-center justify-center app-soft hover:text-rose-500 cursor-pointer {{ $selectedTeacher ? '' : 'hidden' }}"
+                                style="inset-inline-end: 0.5rem; width: 28px;">
+                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <ul id="teacher-results-list"
+                            class="hidden absolute z-30 mt-1 w-full rounded-xl shadow-xl overflow-y-auto"
+                            style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary); max-height: 220px;">
+                        </ul>
+                    </div>
 
-                    <select id="quiz-status" name="status" aria-label="{{ __('Status') }}"
-                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
-                        <option value="">{{ __('All Statuses') }}</option>
-                        <option value="active" @selected(request('status') === 'active')>{{ __('Active') }}</option>
-                        <option value="inactive" @selected(request('status') === 'inactive')>{{ __('Inactive') }}</option>
-                    </select>
+                    <div>
+                        <label for="quiz-status" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Status') }}</label>
+                        <select id="quiz-status" name="status"
+                            class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                            <option value="">{{ __('All Statuses') }}</option>
+                            <option value="active" @selected(request('status') === 'active')>{{ __('Active') }}</option>
+                            <option value="inactive" @selected(request('status') === 'inactive')>{{ __('Inactive') }}</option>
+                        </select>
+                    </div>
 
-                    <select id="quiz-date-filter" name="date_filter" aria-label="{{ __('Schedule Filter') }}"
-                        class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
-                        <option value="">{{ __('All Dates') }}</option>
-                        <option value="active_now" @selected(request('date_filter') === 'active_now')>{{ __('Active Now') }}</option>
-                        <option value="upcoming" @selected(request('date_filter') === 'upcoming')>{{ __('Upcoming') }}</option>
-                        <option value="started" @selected(request('date_filter') === 'started')>{{ __('Started / Finished') }}</option>
-                        <option value="ended" @selected(request('date_filter') === 'ended')>{{ __('Ended') }}</option>
-                    </select>
+                    <div>
+                        <label for="quiz-date-filter" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Schedule') }}</label>
+                        <select id="quiz-date-filter" name="date_filter"
+                            class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                            <option value="">{{ __('All Dates') }}</option>
+                            <option value="active_now" @selected(request('date_filter') === 'active_now')>{{ __('Active Now') }}</option>
+                            <option value="upcoming" @selected(request('date_filter') === 'upcoming')>{{ __('Upcoming') }}</option>
+                            <option value="started" @selected(request('date_filter') === 'started')>{{ __('Started / Finished') }}</option>
+                            <option value="ended" @selected(request('date_filter') === 'ended')>{{ __('Ended') }}</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="quiz-sort" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Sort By') }}</label>
+                        <select id="quiz-sort" name="sort"
+                            class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                            <option value="latest" @selected($sort === 'latest')>{{ __('Latest') }}</option>
+                            <option value="most_engaged" @selected($sort === 'most_engaged')>{{ __('Most Engaged') }}</option>
+                            <option value="most_questions" @selected($sort === 'most_questions')>{{ __('Most Questions') }}</option>
+                        </select>
+                    </div>
                 </div>
             </form>
         </div>
@@ -98,59 +166,110 @@
             <!-- Mobile Cards (Visible on Mobile Only) -->
             <div class="grid grid-cols-1 gap-4 md:hidden">
                 @forelse($quizzes as $quiz)
+                    @php
+                        $isLiveNow = (bool) $quiz->is_live_now;
+                        $isEnded = (bool) $quiz->is_schedule_ended;
+                    @endphp
                     <div class="premium-card p-5 space-y-4">
-                        <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-start justify-between gap-3">
                             <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-12 h-12 shrink-0 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-black text-lg">
-                                    <i data-lucide="clipboard-list" class="w-6 h-6"></i>
+                                <div class="w-11 h-11 shrink-0 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                                    <i data-lucide="clipboard-list" class="w-5 h-5"></i>
                                 </div>
                                 <div class="min-w-0">
                                     <h3 class="app-title font-black leading-tight truncate">{{ $quiz->title }}</h3>
-                                    @if($quiz->subject)
-                                        <span class="app-soft text-[11px] font-bold mt-1 inline-block truncate max-w-full">{{ $quiz->subject->name }}</span>
-                                    @endif
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                        @if($quiz->subject)
+                                            <span class="app-soft text-[11px] font-bold">{{ $quiz->subject->name }}</span>
+                                        @endif
+                                        @if($quiz->groups_count > 0)
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
+                                                {{ __('Custom Groups') }} ({{ $quiz->groups_count }})
+                                            </span>
+                                        @endif
+                                    </div>
                                 </div>
                             </div>
-                            <div class="flex gap-2 shrink-0">
-                                <a href="{{ route('admin.platform.quizzes.show', $quiz) }}" class="p-2 text-indigo-600 bg-indigo-50 dark:bg-indigo-500/10 rounded-lg" title="{{ __('View') }}">
-                                    <i data-lucide="eye" class="w-4 h-4"></i>
-                                </a>
-                                <form action="{{ route('admin.platform.quizzes.destroy', $quiz) }}" method="POST"
-                                    class="js-confirm-delete" data-confirm-message="{{ __('Are you sure you want to permanently delete this quiz and all its attempts?') }}">
-                                    @csrf @method('DELETE')
-                                    <button type="submit" class="p-2 text-rose-600 bg-rose-50 dark:bg-rose-500/10 rounded-lg cursor-pointer" title="{{ __('Delete') }}">
-                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
-                                    </button>
-                                </form>
-                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if($quiz->is_active)
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+                                    {{ __('Active') }}
+                                </span>
+                            @else
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                                    {{ __('Inactive') }}
+                                </span>
+                            @endif
+
+                            @if($isLiveNow)
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                                    {{ __('Live Now') }}
+                                </span>
+                            @elseif($isEnded)
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400">
+                                    {{ __('Ended') }}
+                                </span>
+                            @else
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                                    {{ __('Upcoming') }}
+                                </span>
+                            @endif
                         </div>
 
                         <div class="grid grid-cols-2 gap-3 py-3 border-y border-slate-100 dark:border-slate-800">
-                            <div class="col-span-2 pb-1">
-                                <span class="app-soft text-[10px] font-bold uppercase tracking-widest block mb-1">{{ __('Instructor') }}</span>
+                            <div class="col-span-2">
+                                <span class="app-soft text-[10px] font-bold block mb-0.5">{{ __('Instructor') }}</span>
                                 <span class="app-title text-xs font-black">{{ $quiz->user->name ?? 'N/A' }}</span>
-                                <p class="app-soft text-[10px]">{{ $quiz->user->email ?? '' }}</p>
                             </div>
                             <div>
-                                <span class="app-soft text-[10px] font-bold uppercase tracking-widest block mb-1">{{ __('Items') }}</span>
+                                <span class="app-soft text-[10px] font-bold block mb-0.5">{{ __('Items') }}</span>
                                 <span class="app-title text-xs font-black">{{ number_format($quiz->questions_count) }}</span>
                             </div>
                             <div>
-                                <span class="app-soft text-[10px] font-bold uppercase tracking-widest block mb-1">{{ __('Engagement') }}</span>
+                                <span class="app-soft text-[10px] font-bold block mb-0.5">{{ __('Engagement') }}</span>
                                 <span class="text-xs font-black text-emerald-600 dark:text-emerald-400">{{ number_format($quiz->attempts_count) }}</span>
+                                @if($quiz->live_attempts_count > 0)
+                                    <span class="block text-[10px] font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                                        {{ number_format($quiz->live_attempts_count) }} {{ __('taking now') }}
+                                    </span>
+                                @endif
                             </div>
                             <div class="col-span-2">
-                                <span class="app-soft text-[10px] font-bold uppercase tracking-widest block mb-1">{{ __('Date') }}</span>
-                                <span class="app-muted text-xs font-bold">{{ $quiz->created_at?->translatedFormat('d M Y') }}</span>
+                                <span class="app-soft text-[10px] font-bold block mb-0.5">{{ __('Date') }}</span>
+                                <span class="app-muted text-xs font-bold">{{ $quiz->created_at?->translatedFormat('d M Y') }} · {{ $quiz->duration_minutes }} {{ __('min') }}</span>
                             </div>
                         </div>
 
-                        <div class="flex items-center justify-between pt-1">
-                            <form action="{{ route('admin.platform.quizzes.toggle', $quiz) }}" method="POST" class="w-full">
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <a href="{{ route('admin.platform.quizzes.show', $quiz) }}"
+                                class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold no-underline text-indigo-600 bg-indigo-50 dark:bg-indigo-500/10">
+                                <i data-lucide="eye" class="w-4 h-4"></i>
+                                <span>{{ __('View') }}</span>
+                            </a>
+                            <a href="{{ route('admin.platform.quizzes.analysis', $quiz) }}"
+                                class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold no-underline text-slate-700 dark:text-slate-200"
+                                style="background: var(--surface-muted);">
+                                <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
+                                <span>{{ __('Question Analysis') }}</span>
+                            </a>
+                            <form action="{{ route('admin.platform.quizzes.toggle', $quiz) }}" method="POST"
+                                class="{{ $quiz->is_active ? 'js-confirm-action' : '' }} flex-1"
+                                @if($quiz->is_active) data-confirm-message="{{ __('Are you sure you want to disable this quiz and immediately end all active student attempts?') }}" @endif>
                                 @csrf @method('PATCH')
-                                <button type="submit" class="w-full flex items-center justify-center gap-2 py-2.5 cursor-pointer {{ $quiz->is_active ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400' }} rounded-xl text-[11px] font-black uppercase tracking-wider transition-premium">
-                                    <i data-lucide="{{ $quiz->is_active ? 'check-circle' : 'circle' }}" class="w-4 h-4"></i>
-                                    {{ $quiz->is_active ? __('Active Assessment') : __('Inactive Assessment') }}
+                                <button type="submit"
+                                    class="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold cursor-pointer {{ $quiz->is_active ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' }}">
+                                    <i data-lucide="{{ $quiz->is_active ? 'pause-circle' : 'play-circle' }}" class="w-4 h-4"></i>
+                                    <span>{{ $quiz->is_active ? __('Disable Quiz') : __('Enable Quiz') }}</span>
+                                </button>
+                            </form>
+                            <form action="{{ route('admin.platform.quizzes.destroy', $quiz) }}" method="POST"
+                                class="js-confirm-action"
+                                data-confirm-message="{{ __('Are you sure you want to permanently delete this quiz and all its attempts?') }}">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="p-2 text-rose-600 bg-rose-50 dark:bg-rose-500/10 rounded-xl cursor-pointer" title="{{ __('Delete') }}">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
                                 </button>
                             </form>
                         </div>
@@ -165,19 +284,24 @@
             <!-- Desktop Table (Visible on Desktop Only) -->
             <div class="hidden md:block premium-card overflow-hidden">
                 <div class="overflow-x-auto w-full">
-                    <table class="min-w-[960px] w-full text-start border-collapse">
+                    <table class="min-w-[980px] w-full text-start border-collapse">
                         <thead style="background: var(--surface-muted); border-bottom: 1px solid var(--border-primary);">
                             <tr>
-                                <th class="app-soft px-6 py-3.5 text-[10px] font-bold uppercase tracking-wider text-start">{{ __('Assessment Title') }}</th>
-                                <th class="app-soft px-6 py-3.5 text-[10px] font-bold uppercase tracking-wider text-start">{{ __('Instructor') }}</th>
-                                <th class="app-soft px-6 py-3.5 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Items') }}</th>
-                                <th class="app-soft px-6 py-3.5 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Engagement') }}</th>
-                                <th class="app-soft px-6 py-3.5 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Date') }}</th>
-                                <th class="app-soft px-6 py-3.5 text-[10px] font-bold uppercase tracking-wider text-end">{{ __('Actions') }}</th>
+                                <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-start">{{ __('Assessment Title') }}</th>
+                                <th class="app-soft px-5 py-3.5 text-[11px] font-bold text-start">{{ __('Instructor') }}</th>
+                                <th class="app-soft px-5 py-3.5 text-[11px] font-bold text-center">{{ __('Status & Schedule') }}</th>
+                                <th class="app-soft px-4 py-3.5 text-[11px] font-bold text-center">{{ __('Items') }}</th>
+                                <th class="app-soft px-5 py-3.5 text-[11px] font-bold text-center">{{ __('Engagement') }}</th>
+                                <th class="app-soft px-5 py-3.5 text-[11px] font-bold text-center">{{ __('Date') }}</th>
+                                <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-end">{{ __('Actions') }}</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                             @forelse($quizzes as $quiz)
+                                @php
+                                    $isLiveNow = (bool) $quiz->is_live_now;
+                                    $isEnded = (bool) $quiz->is_schedule_ended;
+                                @endphp
                                 <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-premium">
                                     <td class="px-6 py-4">
                                         <div class="flex items-center gap-3">
@@ -186,43 +310,94 @@
                                             </div>
                                             <div>
                                                 <p class="app-title text-sm font-bold leading-tight">{{ $quiz->title }}</p>
-                                                @if($quiz->subject)
-                                                    <span class="app-soft text-[11px] font-bold mt-0.5 inline-block">{{ $quiz->subject->name }}</span>
-                                                @endif
+                                                <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                                    @if($quiz->subject)
+                                                        <span class="app-soft text-[11px] font-bold">{{ $quiz->subject->name }}</span>
+                                                    @endif
+                                                    @if($quiz->groups_count > 0)
+                                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
+                                                            {{ __('Custom Groups') }} ({{ $quiz->groups_count }})
+                                                        </span>
+                                                    @endif
+                                                </div>
                                             </div>
                                         </div>
                                     </td>
-                                    <td class="px-6 py-4">
-                                        <div class="flex flex-col">
-                                            <p class="app-title text-xs font-bold leading-none">{{ $quiz->user->name ?? 'N/A' }}</p>
-                                            <p class="app-soft text-[10px] mt-1">{{ $quiz->user->email ?? '' }}</p>
+                                    <td class="px-5 py-4">
+                                        <p class="app-title text-xs font-bold leading-none">{{ $quiz->user->name ?? 'N/A' }}</p>
+                                    </td>
+                                    <td class="px-5 py-4 text-center">
+                                        <div class="inline-flex flex-col items-center gap-1">
+                                            @if($quiz->is_active)
+                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">
+                                                    {{ __('Active') }}
+                                                </span>
+                                            @else
+                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                                                    {{ __('Inactive') }}
+                                                </span>
+                                            @endif
+
+                                            @if($isLiveNow)
+                                                <span class="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">{{ __('Live Now') }}</span>
+                                            @elseif($isEnded)
+                                                <span class="text-[10px] font-bold text-rose-500 dark:text-rose-400">{{ __('Ended') }}</span>
+                                            @else
+                                                <span class="text-[10px] font-bold text-amber-600 dark:text-amber-400">{{ __('Upcoming') }}</span>
+                                            @endif
                                         </div>
                                     </td>
-                                    <td class="app-title px-6 py-4 text-center font-black">{{ number_format($quiz->questions_count) }}</td>
-                                    <td class="px-6 py-4 text-center">
-                                        <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg border border-emerald-100 dark:border-emerald-500/20">
-                                            <i data-lucide="users" class="w-3.5 h-3.5"></i>
-                                            <span class="text-xs font-bold">{{ number_format($quiz->attempts_count) }}</span>
+                                    <td class="app-title px-4 py-4 text-center font-black">{{ number_format($quiz->questions_count) }}</td>
+                                    <td class="px-5 py-4 text-center">
+                                        <div class="inline-flex flex-col items-center gap-1">
+                                            <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg border border-emerald-100 dark:border-emerald-500/20">
+                                                <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                                                <span class="text-xs font-bold">{{ number_format($quiz->attempts_count) }}</span>
+                                            </div>
+                                            @if($quiz->live_attempts_count > 0)
+                                                <span class="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                                                    {{ number_format($quiz->live_attempts_count) }} {{ __('taking now') }}
+                                                </span>
+                                            @endif
                                         </div>
                                     </td>
-                                    <td class="app-muted px-6 py-4 text-center font-bold text-xs whitespace-nowrap">
-                                        {{ $quiz->created_at?->translatedFormat('d M Y') }}
+                                    <td class="px-5 py-4 text-center whitespace-nowrap">
+                                        <p class="app-muted font-bold text-xs">{{ $quiz->created_at?->translatedFormat('d M Y') }}</p>
+                                        <p class="app-soft text-[10px] mt-0.5">{{ $quiz->duration_minutes }} {{ __('min') }}</p>
                                     </td>
                                     <td class="px-6 py-4 text-end">
                                         <div class="flex items-center justify-end gap-2">
-                                            <a href="{{ route('admin.platform.quizzes.show', $quiz) }}" class="p-2 app-soft hover:text-indigo-600 transition-premium rounded-lg" style="background: var(--surface-muted);" title="{{ __('View') }}">
+                                            <a href="{{ route('admin.platform.quizzes.show', $quiz) }}"
+                                                class="p-2 app-soft hover:text-indigo-600 transition-premium rounded-lg"
+                                                style="background: var(--surface-muted);"
+                                                title="{{ __('View') }}" aria-label="{{ __('View') }}">
                                                 <i data-lucide="eye" class="w-4 h-4"></i>
                                             </a>
-                                            <form action="{{ route('admin.platform.quizzes.toggle', $quiz) }}" method="POST">
+                                            <a href="{{ route('admin.platform.quizzes.analysis', $quiz) }}"
+                                                class="p-2 app-soft hover:text-indigo-600 transition-premium rounded-lg"
+                                                style="background: var(--surface-muted);"
+                                                title="{{ __('Question Analysis') }}" aria-label="{{ __('Question Analysis') }}">
+                                                <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
+                                            </a>
+                                            <form action="{{ route('admin.platform.quizzes.toggle', $quiz) }}" method="POST"
+                                                class="{{ $quiz->is_active ? 'js-confirm-action' : '' }}"
+                                                @if($quiz->is_active) data-confirm-message="{{ __('Are you sure you want to disable this quiz and immediately end all active student attempts?') }}" @endif>
                                                 @csrf @method('PATCH')
-                                                <button type="submit" class="p-2 cursor-pointer {{ $quiz->is_active ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-500/10' : 'app-soft' }} rounded-lg transition-premium" style="{{ $quiz->is_active ? '' : 'background: var(--surface-muted);' }}" title="{{ $quiz->is_active ? __('Active Assessment') : __('Inactive Assessment') }}">
-                                                    <i data-lucide="{{ $quiz->is_active ? 'check-circle' : 'circle' }}" class="w-4 h-4"></i>
+                                                <button type="submit"
+                                                    class="p-2 cursor-pointer rounded-lg transition-premium {{ $quiz->is_active ? 'text-amber-600 bg-amber-50 dark:bg-amber-500/10 dark:text-amber-400' : 'text-emerald-600 bg-emerald-50 dark:bg-emerald-500/10 dark:text-emerald-400' }}"
+                                                    title="{{ $quiz->is_active ? __('Disable Quiz') : __('Enable Quiz') }}"
+                                                    aria-label="{{ $quiz->is_active ? __('Disable Quiz') : __('Enable Quiz') }}">
+                                                    <i data-lucide="{{ $quiz->is_active ? 'pause-circle' : 'play-circle' }}" class="w-4 h-4"></i>
                                                 </button>
                                             </form>
                                             <form action="{{ route('admin.platform.quizzes.destroy', $quiz) }}" method="POST"
-                                                class="js-confirm-delete" data-confirm-message="{{ __('Are you sure you want to permanently delete this quiz and all its attempts?') }}">
+                                                class="js-confirm-action"
+                                                data-confirm-message="{{ __('Are you sure you want to permanently delete this quiz and all its attempts?') }}">
                                                 @csrf @method('DELETE')
-                                                <button type="submit" class="p-2 app-soft hover:text-rose-600 transition-premium rounded-lg cursor-pointer" style="background: var(--surface-muted);" title="{{ __('Delete') }}">
+                                                <button type="submit"
+                                                    class="p-2 app-soft hover:text-rose-600 transition-premium rounded-lg cursor-pointer"
+                                                    style="background: var(--surface-muted);"
+                                                    title="{{ __('Delete') }}" aria-label="{{ __('Delete') }}">
                                                     <i data-lucide="trash-2" class="w-4 h-4"></i>
                                                 </button>
                                             </form>
@@ -231,7 +406,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="app-soft px-6 py-12 text-center text-sm font-bold">
+                                    <td colspan="7" class="app-soft px-6 py-12 text-center text-sm font-bold">
                                         {{ __('No assessments found.') }}
                                     </td>
                                 </tr>
@@ -251,12 +426,116 @@
     </div>
 
     <script>
-        document.querySelectorAll('.js-confirm-delete').forEach((form) => {
+        document.querySelectorAll('.js-confirm-action').forEach((form) => {
             form.addEventListener('submit', (event) => {
                 if (!window.confirm(form.dataset.confirmMessage || '')) {
                     event.preventDefault();
                 }
             });
         });
+
+        (function () {
+            const container = document.getElementById('teacher-picker');
+            if (!container) return;
+
+            const endpoint = container.dataset.endpoint;
+            const loadingText = container.dataset.loadingText || 'Loading...';
+            const emptyText = container.dataset.emptyText || 'No results';
+            const input = document.getElementById('teacher-search-input');
+            const hiddenId = document.getElementById('teacher-id-input');
+            const clearBtn = document.getElementById('teacher-clear-btn');
+            const list = document.getElementById('teacher-results-list');
+
+            let debounceTimer = null;
+            let activeRequest = 0;
+
+            function hideList() {
+                list.classList.add('hidden');
+            }
+
+            function renderMessage(text) {
+                list.replaceChildren();
+                const li = document.createElement('li');
+                li.className = 'px-4 py-3 text-xs font-bold app-soft';
+                li.textContent = text;
+                list.appendChild(li);
+                list.classList.remove('hidden');
+            }
+
+            function renderTeachers(items) {
+                list.replaceChildren();
+                if (!Array.isArray(items) || items.length === 0) {
+                    renderMessage(emptyText);
+                    return;
+                }
+
+                items.forEach((teacher) => {
+                    const li = document.createElement('li');
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'w-full text-start px-4 py-2.5 text-xs sm:text-sm font-semibold app-title hover:bg-indigo-50 dark:hover:bg-slate-800 cursor-pointer transition-premium';
+                    btn.textContent = teacher.name;
+                    btn.addEventListener('click', () => {
+                        hiddenId.value = String(teacher.id);
+                        input.value = teacher.name;
+                        clearBtn.classList.remove('hidden');
+                        hideList();
+                    });
+                    li.appendChild(btn);
+                    list.appendChild(li);
+                });
+
+                list.classList.remove('hidden');
+            }
+
+            async function fetchTeachers(query) {
+                const requestId = ++activeRequest;
+                renderMessage(loadingText);
+                try {
+                    const url = new URL(endpoint, window.location.origin);
+                    if (query) {
+                        url.searchParams.set('q', query);
+                    }
+                    const response = await fetch(url.toString(), {
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    if (!response.ok || requestId !== activeRequest) return;
+                    const payload = await response.json();
+                    if (requestId !== activeRequest) return;
+                    renderTeachers(payload.data || []);
+                } catch (_err) {
+                    if (requestId === activeRequest) hideList();
+                }
+            }
+
+            input.addEventListener('focus', () => {
+                fetchTeachers(hiddenId.value ? '' : input.value.trim());
+            });
+
+            input.addEventListener('input', () => {
+                hiddenId.value = '';
+                clearBtn.classList.toggle('hidden', input.value.trim() === '');
+                clearTimeout(debounceTimer);
+                debounceTimer = setTimeout(() => {
+                    fetchTeachers(input.value.trim());
+                }, 250);
+            });
+
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape') hideList();
+            });
+
+            clearBtn.addEventListener('click', () => {
+                hiddenId.value = '';
+                input.value = '';
+                clearBtn.classList.add('hidden');
+                hideList();
+                input.focus();
+            });
+
+            document.addEventListener('click', (event) => {
+                if (!container.contains(event.target)) hideList();
+            });
+        })();
     </script>
 @endsection

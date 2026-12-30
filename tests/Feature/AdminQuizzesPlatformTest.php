@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Group;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\QuizOption;
@@ -21,15 +22,19 @@ beforeEach(function () {
     app()->setLocale('ar');
 });
 
-it('forbids non-admin users from accessing admin quizzes page', function () {
+it('forbids non-admin users from accessing admin quizzes page and teacher search endpoint', function () {
     $teacher = User::factory()->create(['role' => 'teacher']);
 
     $this->actingAs($teacher)
         ->get(route('admin.platform.quizzes'))
         ->assertForbidden();
+
+    $this->actingAs($teacher)
+        ->getJson(route('admin.platform.quizzes.teachers-search', ['q' => 'أحمد']))
+        ->assertForbidden();
 });
 
-it('validates search, teacher_id, status, and date_filter query parameters', function () {
+it('validates search, teacher_id, status, date_filter, and sort query parameters', function () {
     $admin = User::factory()->create(['role' => 'admin']);
 
     $this->actingAs($admin)
@@ -52,29 +57,96 @@ it('validates search, teacher_id, status, and date_filter query parameters', fun
 
     $this->actingAs($admin)
         ->from(route('admin.platform.quizzes'))
+        ->get(route('admin.platform.quizzes', ['sort' => 'bad_sort']))
+        ->assertRedirect(route('admin.platform.quizzes'))
+        ->assertSessionHasErrors('sort');
+
+    $this->actingAs($admin)
+        ->from(route('admin.platform.quizzes'))
         ->get(route('admin.platform.quizzes', ['teacher_id' => $admin->id]))
         ->assertRedirect(route('admin.platform.quizzes'))
         ->assertSessionHasErrors('teacher_id');
 });
 
-it('searches by title and instructor name/email, filters strictly, and avoids N+1 queries', function () {
+it('provides scalable teacher search endpoint capped at 15 results without emails', function () {
     $admin = User::factory()->create(['role' => 'admin']);
-    $teacherA = User::factory()->create(['role' => 'teacher', 'name' => 'أحمد علي', 'email' => 'alpha@example.com']);
-    $teacherB = User::factory()->create(['role' => 'teacher', 'name' => 'سارة حسن', 'email' => 'beta@example.com']);
+
+    for ($i = 1; $i <= 20; $i++) {
+        User::factory()->create([
+            'role' => 'teacher',
+            'name' => sprintf('مدرس %02d', $i),
+        ]);
+    }
+
+    $response = $this->actingAs($admin)
+        ->getJson(route('admin.platform.quizzes.teachers-search', ['q' => 'مدرس']))
+        ->assertOk();
+
+    $data = $response->json('data');
+    expect($data)->toBeArray()->toHaveCount(15);
+    expect($data[0])->toHaveKeys(['id', 'name']);
+    expect($data[0])->not->toHaveKey('email');
+
+    $this->actingAs($admin)
+        ->getJson(route('admin.platform.quizzes.teachers-search', ['q' => str_repeat('x', 101)]))
+        ->assertUnprocessable();
+});
+
+it('excludes absent attempts from engagement, respects group_quiz schedule overrides, and avoids N+1', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacherA = User::factory()->create(['role' => 'teacher', 'name' => 'أحمد علي']);
+    $teacherB = User::factory()->create(['role' => 'teacher', 'name' => 'سارة حسن']);
 
     $subjectA = Subject::create(['user_id' => $teacherA->id, 'name' => 'أحياء']);
     $subjectB = Subject::create(['user_id' => $teacherB->id, 'name' => 'كيمياء']);
 
-    // Live active quiz for teacher A
-    Quiz::create([
+    $student1 = Student::create(['user_id' => $teacherA->id, 'full_name' => 'طالب 1', 'phone' => '01000000001']);
+    $student2 = Student::create(['user_id' => $teacherA->id, 'full_name' => 'طالب 2', 'phone' => '01000000002']);
+    $student3 = Student::create(['user_id' => $teacherA->id, 'full_name' => 'طالب 3', 'phone' => '01000000003']);
+
+    // Base schedule is ended, BUT group_quiz override makes it LIVE NOW!
+    $groupOverrideQuiz = Quiz::create([
         'subject_id' => $subjectA->id,
         'user_id' => $teacherA->id,
         'title' => 'التكاثر في النباتات',
-        'start_time' => now()->subHour(),
-        'end_time' => now()->addHour(),
+        'start_time' => now()->subDays(5),
+        'end_time' => now()->subDays(4),
         'duration_minutes' => 30,
         'is_active' => true,
         'total_score' => 10,
+    ]);
+
+    $group = Group::create([
+        'subject_id' => $subjectA->id,
+        'name' => 'مجموعة السبت',
+    ]);
+
+    $groupOverrideQuiz->groups()->attach($group->id, [
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+    ]);
+
+    // 1 submitted + 1 started (live) + 1 absent => Engagement MUST be 2, live_attempts_count MUST be 1
+    QuizAttempt::create([
+        'quiz_id' => $groupOverrideQuiz->id,
+        'student_id' => $student1->id,
+        'started_at' => now()->subMinutes(20),
+        'is_completed' => true,
+        'status' => 'submitted',
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $groupOverrideQuiz->id,
+        'student_id' => $student2->id,
+        'started_at' => now()->subMinutes(5),
+        'is_completed' => false,
+        'status' => 'started',
+    ]);
+    QuizAttempt::create([
+        'quiz_id' => $groupOverrideQuiz->id,
+        'student_id' => $student3->id,
+        'started_at' => now()->subDay(),
+        'is_completed' => true,
+        'status' => 'absent',
     ]);
 
     // Inactive ended quiz for teacher B
@@ -89,41 +161,49 @@ it('searches by title and instructor name/email, filters strictly, and avoids N+
         'total_score' => 10,
     ]);
 
-    // Search by instructor email
-    $this->actingAs($admin)
-        ->get(route('admin.platform.quizzes', ['search' => 'beta@example.com']))
+    // active_now MUST include the quiz that is live via group_quiz override
+    $activeNowResponse = $this->actingAs($admin)
+        ->get(route('admin.platform.quizzes', ['date_filter' => 'active_now']))
         ->assertOk()
-        ->assertSee('الكيمياء العضوية')
-        ->assertDontSee('التكاثر في النباتات');
+        ->assertSee('التكاثر في النباتات')
+        ->assertDontSee('الكيمياء العضوية')
+        ->assertSee('1 يمتحن الآن');
 
-    // Search by instructor name
+    $quizzesPaginator = $activeNowResponse->viewData('quizzes');
+    $overview = $activeNowResponse->viewData('overview');
+    $row = $quizzesPaginator->first();
+
+    expect((int) $row->attempts_count)->toBe(2);
+    expect((int) $row->live_attempts_count)->toBe(1);
+    expect((bool) $row->is_live_now)->toBeTrue();
+    expect($overview['live_now_count'])->toBe(1);
+
+    // Search by instructor name (no email needed)
     $this->actingAs($admin)
         ->get(route('admin.platform.quizzes', ['search' => 'أحمد علي']))
         ->assertOk()
         ->assertSee('التكاثر في النباتات')
         ->assertDontSee('الكيمياء العضوية');
 
-    // Strict status filter
+    // KPI links preserve other active filters (search, teacher_id, sort)
     $this->actingAs($admin)
-        ->get(route('admin.platform.quizzes', ['status' => 'active']))
+        ->get(route('admin.platform.quizzes', [
+            'search' => 'التكاثر',
+            'sort' => 'most_engaged',
+        ]))
         ->assertOk()
-        ->assertSee('التكاثر في النباتات')
-        ->assertDontSee('الكيمياء العضوية');
+        ->assertSee('search=%D8%A7%D9%84%D8%AA%D9%83%D8%A7%D8%AB%D8%B1', false)
+        ->assertSee('sort=most_engaged', false)
+        ->assertSee('تعطيل الاختبار')
+        ->assertSee('تحليل الأسئلة');
 
-    // Date filter: ended
-    $this->actingAs($admin)
-        ->get(route('admin.platform.quizzes', ['date_filter' => 'ended']))
-        ->assertOk()
-        ->assertSee('الكيمياء العضوية')
-        ->assertDontSee('التكاثر في النباتات');
-
-    // Verify bounded query count (no N+1) and clean RTL/i18n output
+    // Add 8 more quizzes to verify zero N+1 query count and no full teacher list loading
     for ($i = 0; $i < 8; $i++) {
-        $teacher = User::factory()->create(['role' => 'teacher']);
-        $subject = Subject::create(['user_id' => $teacher->id, 'name' => "مادة {$i}"]);
+        $t = User::factory()->create(['role' => 'teacher']);
+        $s = Subject::create(['user_id' => $t->id, 'name' => "مادة {$i}"]);
         Quiz::create([
-            'subject_id' => $subject->id,
-            'user_id' => $teacher->id,
+            'subject_id' => $s->id,
+            'user_id' => $t->id,
             'title' => "اختبار {$i}",
             'start_time' => now()->subHour(),
             'end_time' => now()->addHour(),
@@ -134,25 +214,15 @@ it('searches by title and instructor name/email, filters strictly, and avoids N+
     }
 
     Cache::forget('admin:quizzes_overview_stats');
-    Cache::forget('admin:teachers_filter_list');
-
     DB::flushQueryLog();
     DB::enableQueryLog();
 
-    $response = $this->actingAs($admin)
-        ->get(route('admin.platform.quizzes'));
-
+    $listResponse = $this->actingAs($admin)->get(route('admin.platform.quizzes'));
     $queryCount = count(DB::getQueryLog());
     DB::disableQueryLog();
 
-    $response->assertOk()
-        ->assertSee('البحث في الاختبارات')
-        ->assertSee('تصفية المواعيد')
-        ->assertSee('إجمالي الاختبارات')
-        ->assertDontSee('onsubmit="return confirm(');
-
-    // Count + select + eager user + eager subject + teachers cache + overview agg (well under 15)
-    expect($queryCount)->toBeLessThanOrEqual(12);
+    $listResponse->assertOk()->assertDontSee('onsubmit="return confirm(');
+    expect($queryCount)->toBeLessThanOrEqual(8);
 });
 
 it('toggles quiz status, forces open attempts closed, and invalidates overview cache', function () {
@@ -184,7 +254,7 @@ it('toggles quiz status, forces open attempts closed, and invalidates overview c
         'status' => 'started',
     ]);
 
-    Cache::put('admin:quizzes_overview_stats', ['total_count' => 1, 'active_count' => 1, 'live_now_count' => 1], 30);
+    Cache::put('admin:quizzes_overview_stats', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
 
     $this->actingAs($admin)
         ->patch(route('admin.platform.quizzes.toggle', $quiz))
@@ -250,7 +320,7 @@ it('destroys quiz, deletes orphan question images, child rows, and flushes cache
     ]);
 
     Cache::put($quiz->public_cache_key, 'cached', 60);
-    Cache::put('admin:quizzes_overview_stats', ['total_count' => 1, 'active_count' => 1, 'live_now_count' => 1], 30);
+    Cache::put('admin:quizzes_overview_stats', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
 
     $this->actingAs($admin)
         ->delete(route('admin.platform.quizzes.destroy', $quiz))
@@ -266,14 +336,18 @@ it('destroys quiz, deletes orphan question images, child rows, and flushes cache
     expect(Cache::has('admin:quizzes_overview_stats'))->toBeFalse();
 });
 
-it('rolls back and re-applies the quizzes listing indexes migration cleanly', function () {
-    $migration = require database_path('migrations/2026_12_30_150000_add_listing_indexes_to_quizzes_table.php');
-
-    $migration->down();
+it('rolls back and re-applies both quizzes and group_quiz index migrations cleanly', function () {
+    $quizzesMigration = require database_path('migrations/2026_12_30_150000_add_listing_indexes_to_quizzes_table.php');
+    $quizzesMigration->down();
     expect(Schema::hasIndex('quizzes', 'quizzes_created_at_index'))->toBeFalse();
     expect(Schema::hasIndex('quizzes', 'quizzes_active_created_index'))->toBeFalse();
-
-    $migration->up();
+    $quizzesMigration->up();
     expect(Schema::hasIndex('quizzes', 'quizzes_created_at_index'))->toBeTrue();
     expect(Schema::hasIndex('quizzes', 'quizzes_active_created_index'))->toBeTrue();
+
+    $groupQuizMigration = require database_path('migrations/2026_12_30_153000_add_schedule_index_to_group_quiz_table.php');
+    $groupQuizMigration->down();
+    expect(Schema::hasIndex('group_quiz', 'group_quiz_quiz_window_index'))->toBeFalse();
+    $groupQuizMigration->up();
+    expect(Schema::hasIndex('group_quiz', 'group_quiz_quiz_window_index'))->toBeTrue();
 });

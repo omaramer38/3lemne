@@ -1026,5 +1026,21 @@
     "Ended": "منتهية",
     "Active Assessment": "اختبار نشط",
     "Inactive Assessment": "اختبار معطّل",
-    "Are you sure you want to permanently delete this quiz and all its attempts?": "هل أنت متأكد من حذف هذا الاختبار وجميع محاولاته نهائياً؟"
+    "Are you sure you want to permanently delete this quiz and all its attempts?": "هل أنت متأكد من حذف هذا الاختبار وجميع محاولاته نهائياً؟",
+    "Search title or teacher name...": "ابحث بعنوان الاختبار أو اسم المدرس...",
+    "Type teacher name to search...": "اكتب اسم المدرس للبحث...",
+    "No matching teachers found": "لا يوجد مدرسين مطابقين",
+    "Loading...": "جاري التحميل...",
+    "Most Engaged": "الأكثر تفاعلاً",
+    "Most Questions": "الأكثر أسئلة",
+    "Custom Groups": "مجموعات مخصصة",
+    "taking now": "يمتحن الآن",
+    "Disable Quiz": "تعطيل الاختبار",
+    "Enable Quiz": "تفعيل الاختبار",
+    "Are you sure you want to disable this quiz and immediately end all active student attempts?": "هل أنت متأكد من تعطيل هذا الاختبار وإنهاء جميع محاولات الطلاب النشطة فوراً؟",
+    "Question Analysis": "تحليل الأسئلة",
+    "Status & Schedule": "الحالة والموعد",
+    "min": "دقيقة",
+    "Schedule": "الموعد",
+    "Clear teacher": "إلغاء المدرس"
 }

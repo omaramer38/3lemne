@@ -129,6 +129,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             
             // Platform management
             Route::get('/quizzes', [\App\Http\Controllers\Admin\PlatformController::class, 'quizzes'])->name('platform.quizzes');
+            Route::get('/quizzes/teachers-search', [\App\Http\Controllers\Admin\PlatformController::class, 'searchQuizTeachers'])->name('platform.quizzes.teachers-search')->middleware('throttle:60,1');
             Route::get('/assignments', [\App\Http\Controllers\Admin\PlatformController::class, 'assignments'])->name('platform.assignments');
             Route::get('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizDetails'])->name('platform.quizzes.show');
             Route::get('/quizzes/{quiz}/analysis', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAnalysis'])->name('platform.quizzes.analysis');
