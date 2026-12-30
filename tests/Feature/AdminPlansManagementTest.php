@@ -108,3 +108,42 @@ it('validates plan bounds and displays usage counts and discounts safely', funct
         ->assertSee('فيديو محمي مفعّل')
         ->assertDontSee('onsubmit="return confirm(');
 });
+
+it('supports quick toggle, duplicate as draft, unified final_price, and invalidates linked teacher caches', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $plan = Plan::create([
+        'name' => 'Pro Monthly',
+        'price' => 1999,
+        'discount_percentage' => 15,
+        'duration_days' => 30,
+        'max_students' => 300,
+        'max_subjects' => 10,
+        'max_storage_mb' => 8192,
+        'status' => 'active',
+    ]);
+    $teacher = User::factory()->create(['role' => 'teacher', 'plan_id' => $plan->id]);
+
+    expect($plan->final_price)->toBe(1699);
+
+    Cache::put("user_subscription:{$teacher->id}", 'cached', 600);
+    Cache::put('admin:plans_filter_list', 'stale', 300);
+
+    // Quick toggle -> inactive flushes teacher subscription cache!
+    $this->actingAs($admin)
+        ->patch(route('admin.plans.toggle', $plan))
+        ->assertRedirect();
+
+    expect($plan->fresh()->status)->toBe('inactive');
+    expect(Cache::has("user_subscription:{$teacher->id}"))->toBeFalse();
+    expect(Cache::has('admin:plans_filter_list'))->toBeFalse();
+
+    // Quick duplicate -> inactive draft copy
+    $this->actingAs($admin)
+        ->post(route('admin.plans.duplicate', $plan))
+        ->assertRedirect();
+
+    $copy = Plan::where('id', '!=', $plan->id)->first();
+    expect($copy)->not->toBeNull();
+    expect($copy->status)->toBe('inactive');
+    expect($copy->price)->toBe(1999);
+});

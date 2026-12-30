@@ -15,11 +15,19 @@ class PlanController extends Controller
     {
         $plans = Plan::query()
             ->withCount(['users', 'subscriptions'])
+            ->orderByDesc('status')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate(15);
+            ->paginate(18);
 
-        return view('admin.plans.index', compact('plans'));
+        $stats = [
+            'total_plans' => Plan::count(),
+            'active_plans' => Plan::where('status', 'active')->count(),
+            'video_plans' => Plan::where('has_protected_video', true)->count(),
+            'assigned_teachers' => (int) \App\Models\User::where('role', 'teacher')->whereNotNull('plan_id')->count(),
+        ];
+
+        return view('admin.plans.index', compact('plans', 'stats'));
     }
 
     public function create()
@@ -46,10 +54,49 @@ class PlanController extends Controller
     public function update(Request $request, Plan $plan)
     {
         $plan->update($this->validatePlan($request));
-        Cache::forget('admin:plans_filter_list');
+        $this->invalidatePlanCaches($plan);
 
         return redirect()->route('admin.plans.index')
             ->with('success', __('Plan updated successfully.'));
+    }
+
+    public function toggleStatus(Plan $plan)
+    {
+        $newStatus = $plan->status === 'active' ? 'inactive' : 'active';
+        $plan->update(['status' => $newStatus]);
+        $this->invalidatePlanCaches($plan);
+
+        return back()->with('success', $newStatus === 'active'
+            ? __('Plan activated successfully.')
+            : __('Plan deactivated successfully.'));
+    }
+
+    public function duplicate(Plan $plan)
+    {
+        $copy = $plan->replicate(['id', 'created_at', 'updated_at']);
+        $copy->name = mb_substr($plan->name . ' (' . __('Copy') . ')', 0, 255);
+        $copy->status = 'inactive';
+        $copy->save();
+
+        Cache::forget('admin:plans_filter_list');
+
+        return redirect()->route('admin.plans.edit', $copy)
+            ->with('success', __('Plan duplicated as inactive draft.'));
+    }
+
+    private function invalidatePlanCaches(Plan $plan): void
+    {
+        Cache::forget('admin:plans_filter_list');
+
+        // Flush cached subscriptions for all teachers currently assigned to this plan
+        // using chunkById so memory stays constant even at large teacher counts.
+        $plan->users()
+            ->select(['id'])
+            ->chunkById(200, function ($users) {
+                foreach ($users as $user) {
+                    Cache::forget("user_subscription:{$user->id}");
+                }
+            });
     }
 
     public function destroy(Plan $plan)

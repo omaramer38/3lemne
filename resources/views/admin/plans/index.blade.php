@@ -9,138 +9,193 @@
                 <p class="app-muted text-sm mt-1">{{ __('Configure teacher-platform subscription tiers and limitations.') }}</p>
             </div>
             <a href="{{ route('admin.plans.create') }}"
-                class="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white rounded-xl font-bold text-xs sm:text-sm transition-premium shadow-md no-underline whitespace-nowrap"
-                style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 44px;">
+                class="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-white rounded-xl font-bold text-xs sm:text-sm transition-premium shadow-md no-underline whitespace-nowrap shrink-0"
+                style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 46px; padding-inline: 1.25rem;">
                 <i data-lucide="plus" class="w-4 h-4"></i>
                 <span>{{ __('Add New Plan') }}</span>
             </a>
         </div>
 
-        <!-- Plans Table -->
-        <div class="premium-card overflow-hidden">
-            <div class="overflow-x-auto w-full">
-                <table class="min-w-[960px] w-full text-start border-collapse">
-                    <thead style="background: var(--surface-muted); border-bottom: 1px solid var(--border-primary);">
-                        <tr>
-                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-start">{{ __('Plan Identity') }}</th>
-                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-center">{{ __('System Limits') }}</th>
-                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-center">{{ __('Financials') }}</th>
-                            <th class="app-soft px-5 py-3.5 text-[11px] font-bold text-center">{{ __('Status') }}</th>
-                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-end">{{ __('Actions') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                        @forelse ($plans as $plan)
-                            @php
-                                $isProtectedFromDelete = ($plan->users_count ?? 0) > 0 || ($plan->subscriptions_count ?? 0) > 0;
-                            @endphp
-                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-premium">
-                                <td class="px-6 py-4">
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-10 h-10 shrink-0 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                                            <i data-lucide="package" class="w-5 h-5"></i>
-                                        </div>
-                                        <div>
-                                            <p class="app-title text-sm font-bold leading-tight">{{ $plan->name }}</p>
-                                            @if($plan->description)
-                                                <p class="app-soft text-[11px] mt-0.5 max-w-[240px] truncate" title="{{ $plan->description }}">{{ $plan->description }}</p>
-                                            @endif
-                                            <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                                <span class="app-soft text-[10px] font-bold">{{ number_format($plan->users_count ?? 0) }} {{ __('Teachers on plan') }}</span>
-                                                <span class="app-soft text-[10px]">·</span>
-                                                <span class="app-soft text-[10px] font-bold">{{ number_format($plan->subscriptions_count ?? 0) }} {{ __('Subscriptions') }}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="px-6 py-4">
-                                    <div class="flex flex-col items-center gap-1.5">
-                                        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full" style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
-                                            <i data-lucide="users" class="w-3 h-3 app-soft"></i>
-                                            <span class="app-title text-[11px] font-bold">{{ number_format($plan->max_students) }} {{ __('Users') }}</span>
-                                        </div>
-                                        <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50/70 dark:bg-indigo-500/10 rounded-full">
-                                            <i data-lucide="hard-drive" class="w-3 h-3 text-indigo-500 dark:text-indigo-400"></i>
-                                            <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300" dir="ltr">{{ $plan->storage_limit_gb }} GB</span>
-                                        </div>
-                                        <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 dark:bg-amber-500/10 rounded-full">
-                                            <i data-lucide="calendar" class="w-3 h-3 text-amber-500"></i>
-                                            <span class="text-[11px] font-bold text-amber-700 dark:text-amber-300">{{ $plan->duration_days }} {{ __('Days') }}</span>
-                                        </div>
-                                        @if($plan->has_protected_video)
-                                            <div class="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-500/10 rounded-full">
-                                                <i data-lucide="shield-check" class="w-3 h-3 text-emerald-500"></i>
-                                                <span class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">{{ __('Protected Video Enabled') }}</span>
-                                            </div>
-                                        @endif
-                                    </div>
-                                </td>
-                                <td class="px-6 py-4 text-center">
-                                    <div class="inline-flex flex-col items-center px-4 py-1.5 rounded-xl" style="background: var(--surface-muted); border: 1px solid var(--border-primary);" dir="ltr">
-                                        <span class="app-title text-sm font-black">{{ number_format((float) $plan->price, 0) }}</span>
-                                        <span class="app-soft text-[10px] font-bold">EGP</span>
-                                    </div>
-                                    @if((float) $plan->discount_percentage > 0)
-                                        <span class="block mt-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                                            -{{ rtrim(rtrim(number_format((float) $plan->discount_percentage, 2, '.', ''), '0'), '.') }}%
-                                        </span>
-                                    @endif
-                                </td>
-                                <td class="px-5 py-4 text-center">
-                                    <span class="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold {{ $plan->status === 'active' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400' }}">
-                                        {{ $plan->status === 'active' ? __('Active') : __('Inactive') }}
-                                    </span>
-                                </td>
-                                <td class="px-6 py-4 text-end">
-                                    <div class="flex items-center justify-end gap-2">
-                                        <a href="{{ route('admin.plans.edit', $plan) }}"
-                                            class="p-2 app-soft hover:text-indigo-600 transition-premium rounded-lg"
-                                            style="background: var(--surface-muted);"
-                                            title="{{ __('Edit') }}" aria-label="{{ __('Edit') }}">
-                                            <i data-lucide="edit-3" class="w-4 h-4"></i>
-                                        </a>
-                                        @if($isProtectedFromDelete)
-                                            <span class="p-2 app-soft opacity-40 rounded-lg cursor-not-allowed"
-                                                style="background: var(--surface-muted);"
-                                                title="{{ __('Cannot delete a plan that has linked teachers or subscriptions. Deactivate it instead to preserve billing history.') }}">
-                                                <i data-lucide="lock" class="w-4 h-4"></i>
-                                            </span>
-                                        @else
-                                            <form action="{{ route('admin.plans.destroy', $plan) }}" method="POST"
-                                                class="js-confirm-action"
-                                                data-confirm-message="{{ __('Are you sure?') }}">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit"
-                                                    class="p-2 app-soft hover:text-rose-600 transition-premium rounded-lg cursor-pointer"
-                                                    style="background: var(--surface-muted);"
-                                                    title="{{ __('Delete') }}" aria-label="{{ __('Delete') }}">
-                                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
-                                                </button>
-                                            </form>
-                                        @endif
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="5" class="app-soft px-6 py-16 text-center text-sm font-bold">
-                                    <div class="flex flex-col items-center gap-2">
-                                        <i data-lucide="package-x" class="w-8 h-8 opacity-30"></i>
-                                        <span>{{ __('No licensing plans configured.') }}</span>
-                                    </div>
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
+        <!-- KPI Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Total Plans') }}</p>
+                <p class="app-title text-2xl font-black mt-1">{{ number_format($stats['total_plans'] ?? 0) }}</p>
             </div>
-            @if($plans->hasPages())
-                <div class="px-6 py-4" style="border-top: 1px solid var(--border-primary);">
-                    {{ $plans->links() }}
-                </div>
-            @endif
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Active Plans') }}</p>
+                <p class="text-2xl font-black mt-1 text-emerald-600 dark:text-emerald-400">{{ number_format($stats['active_plans'] ?? 0) }}</p>
+            </div>
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Subscribed Teachers') }}</p>
+                <p class="text-2xl font-black mt-1 text-indigo-600 dark:text-indigo-400">{{ number_format($stats['assigned_teachers'] ?? 0) }}</p>
+            </div>
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Video Plans') }}</p>
+                <p class="text-2xl font-black mt-1 text-amber-600 dark:text-amber-400">{{ number_format($stats['video_plans'] ?? 0) }}</p>
+            </div>
         </div>
+
+        <!-- Executive SaaS Plan Cards -->
+        @if($plans->isEmpty())
+            <div class="premium-card p-16 text-center">
+                <div class="flex flex-col items-center gap-3 app-soft">
+                    <i data-lucide="package-x" class="w-10 h-10 opacity-30"></i>
+                    <p class="text-sm font-bold">{{ __('No licensing plans configured.') }}</p>
+                    <a href="{{ route('admin.plans.create') }}"
+                        class="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white no-underline"
+                        style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%);">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>{{ __('Add New Plan') }}</span>
+                    </a>
+                </div>
+            </div>
+        @else
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                @foreach($plans as $plan)
+                    @php
+                        $isActive = $plan->status === 'active';
+                        $isProtectedFromDelete = ($plan->users_count ?? 0) > 0 || ($plan->subscriptions_count ?? 0) > 0;
+                        $hasDiscount = (float) ($plan->discount_percentage ?? 0) > 0;
+                        $finalPrice = $plan->final_price;
+                    @endphp
+                    <div class="premium-card p-6 flex flex-col justify-between gap-5 transition-premium"
+                        style="{{ $isActive ? '' : 'opacity: 0.78;' }}">
+                        <!-- Top Identity & Status -->
+                        <div class="space-y-4">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-11 h-11 shrink-0 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                                        <i data-lucide="package" class="w-5 h-5"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h2 class="app-title text-lg font-black leading-tight truncate">{{ $plan->name }}</h2>
+                                        <p class="app-soft text-[11px] font-bold mt-0.5">
+                                            {{ number_format($plan->users_count ?? 0) }} {{ __('Teachers on plan') }} · {{ number_format($plan->subscriptions_count ?? 0) }} {{ __('Subscriptions') }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <span class="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold {{ $isActive ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400' }}">
+                                    {{ $isActive ? __('Active') : __('Inactive') }}
+                                </span>
+                            </div>
+
+                            @if($plan->description)
+                                <p class="app-muted text-xs leading-relaxed">{{ $plan->description }}</p>
+                            @endif
+
+                            <!-- Price Block -->
+                            <div class="rounded-2xl p-4 flex items-end justify-between gap-3"
+                                style="background: var(--surface-muted); border: 1px solid var(--border-primary);">
+                                <div>
+                                    @if($hasDiscount)
+                                        <div class="flex items-center gap-2 mb-1">
+                                            <span class="app-soft text-xs font-bold line-through" dir="ltr">{{ number_format((float) $plan->price, 0) }} EGP</span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400" dir="ltr">
+                                                -{{ rtrim(rtrim(number_format((float) $plan->discount_percentage, 2, '.', ''), '0'), '.') }}%
+                                            </span>
+                                        </div>
+                                    @endif
+                                    <div class="flex items-baseline gap-1.5" dir="ltr">
+                                        <span class="app-title text-3xl font-black">{{ number_format($finalPrice, 0) }}</span>
+                                        <span class="app-soft text-xs font-bold">EGP</span>
+                                    </div>
+                                </div>
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 whitespace-nowrap">
+                                    <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                                    <span>{{ $plan->duration_days }} {{ __('Days') }}</span>
+                                </span>
+                            </div>
+
+                            <!-- Limits & Features -->
+                            <ul class="space-y-2.5 text-xs">
+                                <li class="flex items-center justify-between gap-2">
+                                    <span class="app-muted font-medium flex items-center gap-2">
+                                        <i data-lucide="users" class="w-4 h-4 app-soft"></i>
+                                        <span>{{ __('Users') }}</span>
+                                    </span>
+                                    <span class="app-title font-black">{{ number_format($plan->max_students) }}</span>
+                                </li>
+                                <li class="flex items-center justify-between gap-2">
+                                    <span class="app-muted font-medium flex items-center gap-2">
+                                        <i data-lucide="hard-drive" class="w-4 h-4 app-soft"></i>
+                                        <span>{{ __('Storage') }}</span>
+                                    </span>
+                                    <span class="app-title font-black" dir="ltr">{{ $plan->storage_limit_gb }} GB</span>
+                                </li>
+                                @if($plan->has_protected_video)
+                                    <li class="flex items-center justify-between gap-2">
+                                        <span class="text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-2">
+                                            <i data-lucide="shield-check" class="w-4 h-4"></i>
+                                            <span>{{ __('Protected Video Enabled') }}</span>
+                                        </span>
+                                        <span class="app-title font-bold text-[11px]" dir="ltr">
+                                            {{ rtrim(rtrim(number_format((float) $plan->video_storage_gb, 1, '.', ''), '0'), '.') }}GB / {{ rtrim(rtrim(number_format((float) $plan->video_bandwidth_gb, 0, '.', ''), '0'), '.') }}GB
+                                        </span>
+                                    </li>
+                                @endif
+                            </ul>
+                        </div>
+
+                        <!-- Flexible Admin Actions -->
+                        <div class="pt-4 flex flex-wrap items-center gap-2" style="border-top: 1px solid var(--border-primary);">
+                            <a href="{{ route('admin.plans.edit', $plan) }}"
+                                class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold app-title no-underline transition-premium hover:opacity-85"
+                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); min-height: 40px;">
+                                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                                <span>{{ __('Edit') }}</span>
+                            </a>
+
+                            <form action="{{ route('admin.plans.toggle', $plan) }}" method="POST" class="flex-1">
+                                @csrf @method('PATCH')
+                                <button type="submit"
+                                    class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer transition-premium {{ $isActive ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' }}"
+                                    style="min-height: 40px;">
+                                    <i data-lucide="{{ $isActive ? 'pause-circle' : 'play-circle' }}" class="w-3.5 h-3.5"></i>
+                                    <span>{{ $isActive ? __('Deactivate') : __('Activate') }}</span>
+                                </button>
+                            </form>
+
+                            <form action="{{ route('admin.plans.duplicate', $plan) }}" method="POST">
+                                @csrf
+                                <button type="submit"
+                                    class="inline-flex items-center justify-center rounded-xl app-soft hover:text-indigo-600 cursor-pointer transition-premium"
+                                    style="background: var(--surface-muted); border: 1px solid var(--border-primary); width: 40px; height: 40px;"
+                                    title="{{ __('Duplicate') }}" aria-label="{{ __('Duplicate') }}">
+                                    <i data-lucide="copy" class="w-4 h-4"></i>
+                                </button>
+                            </form>
+
+                            @if($isProtectedFromDelete)
+                                <span class="inline-flex items-center justify-center rounded-xl app-soft opacity-40 cursor-not-allowed"
+                                    style="background: var(--surface-muted); border: 1px solid var(--border-primary); width: 40px; height: 40px;"
+                                    title="{{ __('Cannot delete a plan that has linked teachers or subscriptions. Deactivate it instead to preserve billing history.') }}">
+                                    <i data-lucide="lock" class="w-4 h-4"></i>
+                                </span>
+                            @else
+                                <form action="{{ route('admin.plans.destroy', $plan) }}" method="POST"
+                                    class="js-confirm-action"
+                                    data-confirm-message="{{ __('Are you sure?') }}">
+                                    @csrf @method('DELETE')
+                                    <button type="submit"
+                                        class="inline-flex items-center justify-center rounded-xl app-soft hover:text-rose-600 cursor-pointer transition-premium"
+                                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); width: 40px; height: 40px;"
+                                        title="{{ __('Delete') }}" aria-label="{{ __('Delete') }}">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        @if($plans->hasPages())
+            <div class="premium-card px-6 py-4">
+                {{ $plans->links() }}
+            </div>
+        @endif
     </div>
 
     <script>

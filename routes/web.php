@@ -123,6 +123,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/analytics/teachers', [\App\Http\Controllers\Admin\AnalyticsController::class, 'teachers'])->name('analytics.teachers');
             Route::resource('teachers', TeacherController::class);
             Route::resource('plans', PlanController::class)->except(['show']);
+            Route::patch('/plans/{plan}/toggle', [PlanController::class, 'toggleStatus'])->name('plans.toggle')->middleware('throttle:30,1');
+            Route::post('/plans/{plan}/duplicate', [PlanController::class, 'duplicate'])->name('plans.duplicate')->middleware('throttle:20,1');
             Route::resource('coupons', CouponController::class)->except(['show']);
             Route::resource('announcements', \App\Http\Controllers\Admin\AnnouncementController::class)->except(['show', 'create', 'edit']);
             Route::resource('tutorials', \App\Http\Controllers\Admin\SystemTutorialController::class)->except(['show']);

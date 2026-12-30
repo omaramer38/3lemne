@@ -1121,5 +1121,18 @@
     "Cannot delete a plan that has linked teachers or subscriptions. Deactivate it instead to preserve billing history.": "لا يمكن حذف خطة مرتبطة بمدرسين أو فواتير سابقة. قم بتعطيلها بدلاً من ذلك للحفاظ على السجل المالي.",
     "Plan created successfully.": "تم إنشاء الخطة بنجاح.",
     "Plan updated successfully.": "تم تحديث الخطة بنجاح.",
-    "Plan deleted successfully.": "تم حذف الخطة بنجاح."
+    "Plan deleted successfully.": "تم حذف الخطة بنجاح.",
+    "Total Plans": "إجمالي الخطط",
+    "Active Plans": "خطط نشطة",
+    "Video Plans": "خطط الفيديو المحمي",
+    "Subscribed Teachers": "مدرسون مشتركين",
+    "Plan activated successfully.": "تم تفعيل الخطة بنجاح.",
+    "Plan deactivated successfully.": "تم تعطيل الخطة بنجاح.",
+    "Plan duplicated as inactive draft.": "تم نسخ الخطة كمسودة معطّلة بنجاح.",
+    "Copy": "نسخة",
+    "Duplicate": "نسخ",
+    "Deactivate": "تعطيل",
+    "Activate": "تفعيل",
+    "Video Storage": "تخزين الفيديو",
+    "Bandwidth": "باندويدث"
 }
