@@ -1202,79 +1202,204 @@ class PlatformController extends Controller
     }
     public function subscriptions(Request $request)
     {
-        $query = Subscription::with(['user', 'plan']);
+        $methods = ['instapay', 'vodafone_cash', 'cash', 'card', 'transfer', 'manual', 'others'];
+        $statuses = ['paid', 'pending', 'failed'];
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
-            $query->whereHas('user', function($q) use ($safe) {
-                $q->where('name', 'like', "%{$safe}%")
-                  ->orWhere('email', 'like', "%{$safe}%");
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'method' => ['nullable', Rule::in($methods)],
+            'plan_id' => ['nullable', 'integer', Rule::exists('plans', 'id')],
+            'status' => ['nullable', Rule::in($statuses)],
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date', 'after_or_equal:date_from'],
+        ]);
+
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $method = $validated['method'] ?? null;
+        $planId = $validated['plan_id'] ?? null;
+        $status = $validated['status'] ?? null;
+        $dateFrom = $validated['date_from'] ?? null;
+        $dateTo = $validated['date_to'] ?? null;
+
+        $query = Subscription::query()
+            ->select([
+                'id',
+                'user_id',
+                'plan_id',
+                'amount',
+                'method',
+                'sender_reference',
+                'receipt_path',
+                'status',
+                'admin_note',
+                'started_at',
+                'ended_at',
+                'reviewed_at',
+                'created_at',
+            ])
+            ->with([
+                'user:id,name,email',
+                'plan:id,name,duration_days',
+            ]);
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $query->where(function ($outer) use ($safe) {
+                $outer->where('sender_reference', 'like', "{$safe}%")
+                    ->orWhereHas('user', function ($q) use ($safe) {
+                        $q->where('name', 'like', "%{$safe}%")
+                            ->orWhere('email', 'like', "{$safe}%");
+                    });
             });
         }
 
-        if ($request->filled('method')) {
-            $query->where('method', $request->method);
+        if ($method !== null) {
+            $query->where('method', $method);
         }
 
-        if ($request->filled('plan_id')) {
-            $query->where('plan_id', $request->plan_id);
+        if ($planId !== null) {
+            $query->where('plan_id', $planId);
         }
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
+        if ($status !== null) {
+            $query->where('status', $status);
         }
 
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
+        // Range comparisons keep MySQL/SQLite created_at indexes usable (no DATE() wrapping).
+        if ($dateFrom !== null) {
+            $query->where('created_at', '>=', \Carbon\Carbon::parse($dateFrom)->startOfDay());
         }
 
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
+        if ($dateTo !== null) {
+            $query->where('created_at', '<=', \Carbon\Carbon::parse($dateTo)->endOfDay());
         }
 
-        $subscriptions = $query->latest()->paginate(25)->withQueryString();
-        $plans = Plan::orderBy('name')->get();
-        $totalRevenue = Subscription::where('status', 'paid')->sum('amount');
-        $methods = ['instapay', 'vodafone_cash', 'cash', 'card', 'transfer', 'others'];
-        $statuses = ['paid', 'pending', 'failed'];
+        $hasFilters = $search !== '' || $method !== null || $planId !== null || $status !== null || $dateFrom !== null || $dateTo !== null;
 
-        return view('admin.platform.subscriptions', compact('subscriptions', 'plans', 'totalRevenue', 'methods', 'statuses'));
+        // Filtered revenue reflects the exact current view when filters are applied.
+        $filteredRevenue = (float) (clone $query)->where('status', 'paid')->sum('amount');
+
+        $subscriptions = $query
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(25)
+            ->withQueryString();
+
+        $plans = Cache::remember(
+            'admin:plans_filter_list',
+            300,
+            fn () => Plan::select(['id', 'name'])->orderBy('name')->get()
+        );
+
+        $overview = Cache::remember('admin:subscriptions_overview_stats:v1', 30, function () {
+            $agg = DB::table('subscriptions')
+                ->selectRaw("
+                    COALESCE(SUM(CASE WHEN status = 'paid' THEN amount ELSE 0 END), 0) as total_revenue,
+                    SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) as paid_count,
+                    SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_count,
+                    SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed_count
+                ")
+                ->first();
+
+            return [
+                'total_revenue' => (float) ($agg->total_revenue ?? 0),
+                'paid_count' => (int) ($agg->paid_count ?? 0),
+                'pending_count' => (int) ($agg->pending_count ?? 0),
+                'failed_count' => (int) ($agg->failed_count ?? 0),
+            ];
+        });
+
+        $totalRevenue = $overview['total_revenue'];
+
+        return view('admin.platform.subscriptions', compact(
+            'subscriptions',
+            'plans',
+            'totalRevenue',
+            'filteredRevenue',
+            'overview',
+            'hasFilters',
+            'methods',
+            'statuses'
+        ));
     }
 
     public function subscriptionReceipt(Subscription $subscription)
     {
         abort_unless($subscription->receipt_path, 404);
-        abort_unless(\Storage::disk('local')->exists($subscription->receipt_path), 404);
 
-        return \Storage::disk('local')->response($subscription->receipt_path);
+        $path = ltrim($subscription->receipt_path, '/');
+        if (str_contains($path, '..') || str_contains($path, "\0")) {
+            abort(400);
+        }
+
+        abort_unless(Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->response($path, basename($path), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function approveSubscription(Subscription $subscription)
     {
-        if ($subscription->status === 'paid') {
-            return back()->with('success', __('This subscription is already active.'));
+        $result = DB::transaction(function () use ($subscription) {
+            $locked = Subscription::query()
+                ->with(['plan:id,duration_days', 'user:id,plan_id,status'])
+                ->whereKey($subscription->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === 'paid') {
+                return ['ok' => false, 'message' => __('This subscription is already active.')];
+            }
+
+            if ($locked->status !== 'pending') {
+                return ['ok' => false, 'error' => __('Only pending subscriptions can be approved.')];
+            }
+
+            if (! $locked->plan || ! $locked->user) {
+                return ['ok' => false, 'error' => __('Subscription plan or user record is missing.')];
+            }
+
+            $now = \Carbon\Carbon::now();
+
+            // Extend from current active end date so renewing teachers never lose remaining paid days.
+            $activeEnd = Subscription::query()
+                ->where('user_id', $locked->user_id)
+                ->where('status', 'paid')
+                ->where('id', '!=', $locked->id)
+                ->where('ended_at', '>', $now)
+                ->max('ended_at');
+
+            $startedAt = $activeEnd ? \Carbon\Carbon::parse($activeEnd) : $now->copy();
+            $endedAt = $startedAt->copy()->addDays(max(1, (int) $locked->plan->duration_days));
+
+            $locked->update([
+                'status' => 'paid',
+                'started_at' => $startedAt,
+                'ended_at' => $endedAt,
+                'reviewed_at' => $now,
+                'reviewed_by' => auth()->id(),
+                'admin_note' => null,
+            ]);
+
+            $locked->user->update([
+                'plan_id' => $locked->plan_id,
+                'status' => 'active',
+            ]);
+
+            Cache::forget("user_subscription:{$locked->user_id}");
+            Cache::forget('admin:subscriptions_overview_stats:v1');
+
+            return ['ok' => true, 'message' => __('Subscription approved and teacher account activated.')];
+        });
+
+        if (! $result['ok']) {
+            return isset($result['error'])
+                ? back()->with('error', $result['error'])
+                : back()->with('success', $result['message']);
         }
 
-        $startedAt = now();
-        $endedAt = $startedAt->copy()->addDays($subscription->plan->duration_days);
-
-        $subscription->update([
-            'status' => 'paid',
-            'started_at' => $startedAt,
-            'ended_at' => $endedAt,
-            'reviewed_at' => now(),
-            'reviewed_by' => auth()->id(),
-            'admin_note' => null,
-        ]);
-
-        $subscription->user->update([
-            'plan_id' => $subscription->plan_id,
-            'status' => 'active',
-        ]);
-
-        \Illuminate\Support\Facades\Cache::forget("user_subscription:{$subscription->user_id}");
-
-        return back()->with('success', __('Subscription approved and teacher account activated.'));
+        return back()->with('success', $result['message']);
     }
 
     public function rejectSubscription(Request $request, Subscription $subscription)
@@ -1283,12 +1408,31 @@ class PlatformController extends Controller
             'admin_note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $subscription->update([
-            'status' => 'failed',
-            'reviewed_at' => now(),
-            'reviewed_by' => auth()->id(),
-            'admin_note' => $validated['admin_note'] ?? null,
-        ]);
+        $result = DB::transaction(function () use ($subscription, $validated) {
+            $locked = Subscription::query()
+                ->whereKey($subscription->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status !== 'pending') {
+                return ['ok' => false, 'error' => __('Only pending subscriptions can be rejected.')];
+            }
+
+            $locked->update([
+                'status' => 'failed',
+                'reviewed_at' => \Carbon\Carbon::now(),
+                'reviewed_by' => auth()->id(),
+                'admin_note' => $validated['admin_note'] ?? null,
+            ]);
+
+            Cache::forget('admin:subscriptions_overview_stats:v1');
+
+            return ['ok' => true];
+        });
+
+        if (! $result['ok']) {
+            return back()->with('error', $result['error']);
+        }
 
         return back()->with('success', __('Subscription marked as rejected.'));
     }

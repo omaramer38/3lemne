@@ -156,9 +156,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             });
 
             Route::get('/subscriptions', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptions'])->name('platform.subscriptions');
-            Route::get('/subscriptions/{subscription}/receipt', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptionReceipt'])->name('platform.subscriptions.receipt');
-            Route::post('/subscriptions/{subscription}/approve', [\App\Http\Controllers\Admin\PlatformController::class, 'approveSubscription'])->name('platform.subscriptions.approve');
-            Route::post('/subscriptions/{subscription}/reject', [\App\Http\Controllers\Admin\PlatformController::class, 'rejectSubscription'])->name('platform.subscriptions.reject');
+            Route::get('/subscriptions/{subscription}/receipt', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptionReceipt'])->name('platform.subscriptions.receipt')->middleware('throttle:30,1');
+            Route::post('/subscriptions/{subscription}/approve', [\App\Http\Controllers\Admin\PlatformController::class, 'approveSubscription'])->name('platform.subscriptions.approve')->middleware('throttle:20,1');
+            Route::post('/subscriptions/{subscription}/reject', [\App\Http\Controllers\Admin\PlatformController::class, 'rejectSubscription'])->name('platform.subscriptions.reject')->middleware('throttle:20,1');
             Route::patch('/teachers/{teacher}/toggle-status', [TeacherController::class, 'toggleStatus'])->name('teachers.toggleStatus');
             Route::patch('/teachers/{user}/locale', [TeacherController::class, 'updateLocale'])->name('teachers.updateLocale');
 
