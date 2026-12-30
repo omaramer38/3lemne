@@ -46,7 +46,8 @@ class StructuredAnswerGrader
     public static function normalize(string $value): string
     {
         $converted = str_replace(self::ARABIC_DIGITS, self::LATIN_DIGITS, trim($value));
-        $converted = preg_replace('/^\d+\s*[\)\.\-:]\s+/u', '', $converted) ?? $converted;
+        // Only strip explicit item prefixes like "1) ", "2. ", "3: " — NEVER strip "-" so "1-2" and "1 - 2" stay intact!
+        $converted = preg_replace('/^\d+\s*[\)\.\:]\s+/u', '', $converted) ?? $converted;
         $converted = preg_replace('/\s+/u', '', $converted) ?? $converted;
 
         if (preg_match('/^[a-zA-Z]$/', $converted) === 1) {

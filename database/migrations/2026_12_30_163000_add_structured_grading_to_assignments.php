@@ -11,7 +11,7 @@ return new class extends Migration
         if (Schema::hasTable('assignments')) {
             Schema::table('assignments', function (Blueprint $table) {
                 if (! Schema::hasColumn('assignments', 'grading_mode')) {
-                    $table->string('grading_mode', 20)->default('structured')->after('model_answer');
+                    $table->string('grading_mode', 20)->default('manual')->after('model_answer');
                 }
                 if (! Schema::hasColumn('assignments', 'structured_answer_key')) {
                     $table->text('structured_answer_key')->nullable()->after('grading_mode');

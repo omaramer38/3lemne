@@ -11,6 +11,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Preserve leading blank lines in structured answer keys and student answers
+        // so skipping question #1 never shifts question #2 into slot #1.
+        $middleware->trimStrings(except: [
+            'student_answers',
+            'structured_answer_key',
+        ]);
+
         $middleware->web(append: [
             \App\Http\Middleware\SecurityHeaders::class,
             \App\Http\Middleware\SetLocale::class,

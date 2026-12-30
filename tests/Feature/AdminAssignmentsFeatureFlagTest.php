@@ -175,7 +175,9 @@ it('grades decimals, preserves blank lines, preserves multi-letter unit case, an
     expect($numeric['correct'])->toBe(3);
     expect($numeric['score'])->toBe(15.0);
     expect(StructuredAnswerGrader::normalize('1-2'))->toBe('1-2');
-    expect(StructuredAnswerGrader::normalize('1- 2'))->toBe('2');
+    expect(StructuredAnswerGrader::normalize('1 - 2'))->toBe('1-2');
+    expect(StructuredAnswerGrader::normalize('1) 2'))->toBe('2');
+    expect(StructuredAnswerGrader::normalize('2. 3.14'))->toBe('3.14');
 
     // 2. Leading blank lines MUST be preserved so Q1 skipped keeps Q2 in slot #2!
     $withLeadingBlank = StructuredAnswerGrader::grade("10\n20\n30", "\n20\n30", 15.0);
