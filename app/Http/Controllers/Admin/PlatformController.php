@@ -303,7 +303,7 @@ class PlatformController extends Controller
             'subject:id,name,user_id',
             'subject.user:id,name',
             'user:id,name',
-            'questions:id,quiz_id,question_text,image_path,question_order',
+            'questions:id,quiz_id,question_text,image_path,question_order,type,points',
             'questions.options:id,quiz_question_id,option_text,is_correct',
         ]);
 
@@ -323,14 +323,93 @@ class PlatformController extends Controller
             ->get()
             ->groupBy('quiz_question_id');
 
-        $questionsData = $quiz->questions->map(function ($question) use ($optionCounts) {
+        // Essay question aggregates (counts non-empty text_response rows per question)
+        $essayQuestionIds = $quiz->questions
+            ->filter(fn ($q) => ($q->type ?? 'multiple_choice') === 'essay')
+            ->pluck('id')
+            ->all();
+
+        $essayStatsByQuestion = collect();
+        if (! empty($essayQuestionIds)) {
+            $essayStatsByQuestion = DB::table('quiz_responses')
+                ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                ->join('quiz_questions', 'quiz_questions.id', '=', 'quiz_responses.quiz_question_id')
+                ->where('quiz_attempts.quiz_id', $quiz->id)
+                ->where('quiz_attempts.status', '!=', 'absent')
+                ->whereIn('quiz_responses.quiz_question_id', $essayQuestionIds)
+                ->whereNotNull('quiz_responses.text_response')
+                ->whereRaw("TRIM(quiz_responses.text_response) != ''")
+                ->groupBy('quiz_responses.quiz_question_id')
+                ->selectRaw(
+                    'quiz_responses.quiz_question_id, '
+                    . 'COUNT(*) as total_responses, '
+                    . 'SUM(CASE WHEN quiz_responses.score IS NOT NULL AND quiz_questions.points > 0 AND quiz_responses.score >= quiz_questions.points THEN 1 ELSE 0 END) as correct_count'
+                )
+                ->get()
+                ->keyBy('quiz_question_id');
+        }
+
+        // Multi-select question exact-set matching via SQL GROUP_CONCAT (matches QuizAttempt::questionScoringResults)
+        $multiSelectCorrectSets = $quiz->questions
+            ->filter(fn ($q) => ($q->type ?? 'multiple_choice') !== 'essay' && $q->options->where('is_correct', true)->count() > 1)
+            ->mapWithKeys(fn ($q) => [
+                $q->id => $q->options->where('is_correct', true)->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->implode(','),
+            ]);
+
+        $multiSelectStats = [];
+        if ($multiSelectCorrectSets->isNotEmpty()) {
+            $isSqlite = DB::getDriverName() === 'sqlite';
+            $concatExpr = $isSqlite
+                ? 'GROUP_CONCAT(DISTINCT quiz_responses.quiz_option_id)'
+                : 'GROUP_CONCAT(DISTINCT quiz_responses.quiz_option_id ORDER BY quiz_responses.quiz_option_id ASC SEPARATOR \',\')';
+
+            $attemptSets = DB::table('quiz_responses')
+                ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+                ->where('quiz_attempts.quiz_id', $quiz->id)
+                ->where('quiz_attempts.status', '!=', 'absent')
+                ->whereIn('quiz_responses.quiz_question_id', $multiSelectCorrectSets->keys()->all())
+                ->whereNotNull('quiz_responses.quiz_option_id')
+                ->groupBy('quiz_responses.quiz_question_id', 'quiz_responses.quiz_attempt_id')
+                ->selectRaw("quiz_responses.quiz_question_id, quiz_responses.quiz_attempt_id, {$concatExpr} as selected_ids")
+                ->get();
+
+            foreach ($attemptSets as $row) {
+                $qId = (int) $row->quiz_question_id;
+                $selectedNormalized = collect(explode(',', (string) $row->selected_ids))
+                    ->filter(fn ($v) => $v !== '')
+                    ->map(fn ($v) => (int) $v)
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->implode(',');
+
+                $multiSelectStats[$qId] ??= ['total' => 0, 'correct' => 0];
+                $multiSelectStats[$qId]['total']++;
+                if ($selectedNormalized === $multiSelectCorrectSets->get($qId)) {
+                    $multiSelectStats[$qId]['correct']++;
+                }
+            }
+        }
+
+        $questionsData = $quiz->questions->map(function ($question) use ($optionCounts, $essayStatsByQuestion, $multiSelectStats, $multiSelectCorrectSets) {
+            if (($question->type ?? 'multiple_choice') === 'essay') {
+                $essayAgg = $essayStatsByQuestion->get($question->id);
+                $totalResponses = (int) ($essayAgg->total_responses ?? 0);
+                $correctCount = (int) ($essayAgg->correct_count ?? 0);
+
+                return (object) [
+                    'id' => $question->id,
+                    'text' => $question->question_text,
+                    'image_path' => $question->image_path,
+                    'correct_count' => $correctCount,
+                    'incorrect_count' => max($totalResponses - $correctCount, 0),
+                    'options_stats' => collect(),
+                    'total_responses' => $totalResponses,
+                ];
+            }
+
             $countsForQuestion = ($optionCounts->get($question->id) ?? collect())
                 ->pluck('total', 'quiz_option_id');
-
-            $totalResponses = (int) $countsForQuestion->sum();
-            $correctOptionId = $question->options->firstWhere('is_correct', true)?->id;
-            $correctCount = $correctOptionId !== null ? (int) ($countsForQuestion->get($correctOptionId) ?? 0) : 0;
-            $incorrectCount = max($totalResponses - $correctCount, 0);
 
             $optionsStats = $question->options->map(function ($option) use ($countsForQuestion) {
                 return (object) [
@@ -340,12 +419,22 @@ class PlatformController extends Controller
                 ];
             });
 
+            if ($multiSelectCorrectSets->has($question->id)) {
+                $ms = $multiSelectStats[$question->id] ?? ['total' => 0, 'correct' => 0];
+                $totalResponses = $ms['total'];
+                $correctCount = $ms['correct'];
+            } else {
+                $totalResponses = (int) $countsForQuestion->sum();
+                $correctOptionId = $question->options->firstWhere('is_correct', true)?->id;
+                $correctCount = $correctOptionId !== null ? (int) ($countsForQuestion->get($correctOptionId) ?? 0) : 0;
+            }
+
             return (object) [
                 'id' => $question->id,
                 'text' => $question->question_text,
                 'image_path' => $question->image_path,
                 'correct_count' => $correctCount,
-                'incorrect_count' => $incorrectCount,
+                'incorrect_count' => max($totalResponses - $correctCount, 0),
                 'options_stats' => $optionsStats,
                 'total_responses' => $totalResponses,
             ];

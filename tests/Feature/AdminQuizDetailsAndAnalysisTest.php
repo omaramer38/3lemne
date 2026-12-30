@@ -202,3 +202,79 @@ it('aggregates quizAnalysis counts in SQL without loading QuizResponse models in
     expect($qData->correct_count)->toBe(1);
     expect($qData->incorrect_count)->toBe(1);
 });
+
+it('handles essay text responses, multi-select exact matching, and null pending score display', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'فيزياء']);
+
+    $quiz = Quiz::create([
+        'subject_id' => $subject->id,
+        'user_id' => $teacher->id,
+        'title' => 'اختبار شامل',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'is_active' => true,
+        'total_score' => 10,
+    ]);
+
+    // Multi-select question with 2 correct options
+    $msQuestion = QuizQuestion::create([
+        'quiz_id' => $quiz->id,
+        'question_text' => 'اختر إجابتين صحيحتين',
+        'question_order' => 1,
+        'type' => 'multiple_choice',
+        'points' => 5,
+    ]);
+    $opt1 = QuizOption::create(['quiz_question_id' => $msQuestion->id, 'option_text' => 'أ', 'is_correct' => true]);
+    $opt2 = QuizOption::create(['quiz_question_id' => $msQuestion->id, 'option_text' => 'ب', 'is_correct' => true]);
+    $opt3 = QuizOption::create(['quiz_question_id' => $msQuestion->id, 'option_text' => 'ج', 'is_correct' => false]);
+
+    // Essay question
+    $essayQuestion = QuizQuestion::create([
+        'quiz_id' => $quiz->id,
+        'question_text' => 'اشرح قانون نيوتن',
+        'question_order' => 2,
+        'type' => 'essay',
+        'points' => 5,
+    ]);
+
+    $s1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب متفوق', 'phone' => '01000010001']);
+    $s2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب جزئي', 'phone' => '01000010002']);
+
+    $a1 = QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s1->id, 'started_at' => now()->subMinutes(15), 'is_completed' => true, 'status' => 'submitted', 'score' => 9.5]);
+    $a2 = QuizAttempt::create(['quiz_id' => $quiz->id, 'student_id' => $s2->id, 'started_at' => now()->subMinutes(10), 'is_completed' => true, 'status' => 'submitted', 'score' => null]);
+
+    // Student 1 selected BOTH correct options (exact match => correct!)
+    QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt1->id]);
+    QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt2->id]);
+    QuizResponse::create(['quiz_attempt_id' => $a1->id, 'quiz_question_id' => $essayQuestion->id, 'text_response' => 'إجابة كاملة', 'score' => 5]);
+
+    // Student 2 selected 1 correct + 1 wrong (NOT exact match => incorrect!)
+    QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt1->id]);
+    QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $msQuestion->id, 'quiz_option_id' => $opt3->id]);
+    QuizResponse::create(['quiz_attempt_id' => $a2->id, 'quiz_question_id' => $essayQuestion->id, 'text_response' => 'إجابة غير مصححة', 'score' => null]);
+
+    // Details page must show قيد التصحيح for null score instead of 0.00
+    $this->actingAs($admin)
+        ->get(route('admin.platform.quizzes.show', $quiz))
+        ->assertOk()
+        ->assertSee('قيد التصحيح')
+        ->assertDontSee('0.00');
+
+    // Analysis page must accurately count multi-select & essay responses
+    $analysisResponse = $this->actingAs($admin)
+        ->get(route('admin.platform.quizzes.analysis', $quiz))
+        ->assertOk();
+
+    $questionsData = $analysisResponse->viewData('questionsData')->keyBy('id');
+
+    expect($questionsData->get($msQuestion->id)->total_responses)->toBe(2);
+    expect($questionsData->get($msQuestion->id)->correct_count)->toBe(1);
+    expect($questionsData->get($msQuestion->id)->incorrect_count)->toBe(1);
+
+    expect($questionsData->get($essayQuestion->id)->total_responses)->toBe(2);
+    expect($questionsData->get($essayQuestion->id)->correct_count)->toBe(1);
+    expect($questionsData->get($essayQuestion->id)->incorrect_count)->toBe(1);
+});
