@@ -161,22 +161,61 @@ it('excludes absent attempts from engagement, respects group_quiz schedule overr
         'total_score' => 10,
     ]);
 
-    // active_now MUST include the quiz that is live via group_quiz override
+    // Expired started attempt MUST NOT count as live_attempts_count
+    $student4 = Student::create(['user_id' => $teacherA->id, 'full_name' => 'طالب 4', 'phone' => '01000000004']);
+    QuizAttempt::create([
+        'quiz_id' => $groupOverrideQuiz->id,
+        'student_id' => $student4->id,
+        'started_at' => now()->subMinutes(60), // duration is 30 min => expired!
+        'is_completed' => false,
+        'status' => 'started',
+    ]);
+
+    // Quiz with LIVE base schedule BUT ENDED group_quiz override => MUST NOT count as Live Now!
+    $baseLiveButGroupEndedQuiz = Quiz::create([
+        'subject_id' => $subjectB->id,
+        'user_id' => $teacherB->id,
+        'title' => 'اختبار مجموعته منتهية',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'is_active' => true,
+        'total_score' => 10,
+    ]);
+    $endedGroup = Group::create([
+        'subject_id' => $subjectB->id,
+        'name' => 'مجموعة منتهية',
+    ]);
+    $baseLiveButGroupEndedQuiz->groups()->attach($endedGroup->id, [
+        'start_time' => now()->subDays(3),
+        'end_time' => now()->subDays(2),
+    ]);
+
+    // active_now MUST include ONLY the quiz that is live via group_quiz override
     $activeNowResponse = $this->actingAs($admin)
         ->get(route('admin.platform.quizzes', ['date_filter' => 'active_now']))
         ->assertOk()
         ->assertSee('التكاثر في النباتات')
         ->assertDontSee('الكيمياء العضوية')
+        ->assertDontSee('اختبار مجموعته منتهية')
         ->assertSee('1 يمتحن الآن');
 
     $quizzesPaginator = $activeNowResponse->viewData('quizzes');
     $overview = $activeNowResponse->viewData('overview');
     $row = $quizzesPaginator->first();
 
-    expect((int) $row->attempts_count)->toBe(2);
+    // 1 submitted + 1 active started + 1 expired started (non-absent) => 3; ONLY 1 is currently within duration!
+    expect((int) $row->attempts_count)->toBe(3);
     expect((int) $row->live_attempts_count)->toBe(1);
     expect((bool) $row->is_live_now)->toBeTrue();
     expect($overview['live_now_count'])->toBe(1);
+
+    // ended filter MUST include the quiz whose group override ended (even though base schedule is live)
+    $this->actingAs($admin)
+        ->get(route('admin.platform.quizzes', ['date_filter' => 'ended']))
+        ->assertOk()
+        ->assertSee('اختبار مجموعته منتهية')
+        ->assertDontSee('التكاثر في النباتات');
 
     // Search by instructor name (no email needed)
     $this->actingAs($admin)
@@ -213,7 +252,7 @@ it('excludes absent attempts from engagement, respects group_quiz schedule overr
         ]);
     }
 
-    Cache::forget('admin:quizzes_overview_stats:v2');
+    Cache::forget('admin:quizzes_overview_stats:v3');
     DB::flushQueryLog();
     DB::enableQueryLog();
 
@@ -254,7 +293,7 @@ it('toggles quiz status, forces open attempts closed, and invalidates overview c
         'status' => 'started',
     ]);
 
-    Cache::put('admin:quizzes_overview_stats:v2', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
+    Cache::put('admin:quizzes_overview_stats:v3', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
 
     $this->actingAs($admin)
         ->patch(route('admin.platform.quizzes.toggle', $quiz))
@@ -263,7 +302,7 @@ it('toggles quiz status, forces open attempts closed, and invalidates overview c
     expect($quiz->fresh()->is_active)->toBeFalse();
     expect($attempt->fresh()->is_completed)->toBeTrue();
     expect($attempt->fresh()->status)->toBe('timed_out');
-    expect(Cache::has('admin:quizzes_overview_stats:v2'))->toBeFalse();
+    expect(Cache::has('admin:quizzes_overview_stats:v3'))->toBeFalse();
 });
 
 it('destroys quiz, deletes orphan question images, child rows, and flushes cache', function () {
@@ -320,7 +359,7 @@ it('destroys quiz, deletes orphan question images, child rows, and flushes cache
     ]);
 
     Cache::put($quiz->public_cache_key, 'cached', 60);
-    Cache::put('admin:quizzes_overview_stats:v2', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
+    Cache::put('admin:quizzes_overview_stats:v3', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
 
     $this->actingAs($admin)
         ->delete(route('admin.platform.quizzes.destroy', $quiz))
@@ -333,7 +372,7 @@ it('destroys quiz, deletes orphan question images, child rows, and flushes cache
     expect(DB::table('quiz_responses')->where('quiz_attempt_id', $attempt->id)->count())->toBe(0);
     Storage::disk('public')->assertMissing('quiz_questions/q1.png');
     expect(Cache::has($quiz->public_cache_key))->toBeFalse();
-    expect(Cache::has('admin:quizzes_overview_stats:v2'))->toBeFalse();
+    expect(Cache::has('admin:quizzes_overview_stats:v3'))->toBeFalse();
 });
 
 it('rolls back and re-applies both quizzes and group_quiz index migrations cleanly', function () {

@@ -42,6 +42,37 @@ class PlatformController extends Controller
         $now = \Carbon\Carbon::now();
         $nowStr = $now->toDateTimeString();
 
+        $liveNowSql = 'quizzes.is_active = 1 AND (('
+            . 'NOT EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id) '
+            . 'AND quizzes.start_time <= ? AND quizzes.end_time >= ?'
+            . ') OR EXISTS ('
+            . 'SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id '
+            . 'AND group_quiz.start_time <= ? AND group_quiz.end_time >= ?'
+            . '))';
+
+        $endedSql = '(('
+            . 'NOT EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id) '
+            . 'AND quizzes.end_time < ?'
+            . ') OR ('
+            . 'EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id) '
+            . 'AND NOT EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.end_time >= ?)'
+            . '))';
+
+        $upcomingSql = '(('
+            . 'NOT EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id) '
+            . 'AND quizzes.start_time > ?'
+            . ') OR ('
+            . 'EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id) '
+            . 'AND NOT EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.start_time <= ?)'
+            . '))';
+
+        $startedSql = '(('
+            . 'NOT EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id) '
+            . 'AND quizzes.start_time <= ?'
+            . ') OR EXISTS ('
+            . 'SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.start_time <= ?'
+            . '))';
+
         $query = Quiz::query()
             ->select([
                 'quizzes.id',
@@ -55,19 +86,8 @@ class PlatformController extends Controller
                 'quizzes.total_score',
                 'quizzes.created_at',
             ])
-            ->selectRaw(
-                'CASE WHEN quizzes.is_active = 1 AND ('
-                . '(quizzes.start_time <= ? AND quizzes.end_time >= ?) '
-                . 'OR EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.start_time <= ? AND group_quiz.end_time >= ?)'
-                . ') THEN 1 ELSE 0 END as is_live_now',
-                [$nowStr, $nowStr, $nowStr, $nowStr]
-            )
-            ->selectRaw(
-                'CASE WHEN quizzes.end_time < ? AND NOT EXISTS ('
-                . 'SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.end_time >= ?'
-                . ') THEN 1 ELSE 0 END as is_schedule_ended',
-                [$nowStr, $nowStr]
-            )
+            ->selectRaw("CASE WHEN {$liveNowSql} THEN 1 ELSE 0 END as is_live_now", [$nowStr, $nowStr, $nowStr, $nowStr])
+            ->selectRaw("CASE WHEN {$endedSql} THEN 1 ELSE 0 END as is_schedule_ended", [$nowStr, $nowStr])
             ->with([
                 'user:id,name',
                 'subject:id,name',
@@ -76,7 +96,7 @@ class PlatformController extends Controller
                 'questions',
                 'groups',
                 'attempts as attempts_count' => fn ($q) => $q->where('status', '!=', 'absent'),
-                'attempts as live_attempts_count' => fn ($q) => $q->where('is_completed', false)->where('status', 'started'),
+                'attempts as live_attempts_count' => fn ($q) => $q->live()->where('quiz_attempts.status', 'started'),
             ]);
 
         if ($search !== '') {
@@ -98,48 +118,14 @@ class PlatformController extends Controller
             $query->where('quizzes.is_active', false);
         }
 
-        if ($dateFilter !== null) {
-            if ($dateFilter === 'active_now') {
-                $query->where('quizzes.is_active', true)
-                    ->where(function ($q) use ($nowStr) {
-                        $q->where(function ($base) use ($nowStr) {
-                            $base->where('quizzes.start_time', '<=', $nowStr)
-                                ->where('quizzes.end_time', '>=', $nowStr);
-                        })->orWhereExists(function ($sub) use ($nowStr) {
-                            $sub->select(DB::raw(1))
-                                ->from('group_quiz')
-                                ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
-                                ->where('group_quiz.start_time', '<=', $nowStr)
-                                ->where('group_quiz.end_time', '>=', $nowStr);
-                        });
-                    });
-            } elseif ($dateFilter === 'upcoming') {
-                $query->where('quizzes.start_time', '>', $nowStr)
-                    ->whereNotExists(function ($sub) use ($nowStr) {
-                        $sub->select(DB::raw(1))
-                            ->from('group_quiz')
-                            ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
-                            ->where('group_quiz.start_time', '<=', $nowStr);
-                    });
-            } elseif ($dateFilter === 'started') {
-                $query->where(function ($q) use ($nowStr) {
-                    $q->where('quizzes.start_time', '<=', $nowStr)
-                        ->orWhereExists(function ($sub) use ($nowStr) {
-                            $sub->select(DB::raw(1))
-                                ->from('group_quiz')
-                                ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
-                                ->where('group_quiz.start_time', '<=', $nowStr);
-                        });
-                });
-            } elseif ($dateFilter === 'ended') {
-                $query->where('quizzes.end_time', '<', $nowStr)
-                    ->whereNotExists(function ($sub) use ($nowStr) {
-                        $sub->select(DB::raw(1))
-                            ->from('group_quiz')
-                            ->whereColumn('group_quiz.quiz_id', 'quizzes.id')
-                            ->where('group_quiz.end_time', '>=', $nowStr);
-                    });
-            }
+        if ($dateFilter === 'active_now') {
+            $query->whereRaw($liveNowSql, [$nowStr, $nowStr, $nowStr, $nowStr]);
+        } elseif ($dateFilter === 'upcoming') {
+            $query->whereRaw($upcomingSql, [$nowStr, $nowStr]);
+        } elseif ($dateFilter === 'started') {
+            $query->whereRaw($startedSql, [$nowStr, $nowStr]);
+        } elseif ($dateFilter === 'ended') {
+            $query->whereRaw($endedSql, [$nowStr, $nowStr]);
         }
 
         match ($sort) {
@@ -151,17 +137,14 @@ class PlatformController extends Controller
         $quizzes = $query->paginate(20)->withQueryString();
         $hasFilters = $search !== '' || $teacherId !== null || $status !== null || $dateFilter !== null || $sort !== 'latest';
 
-        $overview = Cache::remember('admin:quizzes_overview_stats:v2', 30, function () use ($nowStr) {
+        $overview = Cache::remember('admin:quizzes_overview_stats:v3', 30, function () use ($nowStr, $liveNowSql) {
             $agg = DB::table('quizzes')
                 ->whereNull('deleted_at')
                 ->selectRaw(
                     'COUNT(*) as total_count, '
                     . 'SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_count, '
                     . 'SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END) as inactive_count, '
-                    . 'SUM(CASE WHEN is_active = 1 AND ('
-                    . '(start_time <= ? AND end_time >= ?) '
-                    . 'OR EXISTS (SELECT 1 FROM group_quiz WHERE group_quiz.quiz_id = quizzes.id AND group_quiz.start_time <= ? AND group_quiz.end_time >= ?)'
-                    . ') THEN 1 ELSE 0 END) as live_now_count',
+                    . "SUM(CASE WHEN {$liveNowSql} THEN 1 ELSE 0 END) as live_now_count",
                     [$nowStr, $nowStr, $nowStr, $nowStr]
                 )
                 ->first();
@@ -321,6 +304,7 @@ class PlatformController extends Controller
 
         Cache::forget('admin:quizzes_overview_stats');
         Cache::forget('admin:quizzes_overview_stats:v2');
+        Cache::forget('admin:quizzes_overview_stats:v3');
 
         return back()->with('success', 'تم ' . ($isActive ? 'تفعيل' : 'إلغاء تفعيل') . ' الكويز بنجاح. ' . (!$isActive ? 'وتم إغلاق الكويز وإنهاء كافة محاولات الطلاب النشطة حالياً فوراً.' : ''));
     }
@@ -331,6 +315,7 @@ class PlatformController extends Controller
         Cache::forget($quiz->public_cache_key);
         Cache::forget('admin:quizzes_overview_stats');
         Cache::forget('admin:quizzes_overview_stats:v2');
+        Cache::forget('admin:quizzes_overview_stats:v3');
 
         return back()->with('success', 'تم تصفير جميع محاولات الكويز بنجاح.');
     }
@@ -559,6 +544,7 @@ class PlatformController extends Controller
         Cache::forget($publicCacheKey);
         Cache::forget('admin:quizzes_overview_stats');
         Cache::forget('admin:quizzes_overview_stats:v2');
+        Cache::forget('admin:quizzes_overview_stats:v3');
         if ($subjectId > 0) {
             \App\Services\StudentPortalCache::forgetSubjectQuizzes($subjectId);
         }

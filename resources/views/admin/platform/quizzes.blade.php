@@ -448,6 +448,7 @@
 
             let debounceTimer = null;
             let activeRequest = 0;
+            let abortController = null;
 
             function hideList() {
                 list.classList.add('hidden');
@@ -489,6 +490,10 @@
             }
 
             async function fetchTeachers(query) {
+                if (abortController) {
+                    abortController.abort();
+                }
+                abortController = new AbortController();
                 const requestId = ++activeRequest;
                 renderMessage(loadingText);
                 try {
@@ -498,12 +503,14 @@
                     }
                     const response = await fetch(url.toString(), {
                         headers: { 'Accept': 'application/json' },
+                        signal: abortController.signal,
                     });
                     if (!response.ok || requestId !== activeRequest) return;
                     const payload = await response.json();
                     if (requestId !== activeRequest) return;
                     renderTeachers(payload.data || []);
-                } catch (_err) {
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
                     if (requestId === activeRequest) hideList();
                 }
             }
