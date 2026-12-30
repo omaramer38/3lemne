@@ -418,6 +418,99 @@ class PlatformController extends Controller
         return back()->with('success', __('Assignments access settings updated successfully.'));
     }
 
+    /**
+     * Stream an anonymized CSV dataset of assignments & submissions for future ML/AI model training.
+     * Uses chunkById(200) so memory stays constant even with hundreds of thousands of rows.
+     * Excludes student PII (names, phones, emails).
+     */
+    public function exportAssignmentsDataset()
+    {
+        $filename = 'assignments-training-dataset-' . \Carbon\Carbon::now()->format('Y-m-d') . '.csv';
+
+        $sanitizeCsvCell = static function (mixed $value): string {
+            $str = (string) ($value ?? '');
+            if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'" . $str;
+            }
+
+            return $str;
+        };
+
+        return response()->streamDownload(function () use ($sanitizeCsvCell) {
+            $out = fopen('php://output', 'w');
+            // UTF-8 BOM so Excel displays Arabic cleanly
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, [
+                'assignment_id',
+                'assignment_title',
+                'subject_name',
+                'grading_mode',
+                'total_points',
+                'question_attachment_path',
+                'model_answer',
+                'structured_answer_key',
+                'submission_id',
+                'submission_status',
+                'student_answers',
+                'submission_file_path',
+                'score',
+                'is_manually_graded',
+                'teacher_feedback',
+                'submitted_at',
+                'graded_at',
+            ]);
+
+            \App\Models\AssignmentSubmission::query()
+                ->select([
+                    'id',
+                    'assignment_id',
+                    'status',
+                    'student_answers',
+                    'file_path',
+                    'is_file_deleted',
+                    'score',
+                    'is_manually_graded',
+                    'teacher_feedback',
+                    'submitted_at',
+                    'graded_at',
+                ])
+                ->with([
+                    'assignment:id,subject_id,title,grading_mode,total_points,attachment_path,model_answer,structured_answer_key',
+                    'assignment.subject:id,name',
+                ])
+                ->chunkById(200, function ($submissions) use ($out, $sanitizeCsvCell) {
+                    foreach ($submissions as $sub) {
+                        $assignment = $sub->assignment;
+                        fputcsv($out, [
+                            $assignment?->id ?? '',
+                            $sanitizeCsvCell($assignment?->title),
+                            $sanitizeCsvCell($assignment?->subject?->name),
+                            $sanitizeCsvCell($assignment?->grading_mode),
+                            $assignment?->total_points ?? '',
+                            $sanitizeCsvCell($assignment?->attachment_path),
+                            $sanitizeCsvCell($assignment?->model_answer),
+                            $sanitizeCsvCell($assignment?->structured_answer_key),
+                            $sub->id,
+                            $sanitizeCsvCell($sub->status),
+                            $sanitizeCsvCell($sub->student_answers),
+                            $sanitizeCsvCell($sub->is_file_deleted ? '' : $sub->file_path),
+                            $sub->score ?? '',
+                            $sub->is_manually_graded ? '1' : '0',
+                            $sanitizeCsvCell($sub->teacher_feedback),
+                            $sub->submitted_at?->toDateTimeString() ?? '',
+                            $sub->graded_at?->toDateTimeString() ?? '',
+                        ]);
+                    }
+                });
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function quizAnalysis(Quiz $quiz)
     {
         $quiz->load([

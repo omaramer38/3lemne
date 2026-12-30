@@ -20,6 +20,14 @@
                 <h1 class="app-title text-2xl sm:text-3xl font-bold tracking-tight">{{ __('Assignments & Homework Hub') }}</h1>
                 <p class="app-muted text-sm mt-1">{{ __('Global monitoring of homework assignments, AI grading, and student submissions.') }}</p>
             </div>
+            <div class="shrink-0">
+                <a href="{{ \Illuminate\Support\Facades\Route::has('admin.platform.assignments.export') ? route('admin.platform.assignments.export') : url('/admin/assignments/export-dataset') }}"
+                    class="inline-flex items-center justify-center gap-2 rounded-xl px-5 text-xs sm:text-sm font-bold no-underline transition-premium hover:opacity-90 whitespace-nowrap"
+                    style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; padding-inline: 1.25rem;">
+                    <i data-lucide="download" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                    <span>{{ __('Export Training Dataset (CSV)') }}</span>
+                </a>
+            </div>
         </div>
 
         <!-- KPI Strip -->

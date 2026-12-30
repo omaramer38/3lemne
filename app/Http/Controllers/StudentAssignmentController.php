@@ -91,24 +91,62 @@ class StudentAssignmentController extends Controller
         $allowedExts = $assignment->allowedExtensions();
         $extsString = implode(',', $allowedExts);
         $maxBytes = $assignment->max_file_size_mb * 1024; // KB for Laravel validation
+        $isStructured = ($assignment->grading_mode ?? 'manual') === 'structured'
+            && trim((string) ($assignment->structured_answer_key ?? '')) !== '';
 
-        $request->validate([
-            'submission_file' => "required|file|mimes:{$extsString}|max:{$maxBytes}",
-        ], [
+        $rules = $isStructured
+            ? [
+                'student_answers' => 'required|string|max:5000',
+                'submission_file' => "nullable|file|mimes:{$extsString}|max:{$maxBytes}",
+            ]
+            : [
+                'student_answers' => 'nullable|string|max:5000',
+                'submission_file' => "required|file|mimes:{$extsString}|max:{$maxBytes}",
+            ];
+
+        $request->validate($rules, [
+            'student_answers.required' => __('يرجى كتابة إجاباتك قبل التسليم.'),
             'submission_file.required' => __('يرجى اختيار ملف الواجب لرفعه.'),
             'submission_file.mimes'    => __('نوع الملف غير مدعوم. الصيغ المسموحة: ') . $assignment->allowed_file_types,
             'submission_file.max'      => __('حجم الملف يتجاوز الحد الأقصى المسموح به (') . $assignment->max_file_size_mb . __(' ميجابايت).'),
         ]);
 
-        $file = $request->file('submission_file');
-        $origName = $file->getClientOriginalName();
-        $extension = strtolower($file->getClientOriginalExtension());
-        $sizeKb = (int) round($file->getSize() / 1024);
-
         $existing = $assignment->submissions()->where('student_id', $student->id)->first();
         $oldPath = $existing?->file_path;
 
-        $path = $file->store("assignments/{$assignment->id}/submissions/{$student->id}", 'public');
+        $path = $oldPath;
+        $origName = $existing?->original_filename;
+        $extension = $existing?->file_type;
+        $sizeKb = $existing?->file_size_kb;
+        $isFileDeleted = $existing?->is_file_deleted ?? false;
+
+        if ($request->hasFile('submission_file')) {
+            $file = $request->file('submission_file');
+            $origName = $file->getClientOriginalName();
+            $extension = strtolower($file->getClientOriginalExtension());
+            $sizeKb = (int) round($file->getSize() / 1024);
+            $path = $file->store("assignments/{$assignment->id}/submissions/{$student->id}", 'public');
+            $isFileDeleted = false;
+        }
+
+        $now = now();
+        $studentAnswers = $request->input('student_answers');
+        $status = 'submitted';
+        $score = null;
+        $structuredResult = null;
+        $gradedAt = null;
+
+        if ($isStructured) {
+            $gradeResult = \App\Services\StructuredAnswerGrader::grade(
+                $assignment->structured_answer_key,
+                $studentAnswers,
+                (float) $assignment->total_points
+            );
+            $structuredResult = $gradeResult;
+            $score = $gradeResult['score'];
+            $status = 'graded';
+            $gradedAt = $now;
+        }
 
         AssignmentSubmission::updateOrCreate(
             [
@@ -120,13 +158,15 @@ class StudentAssignmentController extends Controller
                 'original_filename'  => $origName,
                 'file_type'          => $extension,
                 'file_size_kb'       => $sizeKb,
-                'is_file_deleted'    => false,
-                'submitted_at'       => now(),
-                'status'             => 'submitted',
-                'score'              => null,
+                'student_answers'    => $studentAnswers,
+                'structured_result'  => $structuredResult,
+                'is_file_deleted'    => $isFileDeleted,
+                'submitted_at'       => $now,
+                'status'             => $status,
+                'score'              => $score,
                 'ai_feedback'        => null,
                 'teacher_feedback'   => null,
-                'graded_at'          => null,
+                'graded_at'          => $gradedAt,
                 'is_manually_graded' => false,
             ]
         );
@@ -135,9 +175,15 @@ class StudentAssignmentController extends Controller
             Storage::disk('public')->delete($oldPath);
         }
 
-        // Batch grading is triggered by the teacher after collecting submissions (saves AI tokens & server load)
+        $message = $isStructured
+            ? __('تم تسليم الواجب وتصحيحه تلقائياً بنجاح! درجتك: :score / :total', [
+                'score' => $score,
+                'total' => (float) $assignment->total_points,
+            ])
+            : __('تم تسليم الواجب بنجاح! سيتم مراجعته وتصحيحه من قِبل المعلم.');
+
         return redirect()->route('student.assignments.show', [$subject, $assignment])
-            ->with('success', __('تم تسليم الواجب بنجاح! سيتم مراجعته وتصحيحه من قِبل المعلم.'));
+            ->with('success', $message);
     }
 
     /**

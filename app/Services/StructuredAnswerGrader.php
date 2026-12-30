@@ -4,7 +4,7 @@ namespace App\Services;
 
 /**
  * Zero-cost, deterministic pure-PHP grader for structured assignment answer keys.
- * Supports numeric lists (1, 2, 3), letters (a, b, c), and value+unit tokens (34n, 53s, 54ms).
+ * Supports decimals (3.14), numeric lists (1, 2, 3), letters (a, b, c), and value+unit tokens (34N, 53s, 54ms).
  */
 class StructuredAnswerGrader
 {
@@ -12,7 +12,9 @@ class StructuredAnswerGrader
     private const LATIN_DIGITS  = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
     /**
-     * Parse newline-separated answer lines into a clean indexed array.
+     * Parse newline-separated answer lines while PRESERVING internal blank lines
+     * so skipping question #2 never shifts question #3 into slot #2.
+     * Only leading/trailing completely empty lines are trimmed.
      *
      * @return array<int, string>
      */
@@ -23,32 +25,40 @@ class StructuredAnswerGrader
         }
 
         $lines = preg_split('/\r\n|\r|\n/', $raw) ?: [];
-        $result = [];
+        $lines = array_map('trim', $lines);
 
-        foreach ($lines as $line) {
-            $trimmed = trim($line);
-            if ($trimmed === '') {
-                continue;
-            }
-            $result[] = $trimmed;
+        // Trim only trailing empty lines so positional alignment is preserved.
+        while (! empty($lines) && end($lines) === '') {
+            array_pop($lines);
         }
 
-        return $result;
+        // Trim only leading empty lines if present.
+        while (! empty($lines) && reset($lines) === '') {
+            array_shift($lines);
+        }
+
+        return array_values($lines);
     }
 
     /**
-     * Normalize a single answer token for forgiving exact matching:
+     * Normalize a single answer token:
      * - Arabic/Persian digits -> Latin digits
-     * - Strip optional leading item numbering like "1)" or "2." or "3-"
-     * - Lowercase + strip all spaces so "34 N" == "34n" == "34N"
+     * - Strip optional leading item numbering ONLY when clearly delimited (e.g. "1) 3.14", "2. 3.14", "3- a")
+     *   NEVER corrupt decimals like "3.14"!
+     * - Remove whitespace so "34 ms" == "34ms"
+     * - Case-fold single-letter MCQ choices (a/A -> a), while preserving unit case (54ms != 54Ms).
      */
     public static function normalize(string $value): string
     {
         $converted = str_replace(self::ARABIC_DIGITS, self::LATIN_DIGITS, trim($value));
-        $converted = preg_replace('/^\d+\s*[\)\.\-:]\s*/u', '', $converted) ?? $converted;
-        $converted = mb_strtolower($converted, 'UTF-8');
+        $converted = preg_replace('/^\d+\s*(?:[\)\-:]\s*|\.\s+)/u', '', $converted) ?? $converted;
+        $converted = preg_replace('/\s+/u', '', $converted) ?? $converted;
 
-        return preg_replace('/\s+/u', '', $converted) ?? $converted;
+        if (preg_match('/^[a-zA-Z]$/', $converted) === 1) {
+            return strtolower($converted);
+        }
+
+        return $converted;
     }
 
     /**
@@ -76,7 +86,9 @@ class StructuredAnswerGrader
 
         foreach ($expectedLines as $idx => $expectedRaw) {
             $submittedRaw = $submittedLines[$idx] ?? '';
-            $isCorrect = $submittedRaw !== '' && self::normalize($submittedRaw) === self::normalize($expectedRaw);
+            $isCorrect = $expectedRaw !== ''
+                && $submittedRaw !== ''
+                && self::normalize($submittedRaw) === self::normalize($expectedRaw);
 
             if ($isCorrect) {
                 $correct++;

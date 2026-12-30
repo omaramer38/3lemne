@@ -132,6 +132,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/quizzes/teachers-search', [\App\Http\Controllers\Admin\PlatformController::class, 'searchQuizTeachers'])->name('platform.quizzes.teachers-search')->middleware('throttle:60,1');
             Route::get('/assignments', [\App\Http\Controllers\Admin\PlatformController::class, 'assignments'])->name('platform.assignments');
             Route::post('/assignments/access-settings', [\App\Http\Controllers\Admin\PlatformController::class, 'updateAssignmentsAccess'])->name('platform.assignments.access')->middleware('throttle:20,1');
+            Route::get('/assignments/export-dataset', [\App\Http\Controllers\Admin\PlatformController::class, 'exportAssignmentsDataset'])->name('platform.assignments.export')->middleware('throttle:10,1');
             Route::get('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizDetails'])->name('platform.quizzes.show');
             Route::get('/quizzes/{quiz}/analysis', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAnalysis'])->name('platform.quizzes.analysis');
             Route::get('/quizzes/{quiz}/attempts/{attempt}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAttemptDetails'])->name('platform.quizzes.attempts.show');

@@ -164,24 +164,88 @@ it('validates filters, avoids N+1 and unbounded teacher queries on admin assignm
     expect($queryCount)->toBeLessThanOrEqual(10);
 });
 
-it('grades numeric, Arabic-digit, letter, and value+unit structured answers with zero AI cost', function () {
-    // 1. Numeric with Arabic digits & numbering prefix
-    $numeric = StructuredAnswerGrader::grade("1\n2\n3", "1) ١\n2. 2\n3- ٣", 15.0);
+it('defaults assignments access mode to disabled (fail-closed)', function () {
+    expect(AssignmentsAccessService::mode())->toBe('disabled');
+});
+
+it('grades decimals, preserves blank lines, preserves multi-letter unit case, and handles Arabic digits', function () {
+    // 1. Numeric with Arabic digits, decimals (3.14 MUST stay 3.14!), & numbering prefix
+    $numeric = StructuredAnswerGrader::grade("1\n3.14\n3", "1) ١\n2. 3.14\n3- ٣", 15.0);
     expect($numeric['total'])->toBe(3);
     expect($numeric['correct'])->toBe(3);
     expect($numeric['score'])->toBe(15.0);
 
-    // 2. Letters case-insensitive
+    // 2. Internal blank lines MUST NOT shift Q3 into Q2's slot!
+    $withBlank = StructuredAnswerGrader::grade("10\n20\n30", "10\n\n30", 15.0);
+    expect($withBlank['total'])->toBe(3);
+    expect($withBlank['correct'])->toBe(2);
+    expect($withBlank['details'][0]['is_correct'])->toBeTrue();
+    expect($withBlank['details'][1]['is_correct'])->toBeFalse();
+    expect($withBlank['details'][2]['is_correct'])->toBeTrue();
+    expect($withBlank['score'])->toBe(10.0);
+
+    // 3. Single-letter MCQ choices are case-insensitive
     $letters = StructuredAnswerGrader::grade("a\nb\nc", "A\nB\nd", 9.0);
     expect($letters['total'])->toBe(3);
     expect($letters['correct'])->toBe(2);
     expect($letters['score'])->toBe(6.0);
 
-    // 3. Value + unit with flexible spacing & uppercase
-    $units = StructuredAnswerGrader::grade("34n\n53s\n54ms", "34 N\n53 S\n54 MS", 12.0);
+    // 4. Multi-letter scientific units preserve case (54ms != 54Ms)
+    $units = StructuredAnswerGrader::grade("34N\n53s\n54ms", "34 N\n53 s\n54Ms", 12.0);
     expect($units['total'])->toBe(3);
-    expect($units['correct'])->toBe(3);
-    expect($units['score'])->toBe(12.0);
+    expect($units['correct'])->toBe(2);
+    expect($units['details'][2]['is_correct'])->toBeFalse();
+    expect($units['score'])->toBe(8.0);
+});
+
+it('streams anonymized ML training dataset CSV and forbids non-admin export', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'فيزياء']);
+    $student = \App\Models\Student::create([
+        'user_id' => $teacher->id,
+        'full_name' => 'اسم سري لا يجب تصديره',
+        'phone' => '01098765432',
+    ]);
+
+    $assignment = Assignment::create([
+        'user_id' => $teacher->id,
+        'subject_id' => $subject->id,
+        'title' => 'واجب تدريب',
+        'grading_mode' => 'structured',
+        'structured_answer_key' => "3.14\n54ms",
+        'model_answer' => 'حل نموذجي',
+        'start_time' => now()->subHour(),
+        'due_time' => now()->addDay(),
+        'total_points' => 10,
+        'is_active' => true,
+    ]);
+
+    \App\Models\AssignmentSubmission::create([
+        'assignment_id' => $assignment->id,
+        'student_id' => $student->id,
+        'student_answers' => "3.14\n54ms",
+        'score' => 10,
+        'status' => 'graded',
+        'submitted_at' => now(),
+        'graded_at' => now(),
+    ]);
+
+    $this->actingAs($teacher)
+        ->get(route('admin.platform.assignments.export'))
+        ->assertForbidden();
+
+    $response = $this->actingAs($admin)
+        ->get(route('admin.platform.assignments.export'))
+        ->assertOk();
+
+    $csv = $response->streamedContent();
+    expect($csv)->toContain('assignment_id,assignment_title,subject_name');
+    expect($csv)->toContain('حل نموذجي');
+    expect($csv)->toContain('3.14');
+    // PII MUST NOT be exported!
+    expect($csv)->not->toContain('اسم سري لا يجب تصديره');
+    expect($csv)->not->toContain('01098765432');
 });
 
 it('rolls back and re-applies structured grading migration cleanly', function () {

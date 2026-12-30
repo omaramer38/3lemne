@@ -26,9 +26,10 @@ class AssignmentsAccessService
 
     public static function mode(): string
     {
-        $mode = (string) Setting::get(self::SETTING_MODE, self::MODE_ENABLED);
+        // Fail-closed by default so assignments stay off until admin enables globally or selects pilot teachers.
+        $mode = (string) Setting::get(self::SETTING_MODE, self::MODE_DISABLED);
 
-        return in_array($mode, self::MODES, true) ? $mode : self::MODE_ENABLED;
+        return in_array($mode, self::MODES, true) ? $mode : self::MODE_DISABLED;
     }
 
     /**

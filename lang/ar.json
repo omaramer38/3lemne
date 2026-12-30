@@ -1094,5 +1094,6 @@
     "AI Grading": "تصحيح AI",
     "Submissions (Graded / Total)": "التسليمات (مصحح / إجمالي)",
     "Closed": "مغلقة",
-    "No assignments found.": "لا توجد واجبات مطابقة."
+    "No assignments found.": "لا توجد واجبات مطابقة.",
+    "Export Training Dataset (CSV)": "تصدير بيانات التدريب (CSV)"
 }
