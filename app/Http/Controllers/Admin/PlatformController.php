@@ -22,38 +22,104 @@ class PlatformController extends Controller
 {
     public function quizzes(Request $request)
     {
-        $query = Quiz::with(['subject.user'])->withCount(['attempts', 'questions']);
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'teacher_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('users', 'id')->where('role', 'teacher'),
+            ],
+            'status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'date_filter' => ['nullable', Rule::in(['active_now', 'upcoming', 'started', 'ended'])],
+        ]);
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
-            $query->where('title', 'like', "%{$safe}%");
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $teacherId = $validated['teacher_id'] ?? null;
+        $status = $validated['status'] ?? null;
+        $dateFilter = $validated['date_filter'] ?? null;
+
+        $query = Quiz::query()
+            ->select(['id', 'subject_id', 'user_id', 'title', 'start_time', 'end_time', 'is_active', 'created_at'])
+            ->with([
+                'user:id,name,email',
+                'subject:id,name',
+            ])
+            ->withCount(['attempts', 'questions']);
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $isEmailQuery = str_contains($search, '@');
+
+            $query->where(function ($q) use ($safe, $isEmailQuery) {
+                if ($isEmailQuery) {
+                    $q->whereHas('user', fn ($uq) => $uq->where('email', 'like', "{$safe}%"));
+                } else {
+                    $q->where('title', 'like', "%{$safe}%")
+                        ->orWhereHas('user', function ($uq) use ($safe) {
+                            $uq->where('name', 'like', "%{$safe}%")
+                                ->orWhere('email', 'like', "{$safe}%");
+                        });
+                }
+            });
         }
 
-        if ($request->filled('teacher_id')) {
-            $query->where('user_id', $request->teacher_id);
+        if ($teacherId !== null) {
+            $query->where('user_id', $teacherId);
         }
 
-        if ($request->filled('status')) {
-            $query->where('is_active', $request->status == 'active');
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'inactive') {
+            $query->where('is_active', false);
         }
 
-        // Date filter
-        if ($request->filled('date_filter')) {
-            $now = now();
-            if ($request->date_filter === 'active_now') {
-                $query->where('start_time', '<=', $now)
-                      ->where('end_time', '>=', $now);
-            } elseif ($request->date_filter === 'upcoming') {
+        if ($dateFilter !== null) {
+            $now = \Carbon\Carbon::now();
+            if ($dateFilter === 'active_now') {
+                $query->where('is_active', true)
+                    ->where('start_time', '<=', $now)
+                    ->where('end_time', '>=', $now);
+            } elseif ($dateFilter === 'upcoming') {
                 $query->where('start_time', '>', $now);
-            } elseif ($request->date_filter === 'started') {
+            } elseif ($dateFilter === 'started') {
                 $query->where('start_time', '<=', $now);
+            } elseif ($dateFilter === 'ended') {
+                $query->where('end_time', '<', $now);
             }
         }
 
-        $quizzes = $query->latest()->paginate(20)->withQueryString();
-        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
+        $quizzes = $query->latest('created_at')->paginate(20)->withQueryString();
+        $hasFilters = $search !== '' || $teacherId !== null || $status !== null || $dateFilter !== null;
 
-        return view('admin.platform.quizzes', compact('quizzes', 'teachers'));
+        $overview = Cache::remember('admin:quizzes_overview_stats', 30, function () {
+            $now = \Carbon\Carbon::now()->toDateTimeString();
+            $agg = DB::table('quizzes')
+                ->whereNull('deleted_at')
+                ->selectRaw(
+                    'COUNT(*) as total_count, '
+                    . 'SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_count, '
+                    . 'SUM(CASE WHEN is_active = 1 AND start_time <= ? AND end_time >= ? THEN 1 ELSE 0 END) as live_now_count',
+                    [$now, $now]
+                )
+                ->first();
+
+            return [
+                'total_count' => (int) ($agg->total_count ?? 0),
+                'active_count' => (int) ($agg->active_count ?? 0),
+                'live_now_count' => (int) ($agg->live_now_count ?? 0),
+            ];
+        });
+
+        $teachers = Cache::remember(
+            'admin:teachers_filter_list',
+            300,
+            fn () => User::where('role', 'teacher')
+                ->select(['id', 'name'])
+                ->orderBy('name')
+                ->get()
+        );
+
+        return view('admin.platform.quizzes', compact('quizzes', 'teachers', 'overview', 'hasFilters'));
     }
 
     public function quizDetails(Quiz $quiz)
@@ -147,17 +213,24 @@ class PlatformController extends Controller
         $quiz->update(['is_active' => $isActive]);
 
         if (!$isActive) {
-            // Force submit all incomplete attempts
-            $incompleteAttempts = $quiz->attempts()->where('is_completed', false)->get();
-            foreach ($incompleteAttempts as $attempt) {
-                $attempt->update([
-                    'score'        => $attempt->calculateScore(),
-                    'is_completed' => true,
-                    'submitted_at' => now(),
-                    'status'       => 'timed_out',
-                ]);
-            }
+            // Force submit all incomplete attempts in bounded chunks to avoid memory spikes
+            $now = \Carbon\Carbon::now();
+            $quiz->attempts()
+                ->where('is_completed', false)
+                ->with('quiz:id,total_score')
+                ->chunkById(100, function ($attempts) use ($now) {
+                    foreach ($attempts as $attempt) {
+                        $attempt->update([
+                            'score'        => $attempt->calculateScore(),
+                            'is_completed' => true,
+                            'submitted_at' => $now,
+                            'status'       => 'timed_out',
+                        ]);
+                    }
+                });
         }
+
+        Cache::forget('admin:quizzes_overview_stats');
 
         return back()->with('success', 'تم ' . ($isActive ? 'تفعيل' : 'إلغاء تفعيل') . ' الكويز بنجاح. ' . (!$isActive ? 'وتم إغلاق الكويز وإنهاء كافة محاولات الطلاب النشطة حالياً فوراً.' : ''));
     }
@@ -165,7 +238,9 @@ class PlatformController extends Controller
     public function resetQuizAttempts(Quiz $quiz)
     {
         $quiz->attempts()->delete();
-        \Cache::forget($quiz->public_cache_key);
+        Cache::forget($quiz->public_cache_key);
+        Cache::forget('admin:quizzes_overview_stats');
+
         return back()->with('success', 'تم تصفير جميع محاولات الكويز بنجاح.');
     }
 
@@ -349,18 +424,53 @@ class PlatformController extends Controller
 
     public function destroyQuiz(Quiz $quiz)
     {
-        \Illuminate\Support\Facades\DB::transaction(function () use ($quiz) {
-            $attemptIds = $quiz->attempts()->pluck('id');
-            \Illuminate\Support\Facades\DB::table('quiz_responses')
-                ->whereIn('quiz_attempt_id', $attemptIds)->delete();
-            $quiz->attempts()->delete();
+        $imagePaths = $quiz->questions()
+            ->whereNotNull('image_path')
+            ->where('image_path', '!=', '')
+            ->pluck('image_path')
+            ->filter(fn ($path) => is_string($path) && ! preg_match('~^https?://~i', $path))
+            ->map(fn ($path) => ltrim($path, '/'))
+            ->values()
+            ->all();
+
+        $publicCacheKey = $quiz->public_cache_key;
+        $subjectId = (int) $quiz->subject_id;
+        $quizId = (int) $quiz->id;
+
+        DB::transaction(function () use ($quiz, $quizId) {
+            DB::table('quiz_responses')
+                ->whereIn('quiz_attempt_id', function ($sub) use ($quizId) {
+                    $sub->select('id')
+                        ->from('quiz_attempts')
+                        ->where('quiz_id', $quizId);
+                })
+                ->delete();
+
+            DB::table('quiz_attempts')->where('quiz_id', $quizId)->delete();
             $quiz->groups()->detach();
-            $questionIds = $quiz->questions()->pluck('id');
-            \Illuminate\Support\Facades\DB::table('quiz_options')
-                ->whereIn('quiz_question_id', $questionIds)->delete();
-            $quiz->questions()->delete();
+
+            DB::table('quiz_options')
+                ->whereIn('quiz_question_id', function ($sub) use ($quizId) {
+                    $sub->select('id')
+                        ->from('quiz_questions')
+                        ->where('quiz_id', $quizId);
+                })
+                ->delete();
+
+            DB::table('quiz_questions')->where('quiz_id', $quizId)->delete();
             $quiz->forceDelete();
         });
+
+        if (! empty($imagePaths)) {
+            Storage::disk('public')->delete($imagePaths);
+        }
+
+        Cache::forget($publicCacheKey);
+        Cache::forget('admin:quizzes_overview_stats');
+        if ($subjectId > 0) {
+            \App\Services\StudentPortalCache::forgetSubjectQuizzes($subjectId);
+        }
+
         return back()->with('success', 'تم حذف الكويز نهائياً من المنصة.');
     }
 

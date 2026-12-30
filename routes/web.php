@@ -133,9 +133,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizDetails'])->name('platform.quizzes.show');
             Route::get('/quizzes/{quiz}/analysis', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAnalysis'])->name('platform.quizzes.analysis');
             Route::get('/quizzes/{quiz}/attempts/{attempt}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAttemptDetails'])->name('platform.quizzes.attempts.show');
-            Route::patch('/quizzes/{quiz}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleQuizStatus'])->name('platform.quizzes.toggle');
-            Route::post('/quizzes/{quiz}/reset', [\App\Http\Controllers\Admin\PlatformController::class, 'resetQuizAttempts'])->name('platform.quizzes.reset');
-            Route::delete('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyQuiz'])->name('platform.quizzes.destroy');
+            Route::patch('/quizzes/{quiz}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleQuizStatus'])->name('platform.quizzes.toggle')->middleware('throttle:30,1');
+            Route::post('/quizzes/{quiz}/reset', [\App\Http\Controllers\Admin\PlatformController::class, 'resetQuizAttempts'])->name('platform.quizzes.reset')->middleware('throttle:15,1');
+            Route::delete('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyQuiz'])->name('platform.quizzes.destroy')->middleware('throttle:20,1');
             Route::get('/materials', [\App\Http\Controllers\Admin\PlatformController::class, 'materials'])->name('platform.materials');
             Route::get('/materials/{material}/preview', [\App\Http\Controllers\Admin\PlatformController::class, 'previewMaterial'])->name('platform.materials.preview');
             Route::patch('/materials/{material}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleMaterialStatus'])->name('platform.materials.toggle');
