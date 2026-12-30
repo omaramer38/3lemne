@@ -62,6 +62,11 @@ class Plan extends Model
         return $this->hasMany(User::class);
     }
 
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(Subscription::class);
+    }
+
     public function getFinalPriceAttribute(): int
     {
         if ($this->discount_percentage <= 0) {

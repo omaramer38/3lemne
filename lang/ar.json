@@ -1113,5 +1113,13 @@
     "Only pending subscriptions can be approved.": "يمكن تفعيل الاشتراكات قيد المراجعة فقط.",
     "Only pending subscriptions can be rejected.": "يمكن رفض الاشتراكات قيد المراجعة فقط.",
     "Subscription plan or user record is missing.": "بيانات الخطة أو المدرس غير متوفرة.",
-    "Teacher name, email, or reference...": "ابحث باسم المدرس أو البريد أو رقم التحويل..."
+    "Teacher name, email, or reference...": "ابحث باسم المدرس أو البريد أو رقم التحويل...",
+    "System Limits": "حدود الخطة",
+    "Protected Video Enabled": "فيديو محمي مفعّل",
+    "Teachers on plan": "مدرسين على الخطة",
+    "Subscriptions": "اشتراكات",
+    "Cannot delete a plan that has linked teachers or subscriptions. Deactivate it instead to preserve billing history.": "لا يمكن حذف خطة مرتبطة بمدرسين أو فواتير سابقة. قم بتعطيلها بدلاً من ذلك للحفاظ على السجل المالي.",
+    "Plan created successfully.": "تم إنشاء الخطة بنجاح.",
+    "Plan updated successfully.": "تم تحديث الخطة بنجاح.",
+    "Plan deleted successfully.": "تم حذف الخطة بنجاح."
 }

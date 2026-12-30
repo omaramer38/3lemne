@@ -5,13 +5,19 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class PlanController extends Controller
 {
     public function index()
     {
-        $plans = Plan::withCount('users')->latest()->paginate(15);
+        $plans = Plan::query()
+            ->withCount(['users', 'subscriptions'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(15);
 
         return view('admin.plans.index', compact('plans'));
     }
@@ -26,9 +32,10 @@ class PlanController extends Controller
     public function store(Request $request)
     {
         Plan::create($this->validatePlan($request));
+        Cache::forget('admin:plans_filter_list');
 
         return redirect()->route('admin.plans.index')
-            ->with('success', 'Plan created successfully.');
+            ->with('success', __('Plan created successfully.'));
     }
 
     public function edit(Plan $plan)
@@ -39,41 +46,55 @@ class PlanController extends Controller
     public function update(Request $request, Plan $plan)
     {
         $plan->update($this->validatePlan($request));
+        Cache::forget('admin:plans_filter_list');
 
         return redirect()->route('admin.plans.index')
-            ->with('success', 'Plan updated successfully.');
+            ->with('success', __('Plan updated successfully.'));
     }
 
     public function destroy(Plan $plan)
     {
-        \Illuminate\Support\Facades\DB::transaction(function () use ($plan) {
-            // Detach teachers from this plan (set plan_id to null)
-            $plan->users()->update(['plan_id' => null]);
-            // Delete subscriptions referencing this plan
-            \Illuminate\Support\Facades\DB::table('subscriptions')
-                ->where('plan_id', $plan->id)->delete();
-            // Delete the plan
-            $plan->delete();
+        $result = DB::transaction(function () use ($plan) {
+            $locked = Plan::query()->whereKey($plan->id)->lockForUpdate()->firstOrFail();
+
+            $hasUsers = $locked->users()->exists();
+            $hasSubscriptions = DB::table('subscriptions')
+                ->where('plan_id', $locked->id)
+                ->exists();
+
+            if ($hasUsers || $hasSubscriptions) {
+                return false;
+            }
+
+            $locked->delete();
+            Cache::forget('admin:plans_filter_list');
+
+            return true;
         });
 
+        if (! $result) {
+            return redirect()->route('admin.plans.index')
+                ->with('error', __('Cannot delete a plan that has linked teachers or subscriptions. Deactivate it instead to preserve billing history.'));
+        }
+
         return redirect()->route('admin.plans.index')
-            ->with('success', 'Plan deleted successfully.');
+            ->with('success', __('Plan deleted successfully.'));
     }
 
     private function validatePlan(Request $request): array
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'max_students' => ['required', 'integer', 'min:0'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'max_students' => ['required', 'integer', 'min:0', 'max:1000000'],
             'storage_limit_gb' => ['required', 'numeric', 'min:0.1', 'max:1000'],
             'has_protected_video' => ['nullable', 'boolean'],
             'video_storage_gb' => ['nullable', 'numeric', 'min:0', 'max:5000'],
             'video_bandwidth_gb' => ['nullable', 'numeric', 'min:0', 'max:50000'],
             'max_video_views_per_student' => ['nullable', 'integer', 'min:0', 'max:100'],
-            'price' => ['required', 'integer', 'min:0'],
+            'price' => ['required', 'integer', 'min:0', 'max:1000000'],
             'discount_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'duration_days' => ['required', 'integer', 'min:1'],
+            'duration_days' => ['required', 'integer', 'min:1', 'max:3650'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
         ]);
 
