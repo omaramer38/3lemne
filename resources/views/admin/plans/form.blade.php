@@ -83,7 +83,7 @@
                                 ? $plan->storage_limit_gb
                                 : 1;
                         @endphp
-                        <input type="number" name="storage_limit_gb" id="storage_limit_gb" min="0.1" max="1000" step="0.01" dir="ltr"
+                        <input type="number" name="storage_limit_gb" id="storage_limit_gb" min="0.1" max="1000" step="any" dir="ltr"
                             value="{{ old('storage_limit_gb', $defaultStorageGb) }}"
                             class="w-full rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                             style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px;"
@@ -164,7 +164,7 @@
                         <div id="bunny-quota-fields" class="grid grid-cols-1 gap-4 md:grid-cols-3" style="{{ $videoEnabled ? '' : 'display: none;' }}">
                             <div>
                                 <label for="video_storage_gb" class="app-title mb-1 block text-xs font-bold">{{ __('كوتا تخزين الفيديوهات (GB)') }}</label>
-                                <input type="number" name="video_storage_gb" id="video_storage_gb" min="0" max="5000" step="0.5" dir="ltr"
+                                <input type="number" name="video_storage_gb" id="video_storage_gb" min="0" max="5000" step="any" dir="ltr"
                                     value="{{ old('video_storage_gb', $plan->video_storage_gb ?? 0) }}"
                                     class="w-full rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                                     style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px;">
@@ -173,7 +173,7 @@
                             </div>
                             <div>
                                 <label for="video_bandwidth_gb" class="app-title mb-1 block text-xs font-bold">{{ __('كوتا المشاهدة الشهرية (GB)') }}</label>
-                                <input type="number" name="video_bandwidth_gb" id="video_bandwidth_gb" min="0" max="50000" step="1" dir="ltr"
+                                <input type="number" name="video_bandwidth_gb" id="video_bandwidth_gb" min="0" max="50000" step="any" dir="ltr"
                                     value="{{ old('video_bandwidth_gb', $plan->video_bandwidth_gb ?? 0) }}"
                                     class="w-full rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                                     style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 46px;">
@@ -193,16 +193,16 @@
                     </div>
                 </div>
 
-                <div class="pt-4 flex flex-wrap gap-3" style="border-top: 1px solid var(--border-primary);">
+                <div class="pt-5 flex flex-wrap items-center gap-3" style="border-top: 1px solid var(--border-primary);">
                     <button type="submit"
-                        class="inline-flex items-center justify-center gap-2 rounded-xl px-7 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer"
-                        style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 46px;">
+                        class="rounded-xl text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
+                        style="display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 46px; padding: 0 2rem; border: none;">
                         <i data-lucide="save" class="w-4 h-4"></i>
                         <span>{{ $plan->exists ? __('حفظ تعديلات الباقة') : __('إنشاء الباقة') }}</span>
                     </button>
                     <a href="{{ route('admin.plans.index') }}"
-                        class="inline-flex items-center justify-center rounded-xl px-6 text-sm font-bold app-title no-underline transition-premium hover:opacity-85"
-                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); min-height: 46px;">
+                        class="rounded-xl text-sm font-bold app-title no-underline transition-premium hover:opacity-85 whitespace-nowrap"
+                        style="display: inline-flex; align-items: center; justify-content: center; background: var(--surface-muted); border: 1px solid var(--border-primary); min-height: 46px; padding: 0 1.5rem;">
                         {{ __('إلغاء') }}
                     </a>
                 </div>
