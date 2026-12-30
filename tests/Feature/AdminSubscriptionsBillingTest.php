@@ -271,3 +271,21 @@ it('auto-syncs user.plan_id in CheckSubscription when a queued renewal becomes a
 
     expect((int) $teacher->fresh()->plan_id)->toBe((int) $newPlan->id);
 });
+
+it('never returns or caches a future paid subscription before started_at', function () {
+    $plan = createBillingPlan('Future Plan', 30, 1000);
+    $teacher = User::factory()->create(['role' => 'teacher', 'status' => 'active', 'plan_id' => $plan->id]);
+
+    Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 1000,
+        'method' => 'instapay',
+        'status' => 'paid',
+        'started_at' => now()->addDays(5),
+        'ended_at' => now()->addDays(35),
+    ]);
+
+    expect(Subscription::resolveActiveForUser($teacher))->toBeNull();
+    expect(Cache::has("user_subscription:{$teacher->id}"))->toBeFalse();
+});

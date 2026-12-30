@@ -19,11 +19,69 @@ class Subscription extends Model
             }
             Cache::forget('admin_pending_subscriptions_count');
             Cache::forget('admin_teachers_directory_overview');
+            Cache::forget('admin:subscriptions_overview_stats:v2');
         };
 
         static::saved($forget);
         static::deleted($forget);
         static::restored($forget);
+    }
+
+    /**
+     * Resolve and cache the user's CURRENTLY active paid subscription (with plan).
+     * Never returns a future subscription (started_at > now) and caps TTL to ended_at
+     * so queued renewals transition immediately with zero stale cache window.
+     */
+    public static function resolveActiveForUser(User $user): ?self
+    {
+        $cacheKey = "user_subscription:{$user->id}";
+        $now = \Carbon\Carbon::now();
+
+        $cached = Cache::get($cacheKey);
+        if ($cached instanceof self) {
+            $stillValid = $cached->status === 'paid'
+                && (! $cached->started_at || $cached->started_at->lte($now))
+                && (! $cached->ended_at || $cached->ended_at->gt($now));
+
+            if ($stillValid) {
+                if (! $cached->relationLoaded('plan')) {
+                    $cached->load('plan');
+                }
+                return $cached;
+            }
+
+            Cache::forget($cacheKey);
+        }
+
+        $active = $user->subscriptions()
+            ->with('plan')
+            ->where('status', 'paid')
+            ->where(function ($q) use ($now) {
+                $q->whereNull('started_at')->orWhere('started_at', '<=', $now);
+            })
+            ->where(function ($q) use ($now) {
+                $q->whereNull('ended_at')->orWhere('ended_at', '>', $now);
+            })
+            ->orderBy('started_at')
+            ->orderBy('id')
+            ->first();
+
+        if (! $active) {
+            Cache::forget($cacheKey);
+            return null;
+        }
+
+        $maxTtlSeconds = 600; // 10 minutes
+        if ($active->ended_at) {
+            $secondsLeft = max(1, (int) $now->diffInSeconds($active->ended_at, false));
+            $ttlSeconds = min($maxTtlSeconds, $secondsLeft);
+        } else {
+            $ttlSeconds = $maxTtlSeconds;
+        }
+
+        Cache::put($cacheKey, $active, $now->copy()->addSeconds($ttlSeconds));
+
+        return $active;
     }
 
     protected $fillable = [

@@ -45,48 +45,10 @@ class CheckSubscription
                     : 'Please choose a subscription plan to use the platform.');
             }
 
-            // 3. Pick the currently active paid subscription (with plan) — cached per user for 10 minutes.
-            // Falls back to the latest ended paid subscription only for expiration messaging.
-            $now = \Carbon\Carbon::now();
-            $subscription = Cache::remember(
-                "user_subscription:{$user->id}",
-                $now->copy()->addMinutes(10),
-                function () use ($user, $now) {
-                    $active = $user->subscriptions()
-                        ->with('plan')
-                        ->where('status', 'paid')
-                        ->where(function ($q) use ($now) {
-                            $q->whereNull('started_at')->orWhere('started_at', '<=', $now);
-                        })
-                        ->where(function ($q) use ($now) {
-                            $q->whereNull('ended_at')->orWhere('ended_at', '>', $now);
-                        })
-                        ->orderBy('started_at')
-                        ->orderBy('id')
-                        ->first();
+            // 3. Resolve currently active paid subscription (never returns future rows; TTL capped to ended_at).
+            $subscription = \App\Models\Subscription::resolveActiveForUser($user);
 
-                    if ($active) {
-                        return $active;
-                    }
-
-                    return $user->subscriptions()
-                        ->with('plan')
-                        ->where('status', 'paid')
-                        ->orderByDesc('ended_at')
-                        ->orderByDesc('id')
-                        ->first();
-                }
-            );
-
-            if ($subscription && ! $subscription->relationLoaded('plan')) {
-                $subscription->load('plan');
-                Cache::put("user_subscription:{$user->id}", $subscription, $now->copy()->addMinutes(10));
-            }
-
-            if (!$subscription || ($subscription->ended_at && $subscription->ended_at->isPast())) {
-                // Invalidate cache immediately so renewal is reflected without waiting
-                Cache::forget("user_subscription:{$user->id}");
-
+            if (! $subscription) {
                 return $this->redirectWithWarning($request, 'ar' === app()->getLocale()
                     ? 'اشتراكك انتهى. من فضلك قم بتجديد الاشتراك للوصول إلى لوحة التحكم.'
                     : 'Your subscription has expired. Please renew to access your dashboard.');
@@ -95,7 +57,6 @@ class CheckSubscription
             // Auto-sync user.plan_id when a queued renewal becomes the active subscription.
             if ($subscription->plan_id && (int) $user->plan_id !== (int) $subscription->plan_id) {
                 $user->update(['plan_id' => $subscription->plan_id]);
-                Cache::forget("user_subscription:{$user->id}");
             }
         }
 

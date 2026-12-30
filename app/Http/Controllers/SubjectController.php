@@ -125,21 +125,8 @@ class SubjectController extends Controller
         $activeQuizzes = $liveStats['activeQuizzes'];
         $liveStudentsCount = $liveStats['liveStudentsCount'];
 
-        // Reuse the cached subscription (with eager-loaded plan) populated by CheckSubscription middleware
-        $subscription = Cache::remember(
-            "user_subscription:{$user->id}",
-            now()->addMinutes(10),
-            fn () => $user->subscriptions()
-                ->with('plan')
-                ->where('status', 'paid')
-                ->latest()
-                ->first()
-        );
-
-        if ($subscription && ! $subscription->relationLoaded('plan')) {
-            $subscription->load('plan');
-            Cache::put("user_subscription:{$user->id}", $subscription, now()->addMinutes(10));
-        }
+        // Reuse the single-source-of-truth active subscription resolver (never caches future subscriptions)
+        $subscription = \App\Models\Subscription::resolveActiveForUser($user);
 
         // Shared cache key across all teachers (no per-user cache bloat on shared hosting)
         $latestTutorial = SystemTutorial::latestForUser($user->id);
