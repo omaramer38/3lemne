@@ -69,13 +69,14 @@
                         <label for="quiz-search" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Search Assessments') }}</label>
                         <input type="hidden" name="teacher_id" id="teacher-id-input" value="{{ $selectedTeacher?->id }}">
                         <div class="relative">
-                            <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none app-soft" style="inset-inline-start: 0.875rem;">
+                            <div class="pointer-events-none app-soft"
+                                style="position: absolute; top: 50%; transform: translateY(-50%); inset-inline-start: 0.875rem; display: flex; align-items: center;">
                                 <i data-lucide="search" class="w-4 h-4"></i>
                             </div>
                             <input id="quiz-search" type="text" name="search" autocomplete="off"
                                 value="{{ request('search') }}" maxlength="255"
                                 class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 2.6rem; padding-inline-end: 1rem;"
+                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; padding-inline-start: 2.75rem !important; padding-inline-end: 1rem !important;"
                                 placeholder="{{ __('Search title or teacher name...') }}">
                         </div>
                         <ul id="teacher-results-list"

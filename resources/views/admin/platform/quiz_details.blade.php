@@ -145,7 +145,7 @@
                         <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
                             aria-label="{{ __('Search student name or phone...') }}"
                             class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                            style="width: 100%; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 2.6rem; padding-inline-end: 1rem;"
+                            style="width: 100%; background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; height: 44px; line-height: 1.5; padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; padding-inline-start: 2.75rem !important; padding-inline-end: 1rem !important;"
                             placeholder="{{ __('Search student name or phone...') }}">
                     </div>
 
@@ -203,10 +203,16 @@
                                 <td class="px-6 py-4 font-mono text-xs app-muted" dir="ltr">{{ $attempt->student?->phone ?? '—' }}</td>
                                 <td class="px-6 py-4 text-center" dir="ltr">
                                     @if($attempt->is_completed && in_array($attempt->status, ['submitted', 'timed_out'], true))
-                                        <span class="text-base font-black {{ $isPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
-                                            {{ number_format((float) ($attempt->score ?? 0), 2) }}
-                                        </span>
-                                        <span class="text-xs app-soft font-bold">/ {{ $formattedMaxScore }}</span>
+                                        @if($attempt->score === null)
+                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                                                {{ __('Pending Grading') }}
+                                            </span>
+                                        @else
+                                            <span class="text-base font-black {{ $isPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
+                                                {{ number_format((float) $attempt->score, 2) }}
+                                            </span>
+                                            <span class="text-xs app-soft font-bold">/ {{ $formattedMaxScore }}</span>
+                                        @endif
                                     @elseif($attempt->status === 'absent')
                                         <span class="text-xs font-bold text-rose-500">—</span>
                                     @else
