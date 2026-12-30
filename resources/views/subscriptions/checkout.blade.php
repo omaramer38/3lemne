@@ -5,8 +5,8 @@
         $isAr = app()->getLocale() === 'ar';
         $t = fn (string $en, string $ar) => $isAr ? $ar : $en;
         $basePrice = (int) $plan->price;
-        $planDiscount = (int) round($basePrice * ((float) $plan->discount_percentage / 100));
-        $priceAfterPlanDiscount = $basePrice - $planDiscount;
+        $priceAfterPlanDiscount = $plan->final_price;
+        $planDiscount = max(0, $basePrice - $priceAfterPlanDiscount);
         $selectedMethod = old('payment_method', 'instapay');
     @endphp
     <main class="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
