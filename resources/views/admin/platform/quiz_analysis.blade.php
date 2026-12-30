@@ -10,7 +10,7 @@
             </a>
             <div>
                 <h1 class="text-3xl font-black text-slate-800 tracking-tight">{{ $quiz->title }} - {{ __('Question Analysis') }}</h1>
-                <p class="text-slate-500 font-medium">{{ __('By Teacher:') }} <span class="text-blue-600">{{ $quiz->subject->user->name }}</span> | {{ __('Subject:') }} {{ $quiz->subject->name }}</p>
+                <p class="text-slate-500 font-medium">{{ __('By Teacher:') }} <span class="text-blue-600">{{ $quiz->subject?->user?->name ?? $quiz->user?->name ?? 'N/A' }}</span> | {{ __('Subject:') }} {{ $quiz->subject?->name ?? '—' }}</p>
             </div>
         </div>
     </div>

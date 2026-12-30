@@ -1,135 +1,262 @@
 @extends('layouts.admin')
 
 @section('content')
-<div class="space-y-8">
-    <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-        <div class="flex items-center gap-4">
-            <a href="{{ route('admin.platform.quizzes') }}" class="p-3 bg-white border border-slate-100 rounded-2xl text-slate-400 hover:text-blue-600 transition shadow-sm">
-                <i data-lucide="arrow-right" class="w-5 h-5"></i>
-            </a>
-            <div>
-                <h1 class="text-3xl font-black text-slate-800 tracking-tight">{{ $quiz->title }}</h1>
-                <p class="text-slate-500 font-medium">{{ __('By Teacher:') }} <span class="text-blue-600">{{ $quiz->subject->user->name }}</span> | {{ __('Subject:') }} {{ $quiz->subject->name }}</p>
-            </div>
-        </div>
-        
-        <div class="flex items-center gap-3">
-             <form action="{{ route('admin.platform.quizzes.toggle', $quiz) }}" method="POST">
-                @csrf @method('PATCH')
-                <button type="submit" class="px-6 py-3 rounded-2xl font-bold shadow-lg transition flex items-center gap-2
-                    {{ $quiz->is_active ? 'bg-rose-500 text-white hover:bg-rose-600 shadow-rose-500/20' : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-emerald-500/20' }}">
-                    <i data-lucide="{{ $quiz->is_active ? 'pause' : 'play' }}" class="w-5 h-5"></i>
-                    {{ $quiz->is_active ? __('Disable Student Access') : __('Enable Student Access') }}
-                </button>
-            </form>
-        </div>
-    </div>
+    @php
+        $teacher = $quiz->subject?->user ?? $quiz->user;
+        $statusLabels = [
+            'submitted' => ['label' => __('Submitted'), 'class' => 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'],
+            'timed_out' => ['label' => __('Timed Out'), 'class' => 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'],
+            'started' => ['label' => __('In Progress'), 'class' => 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300'],
+            'absent' => ['label' => __('Absent'), 'class' => 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'],
+        ];
+        $formattedMaxScore = $maxScore > 0 ? rtrim(rtrim(number_format($maxScore, 2, '.', ''), '0'), '.') : '—';
+    @endphp
 
-    <!-- Navigation Tabs -->
-    <div class="flex justify-center">
-        <nav class="flex gap-1 bg-white p-1.5 rounded-[1.5rem] border border-slate-100 shadow-sm">
-            <a href="{{ route('admin.platform.quizzes.show', $quiz) }}" 
-               class="px-6 py-2.5 rounded-xl text-sm font-bold transition {{ Route::is('admin.platform.quizzes.show') ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-slate-600' }}">
-                {{ __('Student Results') }}
-            </a>
-            <a href="{{ route('admin.platform.quizzes.analysis', $quiz) }}" 
-               class="px-6 py-2.5 rounded-xl text-sm font-bold transition {{ Route::is('admin.platform.quizzes.analysis') ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-slate-600' }}">
-                {{ __('Question Analysis') }}
-            </a>
-        </nav>
-    </div>
-
-    <!-- Stats Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-            <p class="text-slate-400 text-xs font-bold uppercase mb-2">{{ __('Total Attempts') }}</p>
-            <div class="flex items-end gap-2">
-                <span class="text-3xl font-black text-slate-800">{{ $stats['total'] }}</span>
-                <span class="text-sm text-slate-400 mb-1">{{ __('Student') }}</span>
-            </div>
-        </div>
-        <div class="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-            <p class="text-slate-400 text-xs font-bold uppercase mb-2">{{ __('Completed') }}</p>
-            <div class="flex items-end gap-2">
-                <span class="text-3xl font-black text-emerald-600">{{ $stats['completed'] }}</span>
-                <span class="text-sm text-slate-400 mb-1">{{ __('Student') }}</span>
-            </div>
-        </div>
-        <div class="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-            <p class="text-slate-400 text-xs font-bold uppercase mb-2">{{ __('Average Score') }}</p>
-            <div class="flex items-end gap-2">
-                <span class="text-3xl font-black text-blue-600">{{ round($stats['avg_score'], 1) }}</span>
-                <span class="text-sm text-slate-400 mb-1">/ {{ $quiz->questions->count() }}</span>
-            </div>
-        </div>
-    </div>
-
-    <!-- Attempts Table -->
-    <div class="bg-white rounded-[2.5rem] border border-slate-100 shadow-xl overflow-hidden">
-        <div class="p-8 border-b border-slate-50 flex items-center justify-between">
-            <h2 class="text-xl font-black text-slate-800">{{ __('Student Participation Log') }}</h2>
-            <form action="{{ route('admin.platform.quizzes.reset', $quiz) }}" method="POST" onsubmit="return confirm('{{ __('Reset all?') }}')">
-                @csrf
-                <button type="submit" class="text-amber-600 text-sm font-bold hover:underline">{{ __('Reset all attempts') }}</button>
-            </form>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-right">
-                <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-500 border-b border-slate-100 dark:border-slate-800">
-                    <tr>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Student') }}</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider">{{ __('Mobile') }}</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Score') }}</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Status') }}</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Entry Date') }}</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-wider text-center">{{ __('Action') }}</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-50">
-                    @foreach($attempts as $attempt)
-                    <tr class="hover:bg-slate-50/50 transition">
-                        <td class="px-8 py-5">
-                            <div class="font-bold text-slate-800">{{ $attempt->student->full_name }}</div>
-                        </td>
-                        <td class="px-8 py-5 font-mono text-xs text-slate-500">{{ $attempt->student->phone }}</td>
-                        <td class="px-8 py-5 text-center">
-                            @if($attempt->is_completed)
-                                <span class="text-lg font-black {{ $attempt->score >= ($quiz->questions->count() / 2) ? 'text-emerald-600' : 'text-rose-600' }}">
-                                    {{ $attempt->score }}
-                                </span>
-                                <span class="text-xs text-slate-400">/ {{ $quiz->questions->count() }}</span>
-                            @else
-                                <span class="text-slate-300 font-bold italic text-xs">{{ __('Solving...') }}</span>
-                            @endif
-                        </td>
-                        <td class="px-8 py-5 text-center">
-                            <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase
-                                {{ $attempt->status == 'completed' || $attempt->status == 'submitted' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700' }}">
-                                {{ $attempt->status }}
+    <div class="space-y-6 animate-in fade-in duration-500">
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div class="flex items-start gap-3.5 min-w-0">
+                <a href="{{ route('admin.platform.quizzes') }}"
+                    class="p-3 rounded-2xl app-soft hover:text-indigo-600 transition-premium shrink-0"
+                    style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary);"
+                    title="{{ __('Back') }}" aria-label="{{ __('Back') }}">
+                    <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                </a>
+                <div class="min-w-0">
+                    <h1 class="app-title text-2xl sm:text-3xl font-black tracking-tight truncate">{{ $quiz->title }}</h1>
+                    <div class="flex flex-wrap items-center gap-2 mt-1 text-xs sm:text-sm app-muted font-medium">
+                        <span>{{ __('By Teacher:') }}</span>
+                        @if($teacher)
+                            <a href="{{ route('admin.teachers.show', $teacher) }}" class="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
+                                {{ $teacher->name }}
+                            </a>
+                        @else
+                            <span class="font-bold">N/A</span>
+                        @endif
+                        <span>·</span>
+                        <span>{{ __('Subject:') }} <strong class="app-title">{{ $quiz->subject?->name ?? '—' }}</strong></span>
+                        <span>·</span>
+                        <span>{{ $quiz->duration_minutes }} {{ __('min') }}</span>
+                        <span>·</span>
+                        <span>{{ $quiz->questions_count }} {{ __('Question') }}</span>
+                        @if($quiz->groups_count > 0)
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
+                                {{ __('Custom Groups') }} ({{ $quiz->groups_count }})
                             </span>
-                        </td>
-                        <td class="px-8 py-5 text-center text-xs text-slate-400 font-bold">
-                            {{ $attempt->started_at->format('Y-m-d H:i') }}
-                        </td>
-                        <td class="px-8 py-5 text-center">
-                            @if($attempt->is_completed)
-                                <a href="{{ route('admin.platform.quizzes.attempts.show', [$quiz, $attempt]) }}" 
-                                   class="p-2 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition inline-block" title="{{ __('View Answers') }}">
-                                    <i data-lucide="eye" class="w-4 h-4"></i>
-                                </a>
-                            @else
-                                -
-                            @endif
-                        </td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
+                        @endif
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <form action="{{ route('admin.platform.quizzes.toggle', $quiz) }}" method="POST"
+                    class="{{ $quiz->is_active ? 'js-confirm-action' : '' }}"
+                    @if($quiz->is_active) data-confirm-message="{{ __('Are you sure you want to disable this quiz and immediately end all active student attempts?') }}" @endif>
+                    @csrf @method('PATCH')
+                    <button type="submit"
+                        class="px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-premium flex items-center gap-2 cursor-pointer text-white {{ $quiz->is_active ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' }}">
+                        <i data-lucide="{{ $quiz->is_active ? 'pause' : 'play' }}" class="w-4 h-4"></i>
+                        <span>{{ $quiz->is_active ? __('Disable Student Access') : __('Enable Student Access') }}</span>
+                    </button>
+                </form>
+            </div>
         </div>
-        <div class="p-8 border-t border-slate-50">
-            {{ $attempts->links() }}
+
+        <!-- Navigation Tabs -->
+        <div class="flex justify-center">
+            <nav class="flex gap-1 p-1.5 rounded-2xl premium-card">
+                <a href="{{ route('admin.platform.quizzes.show', $quiz) }}"
+                    class="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-premium no-underline {{ Route::is('admin.platform.quizzes.show') ? 'bg-indigo-600 text-white shadow-md' : 'app-soft hover:opacity-80' }}">
+                    {{ __('Student Results') }}
+                </a>
+                <a href="{{ route('admin.platform.quizzes.analysis', $quiz) }}"
+                    class="px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-premium no-underline {{ Route::is('admin.platform.quizzes.analysis') ? 'bg-indigo-600 text-white shadow-md' : 'app-soft hover:opacity-80' }}">
+                    {{ __('Question Analysis') }}
+                </a>
+            </nav>
+        </div>
+
+        <!-- SaaS Admin KPI Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Total Attempts') }}</p>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span class="app-title text-2xl font-black">{{ number_format($stats['total']) }}</span>
+                    <span class="app-soft text-xs font-bold">{{ __('Attempt') }}</span>
+                </div>
+            </div>
+
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Unique Students') }}</p>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span class="app-title text-2xl font-black">{{ number_format($stats['unique_students']) }}</span>
+                    <span class="app-soft text-xs font-bold">{{ __('Student') }}</span>
+                </div>
+            </div>
+
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Live Now') }}</p>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span class="text-2xl font-black text-indigo-600 dark:text-indigo-400">{{ number_format($stats['live_now']) }}</span>
+                    <span class="app-soft text-xs font-bold">{{ __('Student') }}</span>
+                </div>
+            </div>
+
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Completed') }}</p>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span class="text-2xl font-black text-emerald-600 dark:text-emerald-400">{{ number_format($stats['completed']) }}</span>
+                    <span class="app-soft text-xs font-bold">{{ __('Attempt') }}</span>
+                </div>
+            </div>
+
+            <div class="premium-card p-4">
+                <p class="app-soft text-[11px] font-bold">{{ __('Average Score') }}</p>
+                <div class="flex items-baseline gap-1 mt-1" dir="ltr">
+                    <span class="text-2xl font-black text-blue-600 dark:text-blue-400">{{ $stats['completed'] > 0 ? number_format($stats['avg_score'], 1) : '—' }}</span>
+                    <span class="app-soft text-xs font-bold">/ {{ $formattedMaxScore }}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Attempts Table Card -->
+        <div class="premium-card overflow-hidden">
+            <div class="p-4 sm:p-6 space-y-4" style="border-bottom: 1px solid var(--border-primary);">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <h2 class="app-title text-lg font-black">{{ __('Student Participation Log') }}</h2>
+                    <form action="{{ route('admin.platform.quizzes.reset', $quiz) }}" method="POST"
+                        class="js-confirm-action"
+                        data-confirm-message="{{ __('Are you sure you want to reset all attempts for this quiz? This cannot be undone.') }}">
+                        @csrf
+                        <button type="submit" class="text-amber-600 dark:text-amber-400 text-xs sm:text-sm font-bold hover:underline cursor-pointer">
+                            {{ __('Reset all attempts') }}
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Server-side Search & Status Filter -->
+                <form action="{{ route('admin.platform.quizzes.show', $quiz) }}" method="GET" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                    <div class="relative flex-1 min-w-0">
+                        <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none app-soft" style="inset-inline-start: 0.875rem;">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                        </div>
+                        <input type="text" name="search" value="{{ request('search') }}" maxlength="255"
+                            aria-label="{{ __('Search student name or phone...') }}"
+                            class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                            style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 2.6rem; padding-inline-end: 1rem;"
+                            placeholder="{{ __('Search student name or phone...') }}">
+                    </div>
+
+                    <select name="status" aria-label="{{ __('Status') }}"
+                        class="w-full sm:w-48 rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding: 0.5rem 0.875rem;">
+                        <option value="">{{ __('All Statuses') }}</option>
+                        <option value="submitted" @selected(request('status') === 'submitted')>{{ __('Submitted') }}</option>
+                        <option value="timed_out" @selected(request('status') === 'timed_out')>{{ __('Timed Out') }}</option>
+                        <option value="started" @selected(request('status') === 'started')>{{ __('In Progress') }}</option>
+                        <option value="absent" @selected(request('status') === 'absent')>{{ __('Absent') }} ({{ number_format($stats['absent_count']) }})</option>
+                    </select>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="submit"
+                            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white shadow-md transition-premium hover:opacity-95 cursor-pointer whitespace-nowrap"
+                            style="background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%); min-height: 44px;">
+                            <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                            <span>{{ __('Filter') }}</span>
+                        </button>
+                        @if($hasFilters)
+                            <a href="{{ route('admin.platform.quizzes.show', $quiz) }}"
+                                title="{{ __('Clear Filters') }}" aria-label="{{ __('Clear Filters') }}"
+                                class="inline-flex items-center justify-center rounded-xl transition-premium hover:opacity-90 shrink-0"
+                                style="background: var(--danger-soft); border: 1px solid color-mix(in srgb, #f43f5e 25%, transparent); color: #e11d48; width: 44px; height: 44px;">
+                                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                            </a>
+                        @endif
+                    </div>
+                </form>
+            </div>
+
+            <div class="overflow-x-auto w-full">
+                <table class="min-w-[780px] w-full text-start border-collapse">
+                    <thead style="background: var(--surface-muted); border-bottom: 1px solid var(--border-primary);">
+                        <tr>
+                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-start">{{ __('Student') }}</th>
+                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-start">{{ __('Mobile') }}</th>
+                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-center">{{ __('Score') }}</th>
+                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-center">{{ __('Status') }}</th>
+                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-center">{{ __('Entry Date') }}</th>
+                            <th class="app-soft px-6 py-3.5 text-[11px] font-bold text-center">{{ __('Action') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                        @forelse($attempts as $attempt)
+                            @php
+                                $statusMeta = $statusLabels[$attempt->status] ?? ['label' => $attempt->status, 'class' => 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'];
+                                $isPassed = $maxScore > 0 && $attempt->score !== null && (float) $attempt->score >= ($maxScore / 2);
+                            @endphp
+                            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-premium">
+                                <td class="px-6 py-4">
+                                    <div class="app-title text-sm font-bold">{{ $attempt->student?->full_name ?? __('Deleted Student') }}</div>
+                                </td>
+                                <td class="px-6 py-4 font-mono text-xs app-muted" dir="ltr">{{ $attempt->student?->phone ?? '—' }}</td>
+                                <td class="px-6 py-4 text-center" dir="ltr">
+                                    @if($attempt->is_completed && in_array($attempt->status, ['submitted', 'timed_out'], true))
+                                        <span class="text-base font-black {{ $isPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' }}">
+                                            {{ number_format((float) ($attempt->score ?? 0), 2) }}
+                                        </span>
+                                        <span class="text-xs app-soft font-bold">/ {{ $formattedMaxScore }}</span>
+                                    @elseif($attempt->status === 'absent')
+                                        <span class="text-xs font-bold text-rose-500">—</span>
+                                    @else
+                                        <span class="app-soft font-bold italic text-xs">{{ __('Solving...') }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-6 py-4 text-center">
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold {{ $statusMeta['class'] }}">
+                                        {{ $statusMeta['label'] }}
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4 text-center text-xs app-muted font-bold whitespace-nowrap">
+                                    {{ $attempt->started_at?->translatedFormat('d M Y · H:i') ?? '—' }}
+                                </td>
+                                <td class="px-6 py-4 text-center">
+                                    @if($attempt->is_completed && $attempt->status !== 'absent')
+                                        <a href="{{ route('admin.platform.quizzes.attempts.show', [$quiz, $attempt]) }}"
+                                            class="p-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl hover:opacity-85 transition-premium inline-flex items-center justify-center"
+                                            title="{{ __('View Answers') }}" aria-label="{{ __('View Answers') }}">
+                                            <i data-lucide="eye" class="w-4 h-4"></i>
+                                        </a>
+                                    @else
+                                        <span class="app-soft">—</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6" class="app-soft px-6 py-12 text-center text-sm font-bold">
+                                    {{ __('No attempts found.') }}
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            @if($attempts->hasPages())
+                <div class="px-6 py-4" style="border-top: 1px solid var(--border-primary);">
+                    {{ $attempts->links() }}
+                </div>
+            @endif
         </div>
     </div>
-</div>
+
+    <script>
+        document.querySelectorAll('.js-confirm-action').forEach((form) => {
+            form.addEventListener('submit', (event) => {
+                if (!window.confirm(form.dataset.confirmMessage || '')) {
+                    event.preventDefault();
+                }
+            });
+        });
+    </script>
 @endsection

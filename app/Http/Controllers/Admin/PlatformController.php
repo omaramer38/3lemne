@@ -194,22 +194,85 @@ class PlatformController extends Controller
         return response()->json(['data' => $teachers]);
     }
 
-    public function quizDetails(Quiz $quiz)
+    public function quizDetails(Request $request, Quiz $quiz)
     {
-        $quiz->load(['subject.user', 'questions']);
-        $attempts = $quiz->attempts()->with(['student', 'responses.option.question'])->latest()->paginate(50);
-        
-        $aggregates = $quiz->attempts()
-            ->selectRaw('COUNT(*) as total, SUM(CASE WHEN is_completed = 1 THEN 1 ELSE 0 END) as completed, AVG(CASE WHEN is_completed = 1 THEN score ELSE NULL END) as avg_score')
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', Rule::in(['submitted', 'timed_out', 'started', 'absent'])],
+        ]);
+
+        $search = isset($validated['search']) ? trim($validated['search']) : '';
+        $statusFilter = $validated['status'] ?? null;
+
+        $quiz->load([
+            'subject:id,name,user_id',
+            'subject.user:id,name',
+            'user:id,name',
+        ])->loadCount(['questions', 'groups']);
+
+        $maxScore = (float) ($quiz->total_score > 0
+            ? $quiz->total_score
+            : $quiz->questions()->sum('points'));
+
+        $attemptsQuery = $quiz->attempts()
+            ->select(['id', 'quiz_id', 'student_id', 'score', 'status', 'is_completed', 'started_at', 'submitted_at'])
+            ->with('student:id,full_name,phone');
+
+        if ($search !== '') {
+            $safe = addcslashes($search, '%_\\');
+            $isPhoneQuery = (bool) preg_match('/^[0-9+\s-]+$/', $search);
+
+            $attemptsQuery->whereHas('student', function ($sq) use ($safe, $isPhoneQuery) {
+                if ($isPhoneQuery) {
+                    $sq->where('phone', 'like', "{$safe}%");
+                } else {
+                    $sq->where('full_name', 'like', "%{$safe}%")
+                        ->orWhere('phone', 'like', "{$safe}%");
+                }
+            });
+        }
+
+        if ($statusFilter !== null) {
+            $attemptsQuery->where('status', $statusFilter);
+        }
+
+        $attempts = $attemptsQuery
+            ->orderByDesc('started_at')
+            ->orderByDesc('id')
+            ->paginate(50)
+            ->withQueryString();
+
+        $nowStr = \Carbon\Carbon::now()->toDateTimeString();
+        $isSqlite = DB::getDriverName() === 'sqlite';
+        $liveTimeExpr = $isSqlite
+            ? "datetime(quiz_attempts.started_at, '+' || ? || ' minutes') > ?"
+            : 'DATE_ADD(quiz_attempts.started_at, INTERVAL ? MINUTE) > ?';
+
+        $aggregates = DB::table('quiz_attempts')
+            ->where('quiz_id', $quiz->id)
+            ->selectRaw(
+                "SUM(CASE WHEN status != 'absent' THEN 1 ELSE 0 END) as total, "
+                . "COUNT(DISTINCT CASE WHEN status != 'absent' THEN student_id ELSE NULL END) as unique_students, "
+                . "SUM(CASE WHEN is_completed = 1 AND status IN ('submitted', 'timed_out') THEN 1 ELSE 0 END) as completed, "
+                . "SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) as absent_count, "
+                . "SUM(CASE WHEN is_completed = 0 AND status = 'started' AND started_at <= ? AND {$liveTimeExpr} THEN 1 ELSE 0 END) as live_now, "
+                . "AVG(CASE WHEN is_completed = 1 AND status IN ('submitted', 'timed_out') AND score IS NOT NULL THEN score ELSE NULL END) as avg_score",
+                [$nowStr, (int) $quiz->duration_minutes, $nowStr]
+            )
             ->first();
 
         $stats = [
             'total' => (int) ($aggregates->total ?? 0),
+            'unique_students' => (int) ($aggregates->unique_students ?? 0),
             'completed' => (int) ($aggregates->completed ?? 0),
-            'avg_score' => (float) ($aggregates->avg_score ?? 0),
+            'absent_count' => (int) ($aggregates->absent_count ?? 0),
+            'live_now' => (int) ($aggregates->live_now ?? 0),
+            'avg_score' => $aggregates->avg_score !== null ? (float) $aggregates->avg_score : 0.0,
         ];
 
-        return view('admin.platform.quiz_details', compact('quiz', 'attempts', 'stats'));
+        $hasFilters = $search !== '' || $statusFilter !== null;
+
+        return view('admin.platform.quiz_details', compact('quiz', 'attempts', 'stats', 'maxScore', 'hasFilters'));
     }
 
     public function assignments(Request $request)
@@ -236,23 +299,44 @@ class PlatformController extends Controller
 
     public function quizAnalysis(Quiz $quiz)
     {
-        $quiz->load(['questions.options', 'questions.responses', 'subject.user']);
-        
-        $attemptIds = $quiz->attempts()->where('status', '!=', 'absent')->pluck('id');
-        $totalParticipants = $attemptIds->count();
+        $quiz->load([
+            'subject:id,name,user_id',
+            'subject.user:id,name',
+            'user:id,name',
+            'questions:id,quiz_id,question_text,image_path,question_order',
+            'questions.options:id,quiz_question_id,option_text,is_correct',
+        ]);
 
-        $questionsData = $quiz->questions->map(function ($question) use ($attemptIds) {
-            $responses = $question->responses->whereIn('quiz_attempt_id', $attemptIds);
-            $correctOptionId = $question->options->where('is_correct', true)->first()?->id;
+        // Aggregate all counts in SQL — never load raw QuizResponse models into PHP memory.
+        $totalParticipants = (int) DB::table('quiz_attempts')
+            ->where('quiz_id', $quiz->id)
+            ->where('status', '!=', 'absent')
+            ->count();
 
-            $correctCount = $responses->where('quiz_option_id', $correctOptionId)->count();
-            $incorrectCount = $responses->where('quiz_option_id', '!=', $correctOptionId)->count();
+        $optionCounts = DB::table('quiz_responses')
+            ->join('quiz_attempts', 'quiz_attempts.id', '=', 'quiz_responses.quiz_attempt_id')
+            ->where('quiz_attempts.quiz_id', $quiz->id)
+            ->where('quiz_attempts.status', '!=', 'absent')
+            ->whereNotNull('quiz_responses.quiz_option_id')
+            ->groupBy('quiz_responses.quiz_question_id', 'quiz_responses.quiz_option_id')
+            ->selectRaw('quiz_responses.quiz_question_id, quiz_responses.quiz_option_id, COUNT(*) as total')
+            ->get()
+            ->groupBy('quiz_question_id');
 
-            $optionsStats = $question->options->map(function ($option) use ($responses) {
+        $questionsData = $quiz->questions->map(function ($question) use ($optionCounts) {
+            $countsForQuestion = ($optionCounts->get($question->id) ?? collect())
+                ->pluck('total', 'quiz_option_id');
+
+            $totalResponses = (int) $countsForQuestion->sum();
+            $correctOptionId = $question->options->firstWhere('is_correct', true)?->id;
+            $correctCount = $correctOptionId !== null ? (int) ($countsForQuestion->get($correctOptionId) ?? 0) : 0;
+            $incorrectCount = max($totalResponses - $correctCount, 0);
+
+            $optionsStats = $question->options->map(function ($option) use ($countsForQuestion) {
                 return (object) [
                     'text' => $option->option_text,
-                    'is_correct' => $option->is_correct,
-                    'count' => $responses->where('quiz_option_id', $option->id)->count(),
+                    'is_correct' => (bool) $option->is_correct,
+                    'count' => (int) ($countsForQuestion->get($option->id) ?? 0),
                 ];
             });
 
@@ -263,7 +347,7 @@ class PlatformController extends Controller
                 'correct_count' => $correctCount,
                 'incorrect_count' => $incorrectCount,
                 'options_stats' => $optionsStats,
-                'total_responses' => $responses->count(),
+                'total_responses' => $totalResponses,
             ];
         });
 

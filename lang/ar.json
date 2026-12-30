@@ -1042,5 +1042,16 @@
     "Status & Schedule": "الحالة والموعد",
     "min": "دقيقة",
     "Schedule": "الموعد",
-    "Clear teacher": "إلغاء المدرس"
+    "Clear teacher": "إلغاء المدرس",
+    "Attempt": "محاولة",
+    "Unique Students": "طلاب فريدون",
+    "Absent": "غائب",
+    "In Progress": "قيد الحل",
+    "Submitted": "تم التسليم",
+    "Timed Out": "انتهى الوقت",
+    "Search student name or phone...": "ابحث باسم الطالب أو رقم الهاتف...",
+    "No attempts found.": "لا توجد محاولات مطابقة.",
+    "Deleted Student": "طالب محذوف",
+    "Are you sure you want to reset all attempts for this quiz? This cannot be undone.": "هل أنت متأكد من تصفير جميع محاولات هذا الاختبار؟ لا يمكن التراجع عن هذا الإجراء.",
+    "View Answers": "عرض الإجابات"
 }
