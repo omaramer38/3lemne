@@ -289,3 +289,28 @@ it('never returns or caches a future paid subscription before started_at', funct
     expect(Subscription::resolveActiveForUser($teacher))->toBeNull();
     expect(Cache::has("user_subscription:{$teacher->id}"))->toBeFalse();
 });
+
+it('honors duration_days_snapshot even when plan duration changes before approval', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $plan = createBillingPlan('Snapshot Plan', 30, 500);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+
+    $sub = Subscription::create([
+        'user_id' => $teacher->id,
+        'plan_id' => $plan->id,
+        'amount' => 500,
+        'method' => 'instapay',
+        'status' => 'pending',
+    ]);
+    expect((int) $sub->duration_days_snapshot)->toBe(30);
+
+    // Admin changes plan duration to 90 days BEFORE approving the pending 30-day purchase!
+    $plan->update(['duration_days' => 90]);
+
+    $this->actingAs($admin)
+        ->post(route('admin.platform.subscriptions.approve', $sub))
+        ->assertSessionHas('success');
+
+    $fresh = $sub->fresh();
+    expect((int) $fresh->started_at->diffInDays($fresh->ended_at))->toBe(30);
+});

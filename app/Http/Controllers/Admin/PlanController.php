@@ -87,16 +87,8 @@ class PlanController extends Controller
     private function invalidatePlanCaches(Plan $plan): void
     {
         Cache::forget('admin:plans_filter_list');
-
-        // Flush cached subscriptions for all teachers currently assigned to this plan
-        // using chunkById so memory stays constant even at large teacher counts.
-        $plan->users()
-            ->select(['id'])
-            ->chunkById(200, function ($users) {
-                foreach ($users as $user) {
-                    Cache::forget("user_subscription:{$user->id}");
-                }
-            });
+        // O(1) cache invalidation — works for 10 or 1,000,000 teachers on database or Redis cache.
+        Cache::forever("plan_cache_version:{$plan->id}", now()->timestamp . '.' . uniqid('', true));
     }
 
     public function destroy(Plan $plan)

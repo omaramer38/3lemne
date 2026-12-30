@@ -1383,8 +1383,9 @@ class PlatformController extends Controller
                 ->where('ended_at', '>', $now)
                 ->max('ended_at');
 
+            $durationDays = max(1, (int) ($locked->duration_days_snapshot ?? $locked->plan->duration_days));
             $startedAt = $activeEnd ? \Carbon\Carbon::parse($activeEnd) : $now->copy();
-            $endedAt = $startedAt->copy()->addDays(max(1, (int) $locked->plan->duration_days));
+            $endedAt = $startedAt->copy()->addDays($durationDays);
 
             $locked->update([
                 'status' => 'paid',

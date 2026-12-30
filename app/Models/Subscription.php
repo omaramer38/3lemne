@@ -22,6 +22,15 @@ class Subscription extends Model
             Cache::forget('admin:subscriptions_overview_stats:v2');
         };
 
+        static::creating(function (self $subscription): void {
+            if ($subscription->duration_days_snapshot === null && $subscription->plan_id) {
+                $days = Plan::whereKey($subscription->plan_id)->value('duration_days');
+                if ($days !== null) {
+                    $subscription->duration_days_snapshot = (int) $days;
+                }
+            }
+        });
+
         static::saved($forget);
         static::deleted($forget);
         static::restored($forget);
@@ -29,8 +38,8 @@ class Subscription extends Model
 
     /**
      * Resolve and cache the user's CURRENTLY active paid subscription (with plan).
-     * Never returns a future subscription (started_at > now) and caps TTL to ended_at
-     * so queued renewals transition immediately with zero stale cache window.
+     * Never returns a future subscription (started_at > now), caps TTL to ended_at,
+     * and checks the O(1) plan_cache_version marker so plan updates propagate immediately.
      */
     public static function resolveActiveForUser(User $user): ?self
     {
@@ -39,9 +48,13 @@ class Subscription extends Model
 
         $cached = Cache::get($cacheKey);
         if ($cached instanceof self) {
+            $currentPlanVersion = (string) Cache::get("plan_cache_version:{$cached->plan_id}", '0');
+            $cachedPlanVersion = (string) ($cached->getAttribute('_plan_cache_version') ?? '0');
+
             $stillValid = $cached->status === 'paid'
                 && (! $cached->started_at || $cached->started_at->lte($now))
-                && (! $cached->ended_at || $cached->ended_at->gt($now));
+                && (! $cached->ended_at || $cached->ended_at->gt($now))
+                && $cachedPlanVersion === $currentPlanVersion;
 
             if ($stillValid) {
                 if (! $cached->relationLoaded('plan')) {
@@ -71,6 +84,11 @@ class Subscription extends Model
             return null;
         }
 
+        $active->setAttribute(
+            '_plan_cache_version',
+            (string) Cache::get("plan_cache_version:{$active->plan_id}", '0')
+        );
+
         $maxTtlSeconds = 600; // 10 minutes
         if ($active->ended_at) {
             $secondsLeft = max(1, (int) $now->diffInSeconds($active->ended_at, false));
@@ -87,6 +105,7 @@ class Subscription extends Model
     protected $fillable = [
         'user_id',
         'plan_id',
+        'duration_days_snapshot',
         'coupon_id',
         'reference',
         'started_at',

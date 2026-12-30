@@ -212,8 +212,7 @@ class SubscriptionCheckoutController extends Controller
     private function calculatePricing(Plan $plan, ?Coupon $coupon): array
     {
         $basePrice = (int) $plan->price;
-        $planDiscount = (float) $plan->discount_percentage;
-        $priceAfterPlanDiscount = (int) round($basePrice - ($basePrice * ($planDiscount / 100)));
+        $priceAfterPlanDiscount = $plan->final_price;
 
         $couponDiscount = $coupon
             ? (int) round($priceAfterPlanDiscount * (((float) $coupon->discount_percentage) / 100))

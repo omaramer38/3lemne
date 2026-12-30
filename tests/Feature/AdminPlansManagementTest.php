@@ -125,16 +125,16 @@ it('supports quick toggle, duplicate as draft, unified final_price, and invalida
 
     expect($plan->final_price)->toBe(1699);
 
-    Cache::put("user_subscription:{$teacher->id}", 'cached', 600);
+    $beforeVersion = (string) Cache::get("plan_cache_version:{$plan->id}", '0');
     Cache::put('admin:plans_filter_list', 'stale', 300);
 
-    // Quick toggle -> inactive flushes teacher subscription cache!
+    // Quick toggle -> inactive bumps O(1) plan_cache_version (no per-user Cache::forget loop!)
     $this->actingAs($admin)
         ->patch(route('admin.plans.toggle', $plan))
         ->assertRedirect();
 
     expect($plan->fresh()->status)->toBe('inactive');
-    expect(Cache::has("user_subscription:{$teacher->id}"))->toBeFalse();
+    expect((string) Cache::get("plan_cache_version:{$plan->id}"))->not->toBe($beforeVersion);
     expect(Cache::has('admin:plans_filter_list'))->toBeFalse();
 
     // Quick duplicate -> inactive draft copy
