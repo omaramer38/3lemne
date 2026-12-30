@@ -43,6 +43,7 @@ class Quiz extends Model
 
         $flushCache = function (Quiz $quiz) {
             Cache::forget($quiz->public_cache_key);
+            Cache::forget('admin:quizzes_overview_stats:v3');
             if ($quiz->subject_id) {
                 \App\Services\StudentPortalCache::forgetSubjectQuizzes((int) $quiz->subject_id);
             }

@@ -60,19 +60,28 @@
         <!-- Filters -->
         <div class="premium-card p-4 sm:p-5">
             <form action="{{ route('admin.platform.quizzes') }}" method="GET" class="space-y-4">
-                <!-- Row 1: Search + Actions -->
+                <!-- Row 1: Single Smart Search (title + teacher autocomplete) + Actions -->
                 <div class="flex flex-col sm:flex-row sm:items-end gap-3">
-                    <div class="flex-1 min-w-0">
+                    <div class="flex-1 min-w-0 relative" id="smart-quiz-search"
+                        data-endpoint="{{ \Illuminate\Support\Facades\Route::has('admin.platform.quizzes.teachers-search') ? route('admin.platform.quizzes.teachers-search') : url('/admin/quizzes/teachers-search') }}"
+                        data-teacher-label="{{ __('Teacher') }}: "
+                        data-loading-text="{{ __('Loading...') }}">
                         <label for="quiz-search" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Search Assessments') }}</label>
+                        <input type="hidden" name="teacher_id" id="teacher-id-input" value="{{ $selectedTeacher?->id }}">
                         <div class="relative">
                             <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none app-soft" style="inset-inline-start: 0.875rem;">
                                 <i data-lucide="search" class="w-4 h-4"></i>
                             </div>
-                            <input id="quiz-search" type="text" name="search" value="{{ request('search') }}" maxlength="255"
+                            <input id="quiz-search" type="text" name="search" autocomplete="off"
+                                value="{{ request('search') }}" maxlength="255"
                                 class="w-full rounded-xl text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                                 style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 2.6rem; padding-inline-end: 1rem;"
                                 placeholder="{{ __('Search title or teacher name...') }}">
                         </div>
+                        <ul id="teacher-results-list"
+                            class="hidden absolute z-30 mt-1 w-full rounded-xl shadow-xl overflow-y-auto"
+                            style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary); max-height: 220px;">
+                        </ul>
                     </div>
 
                     <div class="flex items-center gap-2 shrink-0">
@@ -94,35 +103,22 @@
                     </div>
                 </div>
 
-                <!-- Row 2: Scalable Teacher Picker + Status + Schedule + Sort -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <!-- Scalable Teacher Autocomplete -->
-                    <div class="relative" id="teacher-picker"
-                        data-endpoint="{{ \Illuminate\Support\Facades\Route::has('admin.platform.quizzes.teachers-search') ? route('admin.platform.quizzes.teachers-search') : url('/admin/quizzes/teachers-search') }}"
-                        data-loading-text="{{ __('Loading...') }}"
-                        data-empty-text="{{ __('No matching teachers found') }}">
-                        <label for="teacher-search-input" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Teacher') }}</label>
-                        <input type="hidden" name="teacher_id" id="teacher-id-input" value="{{ $selectedTeacher?->id }}">
-                        <div class="relative">
-                            <input id="teacher-search-input" type="text" autocomplete="off"
-                                value="{{ $selectedTeacher?->name }}"
-                                placeholder="{{ __('Type teacher name to search...') }}"
-                                class="w-full rounded-xl text-xs sm:text-sm font-medium transition-premium focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                                style="background: var(--surface-muted); border: 1px solid var(--border-primary); color: var(--text-primary); min-height: 44px; line-height: 1.5; padding-top: 0.5rem; padding-bottom: 0.5rem; padding-inline-start: 0.875rem; padding-inline-end: 2.25rem;">
+                @if($selectedTeacher)
+                    <div class="flex flex-wrap items-center gap-2" id="selected-teacher-chip">
+                        <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                            <span>{{ __('Teacher') }}: {{ $selectedTeacher->name }}</span>
                             <button type="button" id="teacher-clear-btn"
                                 aria-label="{{ __('Clear teacher') }}"
                                 title="{{ __('Clear teacher') }}"
-                                class="absolute inset-y-0 flex items-center justify-center app-soft hover:text-rose-500 cursor-pointer {{ $selectedTeacher ? '' : 'hidden' }}"
-                                style="inset-inline-end: 0.5rem; width: 28px;">
+                                class="hover:text-rose-600 cursor-pointer inline-flex items-center justify-center">
                                 <i data-lucide="x" class="w-3.5 h-3.5"></i>
                             </button>
-                        </div>
-                        <ul id="teacher-results-list"
-                            class="hidden absolute z-30 mt-1 w-full rounded-xl shadow-xl overflow-y-auto"
-                            style="background: var(--surface-card, #ffffff); border: 1px solid var(--border-primary); max-height: 220px;">
-                        </ul>
+                        </span>
                     </div>
+                @endif
 
+                <!-- Row 2: Status + Schedule + Sort -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                         <label for="quiz-status" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Status') }}</label>
                         <select id="quiz-status" name="status"
@@ -435,29 +431,39 @@
         });
 
         (function () {
-            const container = document.getElementById('teacher-picker');
+            const container = document.getElementById('smart-quiz-search');
             if (!container) return;
 
             const endpoint = container.dataset.endpoint;
+            const teacherLabel = container.dataset.teacherLabel || 'Teacher: ';
             const loadingText = container.dataset.loadingText || 'Loading...';
-            const emptyText = container.dataset.emptyText || 'No results';
-            const input = document.getElementById('teacher-search-input');
+            const input = document.getElementById('quiz-search');
             const hiddenId = document.getElementById('teacher-id-input');
             const clearBtn = document.getElementById('teacher-clear-btn');
             const list = document.getElementById('teacher-results-list');
+            const form = container.closest('form');
 
             let debounceTimer = null;
             let activeRequest = 0;
             let abortController = null;
 
+            function cancelPending() {
+                clearTimeout(debounceTimer);
+                if (abortController) {
+                    abortController.abort();
+                    abortController = null;
+                }
+            }
+
             function hideList() {
                 list.classList.add('hidden');
+                list.replaceChildren();
             }
 
             function renderMessage(text) {
                 list.replaceChildren();
                 const li = document.createElement('li');
-                li.className = 'px-4 py-3 text-xs font-bold app-soft';
+                li.className = 'px-4 py-2.5 text-xs font-bold app-soft';
                 li.textContent = text;
                 list.appendChild(li);
                 list.classList.remove('hidden');
@@ -466,7 +472,7 @@
             function renderTeachers(items) {
                 list.replaceChildren();
                 if (!Array.isArray(items) || items.length === 0) {
-                    renderMessage(emptyText);
+                    hideList();
                     return;
                 }
 
@@ -475,12 +481,13 @@
                     const btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'w-full text-start px-4 py-2.5 text-xs sm:text-sm font-semibold app-title hover:bg-indigo-50 dark:hover:bg-slate-800 cursor-pointer transition-premium';
-                    btn.textContent = teacher.name;
+                    btn.textContent = teacherLabel + teacher.name;
                     btn.addEventListener('click', () => {
+                        cancelPending();
                         hiddenId.value = String(teacher.id);
-                        input.value = teacher.name;
-                        clearBtn.classList.remove('hidden');
+                        input.value = '';
                         hideList();
+                        if (form) form.submit();
                     });
                     li.appendChild(btn);
                     list.appendChild(li);
@@ -490,17 +497,13 @@
             }
 
             async function fetchTeachers(query) {
-                if (abortController) {
-                    abortController.abort();
-                }
+                cancelPending();
                 abortController = new AbortController();
                 const requestId = ++activeRequest;
                 renderMessage(loadingText);
                 try {
                     const url = new URL(endpoint, window.location.origin);
-                    if (query) {
-                        url.searchParams.set('q', query);
-                    }
+                    url.searchParams.set('q', query);
                     const response = await fetch(url.toString(), {
                         headers: { 'Accept': 'application/json' },
                         signal: abortController.signal,
@@ -515,33 +518,39 @@
                 }
             }
 
-            input.addEventListener('focus', () => {
-                fetchTeachers(hiddenId.value ? '' : input.value.trim());
-            });
-
             input.addEventListener('input', () => {
-                hiddenId.value = '';
-                clearBtn.classList.toggle('hidden', input.value.trim() === '');
-                clearTimeout(debounceTimer);
+                // Immediately cancel in-flight requests and clear stale suggestions during the 250ms debounce.
+                cancelPending();
+                activeRequest++;
+                hideList();
+
+                const q = input.value.trim();
+                if (q.length < 2) return;
+
                 debounceTimer = setTimeout(() => {
-                    fetchTeachers(input.value.trim());
+                    fetchTeachers(q);
                 }, 250);
             });
 
             input.addEventListener('keydown', (event) => {
-                if (event.key === 'Escape') hideList();
+                if (event.key === 'Escape') {
+                    cancelPending();
+                    hideList();
+                }
             });
 
-            clearBtn.addEventListener('click', () => {
-                hiddenId.value = '';
-                input.value = '';
-                clearBtn.classList.add('hidden');
-                hideList();
-                input.focus();
-            });
+            if (clearBtn) {
+                clearBtn.addEventListener('click', () => {
+                    hiddenId.value = '';
+                    if (form) form.submit();
+                });
+            }
 
             document.addEventListener('click', (event) => {
-                if (!container.contains(event.target)) hideList();
+                if (!container.contains(event.target)) {
+                    cancelPending();
+                    hideList();
+                }
             });
         })();
     </script>
