@@ -213,7 +213,7 @@ it('excludes absent attempts from engagement, respects group_quiz schedule overr
         ]);
     }
 
-    Cache::forget('admin:quizzes_overview_stats');
+    Cache::forget('admin:quizzes_overview_stats:v2');
     DB::flushQueryLog();
     DB::enableQueryLog();
 
@@ -254,7 +254,7 @@ it('toggles quiz status, forces open attempts closed, and invalidates overview c
         'status' => 'started',
     ]);
 
-    Cache::put('admin:quizzes_overview_stats', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
+    Cache::put('admin:quizzes_overview_stats:v2', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
 
     $this->actingAs($admin)
         ->patch(route('admin.platform.quizzes.toggle', $quiz))
@@ -263,7 +263,7 @@ it('toggles quiz status, forces open attempts closed, and invalidates overview c
     expect($quiz->fresh()->is_active)->toBeFalse();
     expect($attempt->fresh()->is_completed)->toBeTrue();
     expect($attempt->fresh()->status)->toBe('timed_out');
-    expect(Cache::has('admin:quizzes_overview_stats'))->toBeFalse();
+    expect(Cache::has('admin:quizzes_overview_stats:v2'))->toBeFalse();
 });
 
 it('destroys quiz, deletes orphan question images, child rows, and flushes cache', function () {
@@ -320,7 +320,7 @@ it('destroys quiz, deletes orphan question images, child rows, and flushes cache
     ]);
 
     Cache::put($quiz->public_cache_key, 'cached', 60);
-    Cache::put('admin:quizzes_overview_stats', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
+    Cache::put('admin:quizzes_overview_stats:v2', ['total_count' => 1, 'active_count' => 1, 'inactive_count' => 0, 'live_now_count' => 1], 30);
 
     $this->actingAs($admin)
         ->delete(route('admin.platform.quizzes.destroy', $quiz))
@@ -333,7 +333,7 @@ it('destroys quiz, deletes orphan question images, child rows, and flushes cache
     expect(DB::table('quiz_responses')->where('quiz_attempt_id', $attempt->id)->count())->toBe(0);
     Storage::disk('public')->assertMissing('quiz_questions/q1.png');
     expect(Cache::has($quiz->public_cache_key))->toBeFalse();
-    expect(Cache::has('admin:quizzes_overview_stats'))->toBeFalse();
+    expect(Cache::has('admin:quizzes_overview_stats:v2'))->toBeFalse();
 });
 
 it('rolls back and re-applies both quizzes and group_quiz index migrations cleanly', function () {

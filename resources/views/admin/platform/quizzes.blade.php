@@ -32,28 +32,28 @@
                 class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
                 style="{{ $isAllActive ? 'border-color: var(--brand-primary); box-shadow: 0 0 0 1px var(--brand-primary);' : '' }}">
                 <p class="app-soft text-[11px] font-bold">{{ __('Total Quizzes') }}</p>
-                <p class="app-title text-2xl font-black mt-1">{{ number_format($overview['total_count']) }}</p>
+                <p class="app-title text-2xl font-black mt-1">{{ number_format($overview['total_count'] ?? 0) }}</p>
             </a>
 
             <a href="{{ $kpiUrl(['status' => 'active', 'date_filter' => null]) }}"
                 class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
                 style="{{ $isActiveSelected ? 'border-color: #10b981; box-shadow: 0 0 0 1px #10b981;' : '' }}">
                 <p class="app-soft text-[11px] font-bold">{{ __('Active') }}</p>
-                <p class="text-2xl font-black mt-1 text-emerald-600 dark:text-emerald-400">{{ number_format($overview['active_count']) }}</p>
+                <p class="text-2xl font-black mt-1 text-emerald-600 dark:text-emerald-400">{{ number_format($overview['active_count'] ?? 0) }}</p>
             </a>
 
             <a href="{{ $kpiUrl(['status' => 'active', 'date_filter' => 'active_now']) }}"
                 class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
                 style="{{ $isLiveSelected ? 'border-color: #6366f1; box-shadow: 0 0 0 1px #6366f1;' : '' }}">
                 <p class="app-soft text-[11px] font-bold">{{ __('Live Now') }}</p>
-                <p class="text-2xl font-black mt-1 text-indigo-600 dark:text-indigo-400">{{ number_format($overview['live_now_count']) }}</p>
+                <p class="text-2xl font-black mt-1 text-indigo-600 dark:text-indigo-400">{{ number_format($overview['live_now_count'] ?? 0) }}</p>
             </a>
 
             <a href="{{ $kpiUrl(['status' => 'inactive', 'date_filter' => null]) }}"
                 class="premium-card p-4 block no-underline transition-premium hover:opacity-90"
                 style="{{ $isInactiveSelected ? 'border-color: #f43f5e; box-shadow: 0 0 0 1px #f43f5e;' : '' }}">
                 <p class="app-soft text-[11px] font-bold">{{ __('Inactive') }}</p>
-                <p class="text-2xl font-black mt-1 {{ $overview['inactive_count'] > 0 ? 'text-rose-600 dark:text-rose-400' : 'app-title' }}">{{ number_format($overview['inactive_count']) }}</p>
+                <p class="text-2xl font-black mt-1 {{ ($overview['inactive_count'] ?? 0) > 0 ? 'text-rose-600 dark:text-rose-400' : 'app-title' }}">{{ number_format($overview['inactive_count'] ?? 0) }}</p>
             </a>
         </div>
 
@@ -98,7 +98,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <!-- Scalable Teacher Autocomplete -->
                     <div class="relative" id="teacher-picker"
-                        data-endpoint="{{ route('admin.platform.quizzes.teachers-search') }}"
+                        data-endpoint="{{ \Illuminate\Support\Facades\Route::has('admin.platform.quizzes.teachers-search') ? route('admin.platform.quizzes.teachers-search') : url('/admin/quizzes/teachers-search') }}"
                         data-loading-text="{{ __('Loading...') }}"
                         data-empty-text="{{ __('No matching teachers found') }}">
                         <label for="teacher-search-input" class="app-soft text-[11px] font-bold block mb-1.5">{{ __('Teacher') }}</label>

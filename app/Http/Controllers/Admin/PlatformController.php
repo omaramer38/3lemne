@@ -151,7 +151,7 @@ class PlatformController extends Controller
         $quizzes = $query->paginate(20)->withQueryString();
         $hasFilters = $search !== '' || $teacherId !== null || $status !== null || $dateFilter !== null || $sort !== 'latest';
 
-        $overview = Cache::remember('admin:quizzes_overview_stats', 30, function () use ($nowStr) {
+        $overview = Cache::remember('admin:quizzes_overview_stats:v2', 30, function () use ($nowStr) {
             $agg = DB::table('quizzes')
                 ->whereNull('deleted_at')
                 ->selectRaw(
@@ -320,6 +320,7 @@ class PlatformController extends Controller
         }
 
         Cache::forget('admin:quizzes_overview_stats');
+        Cache::forget('admin:quizzes_overview_stats:v2');
 
         return back()->with('success', 'تم ' . ($isActive ? 'تفعيل' : 'إلغاء تفعيل') . ' الكويز بنجاح. ' . (!$isActive ? 'وتم إغلاق الكويز وإنهاء كافة محاولات الطلاب النشطة حالياً فوراً.' : ''));
     }
@@ -329,6 +330,7 @@ class PlatformController extends Controller
         $quiz->attempts()->delete();
         Cache::forget($quiz->public_cache_key);
         Cache::forget('admin:quizzes_overview_stats');
+        Cache::forget('admin:quizzes_overview_stats:v2');
 
         return back()->with('success', 'تم تصفير جميع محاولات الكويز بنجاح.');
     }
@@ -556,6 +558,7 @@ class PlatformController extends Controller
 
         Cache::forget($publicCacheKey);
         Cache::forget('admin:quizzes_overview_stats');
+        Cache::forget('admin:quizzes_overview_stats:v2');
         if ($subjectId > 0) {
             \App\Services\StudentPortalCache::forgetSubjectQuizzes($subjectId);
         }
