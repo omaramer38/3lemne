@@ -37,6 +37,48 @@ class QuizAttempt extends Model
                 $attempt->access_token = Str::lower(Str::random(32));
             }
         });
+
+        static::created(function (QuizAttempt $attempt) {
+            if ($attempt->quiz_id && $attempt->status !== 'absent') {
+                DB::table('quizzes')
+                    ->where('id', $attempt->quiz_id)
+                    ->increment('attempts_count');
+            }
+        });
+
+        static::updated(function (QuizAttempt $attempt) {
+            if (!$attempt->quiz_id || !$attempt->wasChanged('status')) {
+                return;
+            }
+
+            $oldStatus = $attempt->getOriginal('status');
+            $newStatus = $attempt->status;
+
+            if ($oldStatus === 'absent' && $newStatus !== 'absent') {
+                DB::table('quizzes')
+                    ->where('id', $attempt->quiz_id)
+                    ->increment('attempts_count');
+            } elseif ($oldStatus !== 'absent' && $newStatus === 'absent') {
+                static::decrementQuizAttemptsCount((int) $attempt->quiz_id);
+            }
+        });
+
+        static::deleted(function (QuizAttempt $attempt) {
+            if ($attempt->quiz_id && $attempt->status !== 'absent') {
+                static::decrementQuizAttemptsCount((int) $attempt->quiz_id);
+            }
+        });
+    }
+
+    protected static function decrementQuizAttemptsCount(int $quizId): void
+    {
+        $expr = DB::getDriverName() === 'sqlite'
+            ? 'MAX(attempts_count - 1, 0)'
+            : 'GREATEST(attempts_count - 1, 0)';
+
+        DB::table('quizzes')
+            ->where('id', $quizId)
+            ->update(['attempts_count' => DB::raw($expr)]);
     }
 
     public function scopeLive($query)

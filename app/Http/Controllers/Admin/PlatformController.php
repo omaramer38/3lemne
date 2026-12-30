@@ -84,6 +84,7 @@ class PlatformController extends Controller
                 'quizzes.duration_minutes',
                 'quizzes.is_active',
                 'quizzes.total_score',
+                'quizzes.attempts_count',
                 'quizzes.created_at',
             ])
             ->selectRaw("CASE WHEN {$liveNowSql} THEN 1 ELSE 0 END as is_live_now", [$nowStr, $nowStr, $nowStr, $nowStr])
@@ -95,7 +96,6 @@ class PlatformController extends Controller
             ->withCount([
                 'questions',
                 'groups',
-                'attempts as attempts_count' => fn ($q) => $q->where('status', '!=', 'absent'),
                 'attempts as live_attempts_count' => fn ($q) => $q->live()->where('quiz_attempts.status', 'started'),
             ]);
 
@@ -129,7 +129,7 @@ class PlatformController extends Controller
         }
 
         match ($sort) {
-            'most_engaged' => $query->orderByDesc('attempts_count')->orderByDesc('quizzes.id'),
+            'most_engaged' => $query->orderByDesc('quizzes.attempts_count')->orderByDesc('quizzes.id'),
             'most_questions' => $query->orderByDesc('questions_count')->orderByDesc('quizzes.id'),
             default => $query->orderByDesc('quizzes.created_at')->orderByDesc('quizzes.id'),
         };
@@ -312,6 +312,7 @@ class PlatformController extends Controller
     public function resetQuizAttempts(Quiz $quiz)
     {
         $quiz->attempts()->delete();
+        DB::table('quizzes')->where('id', $quiz->id)->update(['attempts_count' => 0]);
         Cache::forget($quiz->public_cache_key);
         Cache::forget('admin:quizzes_overview_stats');
         Cache::forget('admin:quizzes_overview_stats:v2');

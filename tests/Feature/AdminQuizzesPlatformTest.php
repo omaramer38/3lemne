@@ -389,4 +389,79 @@ it('rolls back and re-applies both quizzes and group_quiz index migrations clean
     expect(Schema::hasIndex('group_quiz', 'group_quiz_quiz_window_index'))->toBeFalse();
     $groupQuizMigration->up();
     expect(Schema::hasIndex('group_quiz', 'group_quiz_quiz_window_index'))->toBeTrue();
+
+    $counterMigration = require database_path('migrations/2026_12_30_160000_add_attempts_count_to_quizzes_table.php');
+    $counterMigration->down();
+    expect(Schema::hasColumn('quizzes', 'attempts_count'))->toBeFalse();
+    $counterMigration->up();
+    expect(Schema::hasColumn('quizzes', 'attempts_count'))->toBeTrue();
+    expect(Schema::hasIndex('quizzes', 'quizzes_attempts_count_id_index'))->toBeTrue();
+});
+
+it('keeps denormalized attempts_count synced across attempt lifecycle and reset', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+    $teacher = User::factory()->create(['role' => 'teacher']);
+    $subject = Subject::create(['user_id' => $teacher->id, 'name' => 'جبر']);
+    $student1 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب أ', 'phone' => '01000000101']);
+    $student2 = Student::create(['user_id' => $teacher->id, 'full_name' => 'طالب ب', 'phone' => '01000000102']);
+
+    $quiz = Quiz::create([
+        'subject_id' => $subject->id,
+        'user_id' => $teacher->id,
+        'title' => 'اختبار الجبر',
+        'start_time' => now()->subHour(),
+        'end_time' => now()->addHour(),
+        'duration_minutes' => 30,
+        'is_active' => true,
+        'total_score' => 10,
+    ]);
+
+    expect((int) $quiz->fresh()->attempts_count)->toBe(0);
+
+    $attempt1 = QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student1->id,
+        'started_at' => now()->subMinutes(10),
+        'is_completed' => false,
+        'status' => 'started',
+    ]);
+    expect((int) $quiz->fresh()->attempts_count)->toBe(1);
+
+    // Absent must NOT increment attempts_count
+    $attempt2 = QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student2->id,
+        'started_at' => now()->subMinutes(10),
+        'is_completed' => true,
+        'status' => 'absent',
+    ]);
+    expect((int) $quiz->fresh()->attempts_count)->toBe(1);
+
+    // Transition absent -> submitted increments attempts_count
+    $attempt2->update(['status' => 'submitted']);
+    expect((int) $quiz->fresh()->attempts_count)->toBe(2);
+
+    // Transition submitted -> absent decrements attempts_count
+    $attempt2->update(['status' => 'absent']);
+    expect((int) $quiz->fresh()->attempts_count)->toBe(1);
+
+    // Deleting non-absent decrements attempts_count
+    $attempt1->delete();
+    expect((int) $quiz->fresh()->attempts_count)->toBe(0);
+
+    // Resetting all attempts resets attempts_count to 0
+    QuizAttempt::create([
+        'quiz_id' => $quiz->id,
+        'student_id' => $student1->id,
+        'started_at' => now()->subMinutes(5),
+        'is_completed' => true,
+        'status' => 'submitted',
+    ]);
+    expect((int) $quiz->fresh()->attempts_count)->toBe(1);
+
+    $this->actingAs($admin)
+        ->post(route('admin.platform.quizzes.reset', $quiz))
+        ->assertRedirect();
+
+    expect((int) $quiz->fresh()->attempts_count)->toBe(0);
 });
