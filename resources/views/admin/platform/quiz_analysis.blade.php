@@ -30,19 +30,26 @@
     </div>
 
     <!-- Summary Stats -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-            <p class="text-slate-400 text-xs font-bold uppercase mb-2">{{ __('Total Participants') }}</p>
-            <div class="flex items-end gap-2">
-                <span class="text-3xl font-black text-slate-800">{{ $totalParticipants }}</span>
-                <span class="text-sm text-slate-400 mb-1">{{ __('Student') }}</span>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="premium-card p-5">
+            <p class="app-soft text-[11px] font-bold mb-1.5">{{ __('Total Participants') }}</p>
+            <div class="flex items-baseline gap-1.5">
+                <span class="app-title text-2xl font-black">{{ number_format($totalParticipants) }}</span>
+                <span class="app-soft text-xs font-bold">{{ __('Attempt') }}</span>
             </div>
         </div>
-        <div class="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-            <p class="text-slate-400 text-xs font-bold uppercase mb-2">{{ __('Questions Count') }}</p>
-            <div class="flex items-end gap-2">
-                <span class="text-3xl font-black text-blue-600">{{ $quiz->questions->count() }}</span>
-                <span class="text-sm text-slate-400 mb-1">{{ __('Question') }}</span>
+        <div class="premium-card p-5">
+            <p class="app-soft text-[11px] font-bold mb-1.5">{{ __('Questions Count') }}</p>
+            <div class="flex items-baseline gap-1.5">
+                <span class="text-2xl font-black text-indigo-600 dark:text-indigo-400">{{ number_format($quiz->questions->count()) }}</span>
+                <span class="app-soft text-xs font-bold">{{ __('Questions') }}</span>
+            </div>
+        </div>
+        <div class="premium-card p-5">
+            <p class="app-soft text-[11px] font-bold mb-1.5">{{ __('Total Score') }}</p>
+            <div class="flex items-baseline gap-1.5">
+                <span class="text-2xl font-black text-emerald-600 dark:text-emerald-400">{{ $quiz->total_score > 0 ? rtrim(rtrim(number_format((float) $quiz->total_score, 2, '.', ''), '0'), '.') : '—' }}</span>
+                <span class="app-soft text-xs font-bold">{{ __('Points') }}</span>
             </div>
         </div>
     </div>

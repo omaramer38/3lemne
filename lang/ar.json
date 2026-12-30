@@ -1059,5 +1059,8 @@
     "Student:": "الطالب:",
     "Quiz:": "الاختبار:",
     "No essay answer submitted.": "لم يتم تقديم إجابة مقالية.",
-    "Less than a minute": "أقل من دقيقة"
+    "Less than a minute": "أقل من دقيقة",
+    "Total Score": "إجمالي الدرجات",
+    "Points": "درجة",
+    "Questions": "سؤال"
 }
