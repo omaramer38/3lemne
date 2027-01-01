@@ -757,7 +757,7 @@
                             const item = document.createElement('button');
                             item.type = 'button';
                             item.className = 'w-full text-start px-3 py-2 rounded-lg text-xs font-semibold hover:opacity-80 flex items-center justify-between gap-2';
-                            item.style.background = 'var(--surface-card, transparent)';
+                            item.style.background = 'var(--surface-elevated)';
                             item.style.color = 'var(--text-primary)';
 
                             const nameSpan = document.createElement('span');

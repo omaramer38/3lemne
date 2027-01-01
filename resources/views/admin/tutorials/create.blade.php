@@ -115,7 +115,7 @@
 
                             <div id="teacherSearchResults"
                                 class="rounded-xl p-2 space-y-1 max-h-48 overflow-y-auto hidden shadow-xl"
-                                style="position: absolute; top: calc(100% + 6px); inset-inline: 0; z-index: 30; border: 1px solid var(--border-primary); background: var(--surface-card, #ffffff);"></div>
+                                style="position: absolute; top: calc(100% + 6px); inset-inline: 0; z-index: 30; border: 1px solid var(--border-primary); background: var(--surface-elevated);"></div>
                         </div>
 
                         <div class="flex flex-wrap items-center justify-between gap-2">
