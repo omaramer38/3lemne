@@ -30,7 +30,7 @@
             </a>
         </div>
 
-        <form action="{{ $isEdit ? route('admin.tutorials.update', $tutorial) : route('admin.tutorials.store') }}" method="POST" class="space-y-6">
+        <form id="tutorialForm" action="{{ $isEdit ? route('admin.tutorials.update', $tutorial) : route('admin.tutorials.store') }}" method="POST" class="space-y-6">
             @csrf
             @if ($isEdit)
                 @method('PATCH')
@@ -124,6 +124,7 @@
                                 {{ __('Clear Selection') }}
                             </button>
                         </div>
+                        <p id="teacherSelectionWarning" class="hidden text-xs text-rose-600 font-semibold"></p>
                         @error('target_user_id')
                             <p class="mt-1 text-xs text-rose-600 font-semibold">{{ $message }}</p>
                         @enderror
@@ -184,7 +185,7 @@
             const urlInput = document.getElementById('video_url');
             const previewWrap = document.getElementById('youtubePreviewWrap');
             const previewImg = document.getElementById('youtubePreviewImg');
-            const ytRegex = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([a-zA-Z0-9_-]{11})/i;
+            const ytRegex = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([a-zA-Z0-9_-]{11})(?:[?&#\/]|$)/i;
 
             const updateYoutubePreview = () => {
                 if (!urlInput || !previewWrap || !previewImg) return;
@@ -205,8 +206,11 @@
             const resultsBox = document.getElementById('teacherSearchResults');
             const hiddenId = document.getElementById('target_user_id');
             const clearBtn = document.getElementById('clearTeacherBtn');
+            const selectionWarning = document.getElementById('teacherSelectionWarning');
+            const tutorialForm = document.getElementById('tutorialForm');
             const searchUrl = @json(route('admin.tutorials.teachers-search'));
             const noMatchesLabel = @json(__('No matching teachers found.'));
+            const pickOrClearLabel = @json(__('Please select a teacher from the list, or clear the search field to target all teachers.'));
 
             let activeSearchId = 0;
             const fetchTeachers = async (q = '') => {
@@ -247,6 +251,7 @@
                                 hiddenId.value = String(teacher.id);
                                 searchInput.value = `${teacher.name} (${teacher.email})`;
                                 clearBtn?.classList.remove('hidden');
+                                selectionWarning?.classList.add('hidden');
                                 resultsBox.classList.add('hidden');
                             });
                             resultsBox.appendChild(btn);
@@ -271,7 +276,19 @@
                 hiddenId.value = '';
                 searchInput.value = '';
                 clearBtn.classList.add('hidden');
+                selectionWarning?.classList.add('hidden');
                 resultsBox.classList.add('hidden');
+            });
+
+            tutorialForm?.addEventListener('submit', (e) => {
+                if (searchInput && searchInput.value.trim() !== '' && (!hiddenId || hiddenId.value === '')) {
+                    e.preventDefault();
+                    if (selectionWarning) {
+                        selectionWarning.textContent = pickOrClearLabel;
+                        selectionWarning.classList.remove('hidden');
+                    }
+                    searchInput.focus();
+                }
             });
 
             document.addEventListener('click', (e) => {

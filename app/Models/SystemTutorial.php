@@ -13,7 +13,7 @@ class SystemTutorial extends Model
 
     public const HAS_ACTIVE_TARGETED_CACHE_KEY = 'system_tutorials:has_active_targeted';
 
-    public const YOUTUBE_URL_REGEX = '/^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([a-zA-Z0-9_-]{11})/i';
+    public const YOUTUBE_URL_REGEX = '/^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([a-zA-Z0-9_-]{11})(?:[?&#\/]|$)/i';
 
     protected $fillable = [
         'title',
