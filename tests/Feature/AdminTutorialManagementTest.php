@@ -197,3 +197,33 @@ test('teacher search returns only teachers and create/edit pages render cleanly'
         ->assertOk()
         ->assertSee('Zeta Teacher');
 });
+
+test('clearing target teacher on edit stays cleared after validation error', function () {
+    $admin = makeTutAdmin();
+    $teacher = makeTutTeacher(['name' => 'Cleared Teacher', 'email' => 'cleared@example.com']);
+
+    $tutorial = SystemTutorial::create([
+        'title' => 'Has Teacher',
+        'video_url' => 'https://youtu.be/dQw4w9WgXcQ',
+        'order' => 1,
+        'is_active' => true,
+        'target_user_id' => $teacher->id,
+    ]);
+
+    $this->actingAs($admin)
+        ->from(route('admin.tutorials.edit', $tutorial))
+        ->patch(route('admin.tutorials.update', $tutorial), [
+            'title' => '',
+            'video_url' => 'https://youtu.be/dQw4w9WgXcQ',
+            'order' => 1,
+            'is_active' => 1,
+            'target_user_id' => '',
+        ])
+        ->assertRedirect(route('admin.tutorials.edit', $tutorial))
+        ->assertSessionHasErrors('title');
+
+    $this->actingAs($admin)
+        ->get(route('admin.tutorials.edit', $tutorial))
+        ->assertOk()
+        ->assertDontSee('Cleared Teacher');
+});

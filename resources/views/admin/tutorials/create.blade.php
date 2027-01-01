@@ -3,7 +3,7 @@
 @section('content')
     @php
         $isEdit = isset($tutorial);
-        $hasOldTarget = session()->hasOldInput('target_user_id');
+        $hasOldTarget = array_key_exists('target_user_id', session()->getOldInput());
         $selectedTeacher = $hasOldTarget ? ($oldTeacher ?? null) : ($isEdit ? $tutorial->targetUser : null);
         $selectedTeacherId = $selectedTeacher?->id ?? '';
         $selectedTeacherLabel = $selectedTeacher
