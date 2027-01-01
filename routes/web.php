@@ -125,8 +125,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::resource('plans', PlanController::class)->except(['show']);
             Route::patch('/plans/{plan}/toggle', [PlanController::class, 'toggleStatus'])->name('plans.toggle')->middleware('throttle:30,1');
             Route::post('/plans/{plan}/duplicate', [PlanController::class, 'duplicate'])->name('plans.duplicate')->middleware('throttle:20,1');
-            Route::resource('coupons', CouponController::class)->except(['show']);
-            Route::resource('announcements', \App\Http\Controllers\Admin\AnnouncementController::class)->except(['show', 'create', 'edit']);
+            Route::get('coupons', [CouponController::class, 'index'])->name('coupons.index');
+            Route::get('coupons/create', [CouponController::class, 'create'])->name('coupons.create');
+            Route::post('coupons', [CouponController::class, 'store'])->name('coupons.store')->middleware('throttle:30,1');
+            Route::get('coupons/{coupon}/edit', [CouponController::class, 'edit'])->name('coupons.edit');
+            Route::put('coupons/{coupon}', [CouponController::class, 'update'])->name('coupons.update')->middleware('throttle:30,1');
+            Route::patch('coupons/{coupon}/toggle', [CouponController::class, 'toggleStatus'])->name('coupons.toggle')->middleware('throttle:30,1');
+            Route::delete('coupons/{coupon}', [CouponController::class, 'destroy'])->name('coupons.destroy')->middleware('throttle:20,1');
+            Route::get('announcements', [\App\Http\Controllers\Admin\AnnouncementController::class, 'index'])->name('announcements.index');
+            Route::get('announcements/teachers-search', [\App\Http\Controllers\Admin\AnnouncementController::class, 'searchTeachers'])->name('announcements.teachers-search')->middleware('throttle:60,1');
+            Route::get('announcements/{announcement}/users', [\App\Http\Controllers\Admin\AnnouncementController::class, 'targetedUsers'])->name('announcements.users')->middleware('throttle:60,1');
+            Route::post('announcements', [\App\Http\Controllers\Admin\AnnouncementController::class, 'store'])->name('announcements.store')->middleware('throttle:30,1');
+            Route::put('announcements/{announcement}', [\App\Http\Controllers\Admin\AnnouncementController::class, 'update'])->name('announcements.update')->middleware('throttle:30,1');
+            Route::patch('announcements/{announcement}/toggle', [\App\Http\Controllers\Admin\AnnouncementController::class, 'toggleStatus'])->name('announcements.toggle')->middleware('throttle:30,1');
+            Route::delete('announcements/{announcement}', [\App\Http\Controllers\Admin\AnnouncementController::class, 'destroy'])->name('announcements.destroy')->middleware('throttle:20,1');
             Route::resource('tutorials', \App\Http\Controllers\Admin\SystemTutorialController::class)->except(['show']);
             
             // Platform management

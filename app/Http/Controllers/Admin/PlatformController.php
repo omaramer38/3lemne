@@ -1373,6 +1373,28 @@ class PlatformController extends Controller
                 return ['ok' => false, 'error' => __('Subscription plan or user record is missing.')];
             }
 
+            if ($locked->coupon_id) {
+                $lockedCoupon = \App\Models\Coupon::withTrashed()
+                    ->whereKey($locked->coupon_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($lockedCoupon) {
+                    $paidCountExcludingCurrent = $lockedCoupon->subscriptions()
+                        ->where('status', 'paid')
+                        ->where('id', '!=', $locked->id)
+                        ->count();
+
+                    if ($paidCountExcludingCurrent >= (int) $lockedCoupon->max_redemptions) {
+                        return ['ok' => false, 'error' => __('This coupon has already reached its maximum redemption limit.')];
+                    }
+
+                    if ($lockedCoupon->hasBeenUsedByUser($lockedUser, $locked->id)) {
+                        return ['ok' => false, 'error' => __('This teacher has already redeemed this coupon.')];
+                    }
+                }
+            }
+
             $now = \Carbon\Carbon::now();
 
             // Extend from current active end date so renewing teachers never lose remaining paid days.
@@ -1407,6 +1429,7 @@ class PlatformController extends Controller
             Cache::forget("user_subscription:{$locked->user_id}");
             Cache::forget('admin:subscriptions_overview_stats:v1');
             Cache::forget('admin:subscriptions_overview_stats:v2');
+            Cache::forget(\App\Models\Coupon::STATS_CACHE_KEY);
 
             return ['ok' => true, 'message' => __('Subscription approved and teacher account activated.')];
         });

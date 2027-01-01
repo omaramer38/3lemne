@@ -11,6 +11,24 @@ class Announcement extends Model
 {
     public const ACTIVE_LIST_CACHE_KEY = 'announcements:active_list';
 
+    public const HAS_ACTIVE_MANUAL_CACHE_KEY = 'announcements:has_active_manual';
+
+    protected $fillable = [
+        'message',
+        'type',
+        'is_active',
+        'target_type',
+        'target_plan_id',
+        'target_user_id',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'is_active' => 'boolean',
+        ];
+    }
+
     protected static function booted(): void
     {
         static::saved(static fn () => static::forgetActiveCache());
@@ -20,10 +38,28 @@ class Announcement extends Model
     public static function forgetActiveCache(): void
     {
         Cache::forget(self::ACTIVE_LIST_CACHE_KEY);
+        Cache::forget(self::HAS_ACTIVE_MANUAL_CACHE_KEY);
+    }
+
+    public static function hasActiveManualAnnouncements(): bool
+    {
+        return (bool) Cache::remember(
+            self::HAS_ACTIVE_MANUAL_CACHE_KEY,
+            now()->addMinutes(10),
+            fn () => static::query()
+                ->where('is_active', true)
+                ->where(function ($q) {
+                    $q->where('target_type', 'manual')
+                        ->orWhereNotNull('target_user_id');
+                })
+                ->exists()
+        );
     }
 
     /**
-     * Load all active announcements from ONE shared cache key.
+     * Cache ONLY lightweight active broadcast metadata (global & plan-targeted).
+     * Manual recipient ID lists are never stored inside the shared cache key
+     * so cache size stays tiny on both Hostinger database/file cache and Redis VPS.
      */
     public static function getActiveCachedList(): array
     {
@@ -32,23 +68,25 @@ class Announcement extends Model
             now()->addMinutes(10),
             fn () => static::query()
                 ->where('is_active', true)
-                ->with('users:id')
+                ->whereIn('target_type', ['all', 'plan'])
                 ->latest()
                 ->get(['id', 'message', 'type', 'target_type', 'target_plan_id', 'target_user_id', 'created_at'])
-                ->map(fn (self $a) => [
-                    'id' => $a->id,
-                    'message' => $a->message,
-                    'type' => $a->type,
-                    'target_type' => $a->target_type,
-                    'target_plan_id' => $a->target_plan_id,
-                    'target_user_id' => $a->target_user_id,
-                    'created_at' => $a->created_at?->toIso8601String(),
-                    'manual_user_ids' => $a->target_type === 'manual'
-                        ? $a->users->pluck('id')->map(fn ($id) => (int) $id)->all()
-                        : [],
-                ])
+                ->map(fn (self $a) => self::formatEntry($a))
                 ->all()
         );
+    }
+
+    private static function formatEntry(self $a): array
+    {
+        return [
+            'id' => $a->id,
+            'message' => $a->message,
+            'type' => $a->type,
+            'target_type' => $a->target_type,
+            'target_plan_id' => $a->target_plan_id,
+            'target_user_id' => $a->target_user_id,
+            'created_at' => $a->created_at?->toIso8601String(),
+        ];
     }
 
     /**
@@ -64,42 +102,58 @@ class Announcement extends Model
             }
         }
 
-        return $entries[0] ?? null;
+        if ($entries !== []) {
+            return $entries[0];
+        }
+
+        $latestAny = static::query()
+            ->where('is_active', true)
+            ->latest()
+            ->first(['id', 'message', 'type', 'target_type', 'target_plan_id', 'target_user_id', 'created_at']);
+
+        return $latestAny ? self::formatEntry($latestAny) : null;
     }
 
     /**
-     * Resolve the latest active announcement applicable to a user from ONE shared cache key.
-     * Avoids per-user cache explosion on both database/file cache (shared hosting) and Redis (VPS).
+     * Resolve the highest-priority active announcement applicable to a user.
+     * Priority: manual/direct user targeting > plan targeting > global announcement.
+     * Never silently drops older active announcements beyond a fixed cap.
      */
     public static function latestForUser(User $user): ?array
     {
-        $entries = static::getActiveCachedList();
+        if (static::hasActiveManualAnnouncements()) {
+            $manualMatch = static::query()
+                ->where('is_active', true)
+                ->where(function ($q) use ($user) {
+                    $q->where('target_user_id', $user->id)
+                        ->orWhere(function ($sub) use ($user) {
+                            $sub->where('target_type', 'manual')
+                                ->whereHas('users', fn ($u) => $u->where('users.id', $user->id));
+                        });
+                })
+                ->latest()
+                ->first(['id', 'message', 'type', 'target_type', 'target_plan_id', 'target_user_id', 'created_at']);
 
-        foreach ($entries as $entry) {
-            if ($entry['target_type'] === 'all') {
-                return $entry;
-            }
-            if ($entry['target_type'] === 'plan' && $user->plan_id && (int) $entry['target_plan_id'] === (int) $user->plan_id) {
-                return $entry;
-            }
-            if ($entry['target_type'] === 'manual' && in_array((int) $user->id, $entry['manual_user_ids'], true)) {
-                return $entry;
-            }
-            if ($entry['target_user_id'] && (int) $entry['target_user_id'] === (int) $user->id) {
-                return $entry;
+            if ($manualMatch) {
+                return self::formatEntry($manualMatch);
             }
         }
 
-        return null;
+        $entries = static::getActiveCachedList();
+        $globalMatch = null;
+
+        foreach ($entries as $entry) {
+            if ($entry['target_type'] === 'plan' && $user->plan_id && (int) $entry['target_plan_id'] === (int) $user->plan_id) {
+                return $entry;
+            }
+
+            if ($globalMatch === null && $entry['target_type'] === 'all') {
+                $globalMatch = $entry;
+            }
+        }
+
+        return $globalMatch;
     }
-    protected $fillable = [
-        'message',
-        'type',
-        'is_active',
-        'target_type',
-        'target_plan_id',
-        'target_user_id',
-    ];
 
     public function targetUser(): BelongsTo
     {

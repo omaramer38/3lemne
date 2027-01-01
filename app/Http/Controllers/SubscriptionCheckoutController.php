@@ -192,7 +192,15 @@ class SubscriptionCheckoutController extends Controller
             return null;
         }
 
-        $coupon = Coupon::whereRaw('LOWER(code) = ?', [Str::lower($couponCode)])->first();
+        $normalizedCode = Str::upper(trim($couponCode));
+        if ($normalizedCode === '') {
+            return null;
+        }
+
+        $coupon = Coupon::query()
+            ->where('code', $normalizedCode)
+            ->lockForUpdate()
+            ->first();
 
         if (! $coupon || ! $coupon->isActive()) {
             throw ValidationException::withMessages([
@@ -203,6 +211,12 @@ class SubscriptionCheckoutController extends Controller
         if ($coupon->hasBeenUsedByUser($user)) {
             throw ValidationException::withMessages([
                 'coupon_code' => app()->getLocale() === 'ar' ? 'هذا الكوبون يمكن استخدامه مرة واحدة فقط لكل مدرس.' : 'This coupon can only be used once per teacher.',
+            ]);
+        }
+
+        if ($coupon->hasPendingByUser($user)) {
+            throw ValidationException::withMessages([
+                'coupon_code' => app()->getLocale() === 'ar' ? 'لديك بالفعل طلب اشتراك قيد المراجعة يستخدم هذا الكوبون.' : 'You already have a pending subscription request using this coupon.',
             ]);
         }
 
