@@ -738,60 +738,64 @@
             updatePreview();
 
             let searchTimer = null;
+            const fetchTeacherOptions = async (q = '') => {
+                try {
+                    const res = await fetch(`${searchUrl}?q=${encodeURIComponent(q)}`, {
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    if (!res.ok) return;
+                    const payload = await res.json();
+                    const rows = Array.isArray(payload.data) ? payload.data : [];
+                    searchResults.innerHTML = '';
+                    if (rows.length === 0) {
+                        const empty = document.createElement('p');
+                        empty.className = 'text-xs app-soft p-2 text-center';
+                        empty.textContent = labels.noMatches;
+                        searchResults.appendChild(empty);
+                    } else {
+                        rows.forEach((teacher) => {
+                            const item = document.createElement('button');
+                            item.type = 'button';
+                            item.className = 'w-full text-start px-3 py-2 rounded-lg text-xs font-semibold hover:opacity-80 flex items-center justify-between gap-2';
+                            item.style.background = 'var(--surface-card, transparent)';
+                            item.style.color = 'var(--text-primary)';
+
+                            const nameSpan = document.createElement('span');
+                            nameSpan.textContent = teacher.name;
+
+                            const emailSpan = document.createElement('span');
+                            emailSpan.className = 'app-soft text-[11px]';
+                            emailSpan.textContent = teacher.email;
+
+                            item.appendChild(nameSpan);
+                            item.appendChild(emailSpan);
+                            item.addEventListener('click', () => {
+                                selectedTeachers.set(Number(teacher.id), teacher);
+                                renderChips();
+                                updatePreview();
+                                searchResults.classList.add('hidden');
+                                searchInput.value = '';
+                            });
+                            searchResults.appendChild(item);
+                        });
+                    }
+                    searchResults.classList.remove('hidden');
+                } catch (_) {
+                    // Ignore aborted/transient network errors.
+                }
+            };
+
+            searchInput?.addEventListener('focus', () => {
+                if (recipientsLocked) return;
+                fetchTeacherOptions(searchInput.value.trim());
+            });
+
             searchInput?.addEventListener('input', () => {
                 clearTimeout(searchTimer);
-                const q = searchInput.value.trim();
-                if (q.length < 1) {
-                    searchResults.classList.add('hidden');
-                    searchResults.innerHTML = '';
-                    return;
-                }
-                searchTimer = setTimeout(async () => {
-                    try {
-                        const res = await fetch(`${searchUrl}?q=${encodeURIComponent(q)}`, {
-                            headers: { 'Accept': 'application/json' },
-                        });
-                        if (!res.ok) return;
-                        const payload = await res.json();
-                        const rows = Array.isArray(payload.data) ? payload.data : [];
-                        searchResults.innerHTML = '';
-                        if (rows.length === 0) {
-                            const empty = document.createElement('p');
-                            empty.className = 'text-xs app-soft p-2 text-center';
-                            empty.textContent = labels.noMatches;
-                            searchResults.appendChild(empty);
-                        } else {
-                            rows.forEach((teacher) => {
-                                const item = document.createElement('button');
-                                item.type = 'button';
-                                item.className = 'w-full text-start px-3 py-2 rounded-lg text-xs font-semibold hover:opacity-80 flex items-center justify-between gap-2';
-                                item.style.background = 'var(--surface-card, transparent)';
-                                item.style.color = 'var(--text-primary)';
-
-                                const nameSpan = document.createElement('span');
-                                nameSpan.textContent = teacher.name;
-
-                                const emailSpan = document.createElement('span');
-                                emailSpan.className = 'app-soft text-[11px]';
-                                emailSpan.textContent = teacher.email;
-
-                                item.appendChild(nameSpan);
-                                item.appendChild(emailSpan);
-                                item.addEventListener('click', () => {
-                                    selectedTeachers.set(Number(teacher.id), teacher);
-                                    renderChips();
-                                    updatePreview();
-                                    searchResults.classList.add('hidden');
-                                    searchInput.value = '';
-                                });
-                                searchResults.appendChild(item);
-                            });
-                        }
-                        searchResults.classList.remove('hidden');
-                    } catch (_) {
-                        // Ignore aborted/transient network errors.
-                    }
-                }, 250);
+                searchTimer = setTimeout(() => {
+                    if (recipientsLocked) return;
+                    fetchTeacherOptions(searchInput.value.trim());
+                }, 200);
             });
 
             document.querySelectorAll('.js-confirm-action').forEach((f) => {

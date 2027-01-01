@@ -84,20 +84,20 @@ class AnnouncementController extends Controller
     public function searchTeachers(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q', ''));
-        if (mb_strlen($q) < 1) {
-            return response()->json(['data' => []]);
+
+        $query = User::query()->where('role', 'teacher');
+
+        if ($q !== '') {
+            $safe = addcslashes($q, '%_\\');
+            $query->where(function ($sub) use ($safe) {
+                $sub->where('name', 'like', "%{$safe}%")
+                    ->orWhere('email', 'like', "%{$safe}%");
+            });
         }
 
-        $safe = addcslashes($q, '%_\\');
-
-        $teachers = User::query()
-            ->where('role', 'teacher')
-            ->where(function ($query) use ($safe) {
-                $query->where('name', 'like', "%{$safe}%")
-                    ->orWhere('email', 'like', "%{$safe}%");
-            })
+        $teachers = $query
             ->orderBy('name')
-            ->limit(20)
+            ->limit(50)
             ->get(['id', 'name', 'email']);
 
         return response()->json(['data' => $teachers]);
