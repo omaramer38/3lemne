@@ -3,9 +3,11 @@
 @section('content')
     @php
         $isEdit = isset($tutorial);
-        $selectedTeacherId = old('target_user_id', $isEdit ? $tutorial->target_user_id : '');
-        $selectedTeacherLabel = $isEdit && $tutorial->targetUser
-            ? $tutorial->targetUser->name . ' (' . $tutorial->targetUser->email . ')'
+        $hasOldTarget = session()->hasOldInput('target_user_id');
+        $selectedTeacher = $hasOldTarget ? ($oldTeacher ?? null) : ($isEdit ? $tutorial->targetUser : null);
+        $selectedTeacherId = $selectedTeacher?->id ?? '';
+        $selectedTeacherLabel = $selectedTeacher
+            ? $selectedTeacher->name . ' (' . $selectedTeacher->email . ')'
             : '';
     @endphp
 
@@ -206,13 +208,16 @@
             const searchUrl = @json(route('admin.tutorials.teachers-search'));
             const noMatchesLabel = @json(__('No matching teachers found.'));
 
+            let activeSearchId = 0;
             const fetchTeachers = async (q = '') => {
+                const reqId = ++activeSearchId;
                 try {
                     const res = await fetch(`${searchUrl}?q=${encodeURIComponent(q)}`, {
                         headers: { 'Accept': 'application/json' },
                     });
-                    if (!res.ok) return;
+                    if (!res.ok || reqId !== activeSearchId) return;
                     const payload = await res.json();
+                    if (reqId !== activeSearchId) return;
                     const rows = Array.isArray(payload.data) ? payload.data : [];
                     resultsBox.innerHTML = '';
 

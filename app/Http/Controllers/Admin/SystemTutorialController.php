@@ -96,7 +96,9 @@ class SystemTutorialController extends Controller
 
     public function create(): View
     {
-        return view('admin.tutorials.create');
+        $oldTeacher = $this->resolveOldTeacher();
+
+        return view('admin.tutorials.create', compact('oldTeacher'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -110,8 +112,22 @@ class SystemTutorialController extends Controller
     public function edit(SystemTutorial $tutorial): View
     {
         $tutorial->load('targetUser:id,name,email');
+        $oldTeacher = $this->resolveOldTeacher();
 
-        return view('admin.tutorials.create', compact('tutorial'));
+        return view('admin.tutorials.create', compact('tutorial', 'oldTeacher'));
+    }
+
+    private function resolveOldTeacher(): ?User
+    {
+        $oldId = old('target_user_id');
+        if (! $oldId || ! is_numeric($oldId)) {
+            return null;
+        }
+
+        return User::query()
+            ->where('role', 'teacher')
+            ->select(['id', 'name', 'email'])
+            ->find((int) $oldId);
     }
 
     public function update(Request $request, SystemTutorial $tutorial): RedirectResponse
