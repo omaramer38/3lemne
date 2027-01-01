@@ -139,7 +139,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('announcements/{announcement}', [\App\Http\Controllers\Admin\AnnouncementController::class, 'update'])->name('announcements.update')->middleware('throttle:30,1');
             Route::patch('announcements/{announcement}/toggle', [\App\Http\Controllers\Admin\AnnouncementController::class, 'toggleStatus'])->name('announcements.toggle')->middleware('throttle:30,1');
             Route::delete('announcements/{announcement}', [\App\Http\Controllers\Admin\AnnouncementController::class, 'destroy'])->name('announcements.destroy')->middleware('throttle:20,1');
-            Route::resource('tutorials', \App\Http\Controllers\Admin\SystemTutorialController::class)->except(['show']);
+            Route::get('tutorials', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'index'])->name('tutorials.index');
+            Route::get('tutorials/teachers-search', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'searchTeachers'])->name('tutorials.teachers-search')->middleware('throttle:60,1');
+            Route::get('tutorials/create', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'create'])->name('tutorials.create');
+            Route::post('tutorials', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'store'])->name('tutorials.store')->middleware('throttle:30,1');
+            Route::get('tutorials/{tutorial}/edit', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'edit'])->name('tutorials.edit');
+            Route::match(['put', 'patch'], 'tutorials/{tutorial}', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'update'])->name('tutorials.update')->middleware('throttle:30,1');
+            Route::patch('tutorials/{tutorial}/toggle', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'toggleStatus'])->name('tutorials.toggle')->middleware('throttle:30,1');
+            Route::delete('tutorials/{tutorial}', [\App\Http\Controllers\Admin\SystemTutorialController::class, 'destroy'])->name('tutorials.destroy')->middleware('throttle:20,1');
             
             // Platform management
             Route::get('/quizzes', [\App\Http\Controllers\Admin\PlatformController::class, 'quizzes'])->name('platform.quizzes');
