@@ -159,6 +159,13 @@ class SystemTutorialController extends Controller
 
     private function validateTutorial(Request $request): array
     {
+        if ($request->filled('video_url')) {
+            $rawUrl = trim((string) $request->input('video_url'));
+            if ($rawUrl !== '' && ! preg_match('/^https?:\/\//i', $rawUrl) && preg_match(SystemTutorial::YOUTUBE_URL_REGEX, $rawUrl)) {
+                $request->merge(['video_url' => 'https://' . $rawUrl]);
+            }
+        }
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],

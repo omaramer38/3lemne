@@ -56,9 +56,10 @@
                 <!-- Video URL + Live Preview -->
                 <div>
                     <label for="video_url" class="block text-sm font-bold app-title mb-2">{{ __('YouTube Video URL') }}</label>
-                    <input type="url"
+                    <input type="text"
                         name="video_url"
                         id="video_url"
+                        inputmode="url"
                         maxlength="2048"
                         dir="ltr"
                         value="{{ old('video_url', $tutorial->video_url ?? '') }}"
@@ -111,10 +112,11 @@
                                 placeholder="{{ __('All Teachers') }} — {{ __('Search teachers by name or email...') }}"
                                 class="w-full rounded-xl text-sm"
                                 style="height: 46px; min-height: 46px; padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; padding-inline-start: 2.75rem !important; padding-inline-end: 1rem !important; border: 1px solid var(--border-primary); background: var(--surface-muted); color: var(--text-primary);">
-                        </div>
 
-                        <div id="teacherSearchResults" class="rounded-xl p-2 space-y-1 max-h-48 overflow-y-auto hidden"
-                            style="border: 1px solid var(--border-primary); background: var(--surface-muted);"></div>
+                            <div id="teacherSearchResults"
+                                class="rounded-xl p-2 space-y-1 max-h-48 overflow-y-auto hidden shadow-xl"
+                                style="position: absolute; top: calc(100% + 6px); inset-inline: 0; z-index: 30; border: 1px solid var(--border-primary); background: var(--surface-card, #ffffff);"></div>
+                        </div>
 
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <p class="text-[11px] app-soft">{{ __('If selected, only this teacher will see this video.') }}</p>
@@ -199,6 +201,20 @@
                 }
             };
 
+            if (previewImg) {
+                previewImg.addEventListener('error', () => {
+                    previewImg.src = '';
+                    previewWrap?.classList.add('hidden');
+                });
+            }
+
+            urlInput?.addEventListener('blur', () => {
+                const raw = (urlInput.value || '').trim();
+                if (raw !== '' && !/^https?:\/\//i.test(raw) && ytRegex.test(raw)) {
+                    urlInput.value = `https://${raw}`;
+                    updateYoutubePreview();
+                }
+            });
             urlInput?.addEventListener('input', updateYoutubePreview);
             updateYoutubePreview();
 
@@ -210,32 +226,60 @@
             const tutorialForm = document.getElementById('tutorialForm');
             const searchUrl = @json(route('admin.tutorials.teachers-search'));
             const noMatchesLabel = @json(__('No matching teachers found.'));
+            const failedLoadLabel = @json(__('Failed to load teachers. Please try again.'));
             const pickOrClearLabel = @json(__('Please select a teacher from the list, or clear the search field to target all teachers.'));
 
             let activeSearchId = 0;
+            let activeAbortController = null;
+
+            const cancelPendingSearch = () => {
+                activeSearchId++;
+                if (activeAbortController) {
+                    activeAbortController.abort();
+                    activeAbortController = null;
+                }
+            };
+
+            const renderSearchMessage = (text, isError = false) => {
+                resultsBox.innerHTML = '';
+                const msg = document.createElement('p');
+                msg.className = isError
+                    ? 'text-xs text-rose-600 dark:text-rose-400 font-semibold p-2 text-center'
+                    : 'text-xs app-soft p-2 text-center';
+                msg.textContent = text;
+                resultsBox.appendChild(msg);
+                resultsBox.classList.remove('hidden');
+            };
+
             const fetchTeachers = async (q = '') => {
-                const reqId = ++activeSearchId;
+                cancelPendingSearch();
+                const reqId = activeSearchId;
+                const controller = new AbortController();
+                activeAbortController = controller;
+
                 try {
                     const res = await fetch(`${searchUrl}?q=${encodeURIComponent(q)}`, {
                         headers: { 'Accept': 'application/json' },
+                        signal: controller.signal,
                     });
-                    if (!res.ok || reqId !== activeSearchId) return;
+                    if (reqId !== activeSearchId) return;
+                    if (!res.ok) {
+                        renderSearchMessage(failedLoadLabel, true);
+                        return;
+                    }
                     const payload = await res.json();
                     if (reqId !== activeSearchId) return;
                     const rows = Array.isArray(payload.data) ? payload.data : [];
                     resultsBox.innerHTML = '';
 
                     if (rows.length === 0) {
-                        const empty = document.createElement('p');
-                        empty.className = 'text-xs app-soft p-2 text-center';
-                        empty.textContent = noMatchesLabel;
-                        resultsBox.appendChild(empty);
+                        renderSearchMessage(noMatchesLabel, false);
                     } else {
                         rows.forEach((teacher) => {
                             const btn = document.createElement('button');
                             btn.type = 'button';
                             btn.className = 'w-full text-start px-3 py-2 rounded-lg text-xs font-semibold hover:opacity-80 flex items-center justify-between gap-2';
-                            btn.style.background = 'var(--surface-card, transparent)';
+                            btn.style.background = 'var(--surface-muted)';
                             btn.style.color = 'var(--text-primary)';
 
                             const nameSpan = document.createElement('span');
@@ -248,6 +292,7 @@
                             btn.appendChild(nameSpan);
                             btn.appendChild(emailSpan);
                             btn.addEventListener('click', () => {
+                                cancelPendingSearch();
                                 hiddenId.value = String(teacher.id);
                                 searchInput.value = `${teacher.name} (${teacher.email})`;
                                 clearBtn?.classList.remove('hidden');
@@ -256,10 +301,12 @@
                             });
                             resultsBox.appendChild(btn);
                         });
+                        resultsBox.classList.remove('hidden');
                     }
-                    resultsBox.classList.remove('hidden');
-                } catch (_) {
-                    // Ignore transient network errors.
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                    if (reqId !== activeSearchId) return;
+                    renderSearchMessage(failedLoadLabel, true);
                 }
             };
 
@@ -273,11 +320,14 @@
             });
 
             clearBtn?.addEventListener('click', () => {
+                clearTimeout(timer);
+                cancelPendingSearch();
                 hiddenId.value = '';
                 searchInput.value = '';
                 clearBtn.classList.add('hidden');
                 selectionWarning?.classList.add('hidden');
                 resultsBox.classList.add('hidden');
+                resultsBox.innerHTML = '';
             });
 
             tutorialForm?.addEventListener('submit', (e) => {

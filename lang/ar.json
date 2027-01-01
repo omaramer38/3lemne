@@ -1268,5 +1268,6 @@
     "Tutorials": "الشروحات",
     "Profile": "الملف الشخصي",
     "Settings": "الإعدادات",
-    "Please select a teacher from the list, or clear the search field to target all teachers.": "يرجى اختيار المدرس من القائمة، أو مسح خانة البحث لإتاحة الفيديو لجميع المدرسين."
+    "Please select a teacher from the list, or clear the search field to target all teachers.": "يرجى اختيار المدرس من القائمة، أو مسح خانة البحث لإتاحة الفيديو لجميع المدرسين.",
+    "Failed to load teachers. Please try again.": "تعذر تحميل قائمة المدرسين. يرجى المحاولة مرة أخرى."
 }
