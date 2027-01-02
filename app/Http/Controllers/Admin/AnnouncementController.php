@@ -22,13 +22,16 @@ class AnnouncementController extends Controller
 
     public function index(Request $request): View
     {
-        $search = trim((string) $request->query('search', ''));
-        $typeFilter = (string) $request->query('type', '');
+        $rawSearch = $request->query('search', '');
+        $search = is_string($rawSearch) ? mb_substr(trim($rawSearch), 0, 100) : '';
+        $rawType = $request->query('type', '');
+        $typeFilter = is_string($rawType) ? $rawType : '';
         if (! in_array($typeFilter, self::ALLOWED_TYPES, true)) {
             $typeFilter = '';
         }
 
-        $statusFilter = (string) $request->query('status', 'all');
+        $rawStatus = $request->query('status', 'all');
+        $statusFilter = is_string($rawStatus) ? $rawStatus : 'all';
         if (! in_array($statusFilter, self::ALLOWED_STATUSES, true)) {
             $statusFilter = 'all';
         }
@@ -53,7 +56,11 @@ class AnnouncementController extends Controller
         }
 
         $announcements = $query->latest()->paginate(10)->withQueryString();
-        $plans = Plan::query()->select(['id', 'name'])->orderBy('name')->get();
+        $plans = \Illuminate\Support\Facades\Cache::remember(
+            'admin:plans_filter_list',
+            300,
+            fn () => Plan::query()->select(['id', 'name'])->orderBy('name')->get()
+        );
 
         $agg = Announcement::query()
             ->selectRaw("
@@ -83,7 +90,8 @@ class AnnouncementController extends Controller
 
     public function searchTeachers(Request $request): JsonResponse
     {
-        $q = trim((string) $request->query('q', ''));
+        $rawQ = $request->query('q', '');
+        $q = is_string($rawQ) ? mb_substr(trim($rawQ), 0, 100) : '';
 
         $query = User::query()->where('role', 'teacher');
 
@@ -175,6 +183,7 @@ class AnnouncementController extends Controller
                 'is_active' => $isActive,
                 'target_type' => $validated['target_type'],
                 'target_plan_id' => $validated['target_type'] === 'plan' ? $validated['target_plan_id'] : null,
+                'target_user_id' => null,
             ]);
 
             if ($validated['target_type'] === 'manual') {

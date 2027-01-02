@@ -116,13 +116,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->group(function () {
             Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
             Route::get('/system-health', [\App\Http\Controllers\Admin\SystemHealthController::class, 'index'])->name('system-health');
-            Route::post('/system-health/pause-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'pauseQuizzes'])->name('system-health.pause');
-            Route::post('/system-health/resume-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'resumeQuizzes'])->name('system-health.resume');
+            Route::post('/system-health/pause-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'pauseQuizzes'])->name('system-health.pause')->middleware('throttle:15,1');
+            Route::post('/system-health/resume-quizzes', [\App\Http\Controllers\Admin\SystemHealthController::class, 'resumeQuizzes'])->name('system-health.resume')->middleware('throttle:15,1');
             
             Route::get('/system-incidents', [\App\Http\Controllers\Admin\IncidentController::class, 'index'])->name('system-incidents.index');
             Route::get('/analytics/teachers', [\App\Http\Controllers\Admin\AnalyticsController::class, 'teachers'])->name('analytics.teachers');
-            Route::resource('teachers', TeacherController::class);
-            Route::resource('plans', PlanController::class)->except(['show']);
+            Route::resource('teachers', TeacherController::class)->except(['store', 'update', 'destroy']);
+            Route::post('teachers', [TeacherController::class, 'store'])->name('teachers.store')->middleware('throttle:30,1');
+            Route::match(['put', 'patch'], 'teachers/{teacher}', [TeacherController::class, 'update'])->name('teachers.update')->middleware('throttle:30,1');
+            Route::delete('teachers/{teacher}', [TeacherController::class, 'destroy'])->name('teachers.destroy')->middleware('throttle:20,1');
+            Route::resource('plans', PlanController::class)->except(['show', 'store', 'update', 'destroy']);
+            Route::post('plans', [PlanController::class, 'store'])->name('plans.store')->middleware('throttle:30,1');
+            Route::match(['put', 'patch'], 'plans/{plan}', [PlanController::class, 'update'])->name('plans.update')->middleware('throttle:30,1');
+            Route::delete('plans/{plan}', [PlanController::class, 'destroy'])->name('plans.destroy')->middleware('throttle:20,1');
             Route::patch('/plans/{plan}/toggle', [PlanController::class, 'toggleStatus'])->name('plans.toggle')->middleware('throttle:30,1');
             Route::post('/plans/{plan}/duplicate', [PlanController::class, 'duplicate'])->name('plans.duplicate')->middleware('throttle:20,1');
             Route::get('coupons', [CouponController::class, 'index'])->name('coupons.index');
@@ -155,6 +161,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/assignments/access-settings', [\App\Http\Controllers\Admin\PlatformController::class, 'updateAssignmentsAccess'])->name('platform.assignments.access')->middleware('throttle:20,1');
             Route::get('/assignments/export-dataset', [\App\Http\Controllers\Admin\PlatformController::class, 'exportAssignmentsDataset'])->name('platform.assignments.export')->middleware('throttle:10,1');
             Route::get('/assignments/{assignment}', [\App\Http\Controllers\Admin\PlatformController::class, 'assignmentDetails'])->name('platform.assignments.show');
+            Route::get('/assignments/{assignment}/submissions/{submission}/file', [\App\Http\Controllers\Admin\PlatformController::class, 'previewAssignmentSubmission'])->name('platform.assignments.submissions.file')->middleware('throttle:60,1');
             Route::get('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizDetails'])->name('platform.quizzes.show');
             Route::get('/quizzes/{quiz}/analysis', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAnalysis'])->name('platform.quizzes.analysis');
             Route::get('/quizzes/{quiz}/attempts/{attempt}', [\App\Http\Controllers\Admin\PlatformController::class, 'quizAttemptDetails'])->name('platform.quizzes.attempts.show');
@@ -163,9 +170,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('/quizzes/{quiz}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyQuiz'])->name('platform.quizzes.destroy')->middleware('throttle:20,1');
             Route::get('/materials', [\App\Http\Controllers\Admin\PlatformController::class, 'materials'])->name('platform.materials');
             Route::get('/materials/{material}/preview', [\App\Http\Controllers\Admin\PlatformController::class, 'previewMaterial'])->name('platform.materials.preview');
-            Route::patch('/materials/{material}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleMaterialStatus'])->name('platform.materials.toggle');
-            Route::post('/settings/toggle-video-system', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleGlobalVideoSystem'])->name('platform.settings.toggleVideo');
-            Route::delete('/materials/{material}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyMaterial'])->name('platform.materials.destroy');
+            Route::patch('/materials/{material}/toggle', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleMaterialStatus'])->name('platform.materials.toggle')->middleware('throttle:30,1');
+            Route::post('/settings/toggle-video-system', [\App\Http\Controllers\Admin\PlatformController::class, 'toggleGlobalVideoSystem'])->name('platform.settings.toggleVideo')->middleware('throttle:15,1');
+            Route::delete('/materials/{material}', [\App\Http\Controllers\Admin\PlatformController::class, 'destroyMaterial'])->name('platform.materials.destroy')->middleware('throttle:20,1');
             Route::get('/students', [\App\Http\Controllers\Admin\PlatformController::class, 'students'])->name('platform.students');
             Route::get('/students/{student}', [\App\Http\Controllers\Admin\PlatformController::class, 'studentDetails'])->name('platform.students.show');
             Route::get('/subjects', [\App\Http\Controllers\Admin\PlatformController::class, 'subjects'])->name('platform.subjects');
@@ -173,15 +180,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::prefix('playlists')->name('platform.playlists.')->group(function () {
                 Route::get('/', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'index'])->name('index');
                 Route::get('/{playlist}', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'show'])->name('show');
-                Route::patch('/{playlist}/toggle', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'toggle'])->name('toggle');
+                Route::patch('/{playlist}/toggle', [\App\Http\Controllers\Admin\PlaylistManagementController::class, 'toggle'])->name('toggle')->middleware('throttle:30,1');
             });
 
             Route::get('/subscriptions', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptions'])->name('platform.subscriptions');
             Route::get('/subscriptions/{subscription}/receipt', [\App\Http\Controllers\Admin\PlatformController::class, 'subscriptionReceipt'])->name('platform.subscriptions.receipt')->middleware('throttle:30,1');
             Route::post('/subscriptions/{subscription}/approve', [\App\Http\Controllers\Admin\PlatformController::class, 'approveSubscription'])->name('platform.subscriptions.approve')->middleware('throttle:20,1');
             Route::post('/subscriptions/{subscription}/reject', [\App\Http\Controllers\Admin\PlatformController::class, 'rejectSubscription'])->name('platform.subscriptions.reject')->middleware('throttle:20,1');
-            Route::patch('/teachers/{teacher}/toggle-status', [TeacherController::class, 'toggleStatus'])->name('teachers.toggleStatus');
-            Route::patch('/teachers/{user}/locale', [TeacherController::class, 'updateLocale'])->name('teachers.updateLocale');
+            Route::patch('/teachers/{teacher}/toggle-status', [TeacherController::class, 'toggleStatus'])->name('teachers.toggleStatus')->middleware('throttle:30,1');
+            Route::patch('/teachers/{user}/locale', [TeacherController::class, 'updateLocale'])->name('teachers.updateLocale')->middleware('throttle:30,1');
 
             Route::prefix('settings')->name('settings.')->group(function () {
                 Route::get('/', [\App\Http\Controllers\Admin\SettingsController::class, 'index'])->name('index');

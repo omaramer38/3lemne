@@ -83,14 +83,16 @@ class AnalyticsController extends Controller
                 ->whereBetween('playlist_payments.paid_at', [$currStartStr, $currEndStr])
                 ->selectRaw('subjects.user_id as teacher_id, playlist_payments.amount as amount');
 
-            $teachersWithRevenue = DB::query()
+            $revenueTeachersSub = DB::query()
                 ->fromSub($spActive->unionAll($ppActive), 'active_payments')
                 ->join('users', 'users.id', '=', 'active_payments.teacher_id')
                 ->where('users.role', 'teacher')
                 ->selectRaw('active_payments.teacher_id')
                 ->groupBy('active_payments.teacher_id')
-                ->havingRaw('SUM(active_payments.amount) > 0')
-                ->get()
+                ->havingRaw('SUM(active_payments.amount) > 0');
+
+            $teachersWithRevenue = (int) DB::query()
+                ->fromSub($revenueTeachersSub, 'revenue_teachers')
                 ->count();
 
             // Monthly trend buckets (always 1, 3, or 6 buckets — safe cross-DB SQL via PHP range queries)

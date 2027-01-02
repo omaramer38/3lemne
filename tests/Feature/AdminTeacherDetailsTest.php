@@ -210,6 +210,15 @@ it('backfills legacy null file sizes and marks expired paid subscriptions clearl
         'is_active' => true,
     ]);
 
+    $missingMaterial = Material::create([
+        'subject_id' => $subject->id,
+        'name' => 'ملزمة مفقودة',
+        'file_path' => 'materials/does-not-exist.pdf',
+        'file_type' => 'pdf',
+        'file_size_bytes' => null,
+        'is_active' => true,
+    ]);
+
     Subscription::create([
         'user_id' => $teacher->id,
         'plan_id' => $plan->id,
@@ -220,15 +229,33 @@ it('backfills legacy null file sizes and marks expired paid subscriptions clearl
         'ended_at' => now()->subDays(10),
     ]);
 
+    // GET page must be pure read-only SQL (no disk I/O or DB writes)
+    $this->actingAs($admin)
+        ->get(route('admin.teachers.show', $teacher))
+        ->assertOk()
+        ->assertSee('تاريخ انتهاء آخر اشتراك مدفوع')
+        ->assertSee('منتهي')
+        ->assertViewHas('stats', fn (array $stats) => abs($stats['storage_used_mb'] - 0.0) < 0.01
+            && $stats['storage_unknown_count'] === 2
+            && $stats['is_subscription_expired'] === true);
+
+    expect($material->fresh()->file_size_bytes)->toBeNull();
+
+    // Dry-run must not modify DB
+    $this->artisan('materials:backfill-sizes --dry-run')->assertSuccessful();
+    expect($material->fresh()->file_size_bytes)->toBeNull();
+
+    // Actual backfill updates existing file and leaves missing file NULL
+    $this->artisan('materials:backfill-sizes')->assertSuccessful();
+    expect($material->fresh()->file_size_bytes)->toBe(2 * 1024 * 1024)
+        ->and($missingMaterial->fresh()->file_size_bytes)->toBeNull();
+
+    // Subsequent GET reflects DB-stored size with zero disk checks
     $this->actingAs($admin)
         ->get(route('admin.teachers.show', $teacher))
         ->assertOk()
         ->assertSee('2.0')
-        ->assertSee('تاريخ انتهاء آخر اشتراك مدفوع')
-        ->assertSee('منتهي')
         ->assertViewHas('stats', fn (array $stats) => abs($stats['storage_used_mb'] - 2.0) < 0.01
-            && $stats['storage_unknown_count'] === 0
+            && $stats['storage_unknown_count'] === 1
             && $stats['is_subscription_expired'] === true);
-
-    expect($material->fresh()->file_size_bytes)->toBe(2 * 1024 * 1024);
 });

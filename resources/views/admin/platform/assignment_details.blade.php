@@ -117,7 +117,7 @@
                                 </td>
                                 <td class="px-4 py-4 text-center">
                                     @if(!$sub->is_file_deleted && $sub->file_path)
-                                        <a href="{{ url('img/' . ltrim($sub->file_path, '/')) }}" target="_blank" rel="noopener noreferrer"
+                                        <a href="{{ route('admin.platform.assignments.submissions.file', [$assignment->id, $sub->id]) }}" target="_blank" rel="noopener noreferrer"
                                             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/10 no-underline">
                                             <i data-lucide="eye" class="w-3.5 h-3.5"></i>
                                             <span>{{ __('View') }}</span>

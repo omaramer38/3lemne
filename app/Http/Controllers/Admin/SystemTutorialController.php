@@ -15,13 +15,16 @@ class SystemTutorialController extends Controller
 {
     public function index(Request $request): View
     {
-        $search = trim((string) $request->query('q', ''));
-        $statusFilter = (string) $request->query('status', 'all');
+        $rawQ = $request->query('q', '');
+        $search = is_string($rawQ) ? mb_substr(trim($rawQ), 0, 100) : '';
+        $rawStatus = $request->query('status', 'all');
+        $statusFilter = is_string($rawStatus) ? $rawStatus : 'all';
         if (! in_array($statusFilter, ['all', 'active', 'hidden'], true)) {
             $statusFilter = 'all';
         }
 
-        $audienceFilter = (string) $request->query('audience', 'all');
+        $rawAudience = $request->query('audience', 'all');
+        $audienceFilter = is_string($rawAudience) ? $rawAudience : 'all';
         if (! in_array($audienceFilter, ['all', 'global', 'targeted'], true)) {
             $audienceFilter = 'all';
         }
@@ -75,7 +78,8 @@ class SystemTutorialController extends Controller
 
     public function searchTeachers(Request $request): JsonResponse
     {
-        $q = trim((string) $request->query('q', ''));
+        $rawQ = $request->query('q', '');
+        $q = is_string($rawQ) ? mb_substr(trim($rawQ), 0, 100) : '';
         $query = User::query()->where('role', 'teacher');
 
         if ($q !== '') {
@@ -159,8 +163,8 @@ class SystemTutorialController extends Controller
 
     private function validateTutorial(Request $request): array
     {
-        if ($request->filled('video_url')) {
-            $rawUrl = trim((string) $request->input('video_url'));
+        if ($request->filled('video_url') && is_string($request->input('video_url'))) {
+            $rawUrl = trim($request->input('video_url'));
             if ($rawUrl !== '' && ! preg_match('/^https?:\/\//i', $rawUrl) && preg_match(SystemTutorial::YOUTUBE_URL_REGEX, $rawUrl)) {
                 $request->merge(['video_url' => 'https://' . $rawUrl]);
             }
@@ -189,7 +193,7 @@ class SystemTutorialController extends Controller
 
         $validated['order'] = (int) ($validated['order'] ?? 0);
         $validated['is_active'] = $request->boolean('is_active');
-        $validated['target_user_id'] = $validated['target_user_id'] ?: null;
+        $validated['target_user_id'] = ($validated['target_user_id'] ?? null) ?: null;
 
         return $validated;
     }

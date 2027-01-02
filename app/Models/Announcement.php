@@ -106,12 +106,7 @@ class Announcement extends Model
             return $entries[0];
         }
 
-        $latestAny = static::query()
-            ->where('is_active', true)
-            ->latest()
-            ->first(['id', 'message', 'type', 'target_type', 'target_plan_id', 'target_user_id', 'created_at']);
-
-        return $latestAny ? self::formatEntry($latestAny) : null;
+        return null;
     }
 
     /**

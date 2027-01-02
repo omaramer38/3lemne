@@ -402,15 +402,26 @@ class PlatformController extends Controller
         $validated = $request->validate([
             'mode' => ['required', Rule::in(\App\Services\AssignmentsAccessService::MODES)],
             'pilot_teacher_ids' => ['nullable', 'array', 'max:200'],
-            'pilot_teacher_ids.*' => [
-                'integer',
-                Rule::exists('users', 'id')->where('role', 'teacher'),
-            ],
+            'pilot_teacher_ids.*' => ['integer', 'distinct'],
         ]);
+
+        $pilotIds = array_values(array_unique(array_map('intval', $validated['pilot_teacher_ids'] ?? [])));
+        if (! empty($pilotIds)) {
+            $validCount = User::query()
+                ->where('role', 'teacher')
+                ->whereIn('id', $pilotIds)
+                ->count();
+
+            if ($validCount !== count($pilotIds)) {
+                return back()->withErrors([
+                    'pilot_teacher_ids' => __('One or more selected teachers are invalid.'),
+                ]);
+            }
+        }
 
         \App\Services\AssignmentsAccessService::saveSettings(
             $validated['mode'],
-            $validated['pilot_teacher_ids'] ?? []
+            $pilotIds
         );
 
         Cache::forget('admin:assignments_overview_stats:v1');
@@ -486,7 +497,9 @@ class PlatformController extends Controller
                     foreach ($submissions as $sub) {
                         $assignment = $sub->assignment;
                         $filePath = $sub->is_file_deleted ? '' : (string) ($sub->file_path ?? '');
-                        $fileUrl = $filePath !== '' ? url('img/' . ltrim($filePath, '/')) : '';
+                        $fileUrl = ($filePath !== '' && $assignment)
+                            ? route('admin.platform.assignments.submissions.file', [$assignment->id, $sub->id])
+                            : '';
                         fputcsv($out, [
                             $assignment?->id ?? '',
                             $sanitizeCsvCell($assignment?->title),
@@ -548,6 +561,28 @@ class PlatformController extends Controller
             ->withQueryString();
 
         return view('admin.platform.assignment_details', compact('assignment', 'submissions'));
+    }
+
+    public function previewAssignmentSubmission(Assignment $assignment, \App\Models\AssignmentSubmission $submission)
+    {
+        abort_unless((int) $submission->assignment_id === (int) $assignment->id, 404);
+        abort_if($submission->is_file_deleted || empty($submission->file_path), 404);
+
+        $relativePath = ltrim(str_replace('\\', '/', (string) $submission->file_path), '/');
+        abort_if(str_contains($relativePath, '..') || ! str_starts_with($relativePath, 'assignments/'), 403);
+
+        $disk = null;
+        if (\Storage::disk('local')->exists($relativePath)) {
+            $disk = \Storage::disk('local');
+        } elseif (\Storage::disk('public')->exists($relativePath)) {
+            $disk = \Storage::disk('public');
+        }
+
+        abort_if($disk === null, 404);
+
+        return response()->file($disk->path($relativePath), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function quizAnalysis(Quiz $quiz)
@@ -758,26 +793,29 @@ class PlatformController extends Controller
 
     public function toggleQuizStatus(Quiz $quiz)
     {
-        $isActive = !$quiz->is_active;
-        $quiz->update(['is_active' => $isActive]);
+        $isActive = ! $quiz->is_active;
 
-        if (!$isActive) {
-            // Force submit all incomplete attempts in bounded chunks to avoid memory spikes
-            $now = \Carbon\Carbon::now();
-            $quiz->attempts()
-                ->where('is_completed', false)
-                ->with('quiz:id,total_score')
-                ->chunkById(100, function ($attempts) use ($now) {
-                    foreach ($attempts as $attempt) {
-                        $attempt->update([
-                            'score'        => $attempt->calculateScore(),
-                            'is_completed' => true,
-                            'submitted_at' => $now,
-                            'status'       => 'timed_out',
-                        ]);
-                    }
-                });
-        }
+        DB::transaction(function () use ($quiz, $isActive): void {
+            $quiz->update(['is_active' => $isActive]);
+
+            if (! $isActive) {
+                // Force submit all incomplete attempts in bounded chunks to avoid memory spikes
+                $now = \Carbon\Carbon::now();
+                $quiz->attempts()
+                    ->where('is_completed', false)
+                    ->with('quiz:id,total_score')
+                    ->chunkById(100, function ($attempts) use ($now) {
+                        foreach ($attempts as $attempt) {
+                            $attempt->update([
+                                'score'        => $attempt->calculateScore(),
+                                'is_completed' => true,
+                                'submitted_at' => $now,
+                                'status'       => 'timed_out',
+                            ]);
+                        }
+                    });
+            }
+        });
 
         Cache::forget('admin:quizzes_overview_stats');
         Cache::forget('admin:quizzes_overview_stats:v2');
@@ -788,8 +826,10 @@ class PlatformController extends Controller
 
     public function resetQuizAttempts(Quiz $quiz)
     {
-        $quiz->attempts()->delete();
-        DB::table('quizzes')->where('id', $quiz->id)->update(['attempts_count' => 0]);
+        DB::transaction(function () use ($quiz): void {
+            $quiz->attempts()->delete();
+            DB::table('quizzes')->where('id', $quiz->id)->update(['attempts_count' => 0]);
+        });
         Cache::forget($quiz->public_cache_key);
         Cache::forget('admin:quizzes_overview_stats');
         Cache::forget('admin:quizzes_overview_stats:v2');
@@ -1044,14 +1084,17 @@ class PlatformController extends Controller
             }
         }
 
-        // Delete video views first
-        $material->views()->delete();
-        // Delete physical file if exists (skip virtual bunny:// or external URLs)
-        if (! $material->isVideo() && $material->file_path && \Storage::disk('public')->exists($material->file_path)) {
-            \Storage::disk('public')->delete($material->file_path);
-        }
+        $filePathToDelete = (! $material->isVideo() && $material->file_path) ? $material->file_path : null;
 
-        $material->delete();
+        DB::transaction(function () use ($material): void {
+            $material->views()->delete();
+            $material->delete();
+        });
+
+        // Delete physical file only after DB commit succeeds (skip virtual bunny:// or external URLs)
+        if ($filePathToDelete && \Storage::disk('public')->exists($filePathToDelete)) {
+            \Storage::disk('public')->delete($filePathToDelete);
+        }
 
         if ($bunnyDeleteFailed) {
             return back()->with('error', 'تم حذف السجل من المنصة لكن تعذّر حذف الفيديو من سيرفر Bunny. يرجى حذفه يدوياً من لوحة Bunny لتفادي استمرار تكلفة التخزين.');
@@ -1176,18 +1219,23 @@ class PlatformController extends Controller
 
     public function subjects(Request $request)
     {
-        $query = Subject::with('user')
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'teacher_id' => ['nullable', 'integer'],
+        ]);
+
+        $query = Subject::with('user:id,name,email')
             ->withCount(['students', 'quizzes', 'materials'])
             ->withSum('payments as total_revenue', 'amount')
             ->withSum('playlistPayments as playlist_revenue', 'amount');
 
-        if ($request->filled('search')) {
-            $safe = addcslashes($request->search, '%_\\');
+        if (! empty($validated['search'])) {
+            $safe = addcslashes(trim($validated['search']), '%_\\');
             $query->where('name', 'like', "%{$safe}%");
         }
 
-        if ($request->filled('teacher_id')) {
-            $query->where('user_id', $request->teacher_id);
+        if (! empty($validated['teacher_id'])) {
+            $query->where('user_id', (int) $validated['teacher_id']);
         }
 
         $subjects = $query->latest()->paginate(20)->withQueryString();
@@ -1196,9 +1244,8 @@ class PlatformController extends Controller
 
             return $subject;
         });
-        $teachers = User::where('role', 'teacher')->orderBy('name')->get();
 
-        return view('admin.platform.subjects', compact('subjects', 'teachers'));
+        return view('admin.platform.subjects', compact('subjects'));
     }
     public function subscriptions(Request $request)
     {

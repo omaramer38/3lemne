@@ -34,7 +34,7 @@ class PlaylistManagementController extends Controller
             ->select(['id', 'subject_id', 'name', 'access_scope', 'requires_payment', 'price', 'is_active', 'created_at'])
             ->with([
                 'subject' => fn ($q) => $q->select(['id', 'name', 'user_id'])
-                    ->withCount('students')
+                    ->withCount(['students' => fn ($sq) => $sq->whereNull('student_subjects.deleted_at')->whereNull('students.deleted_at')])
                     ->with('user:id,name,email'),
             ])
             ->withCount([
@@ -241,7 +241,8 @@ class PlaylistManagementController extends Controller
             ->join('materiales', 'materiales.id', '=', 'video_views.material_id')
             ->leftJoin('student_subjects', function ($join) use ($playlist) {
                 $join->on('student_subjects.student_id', '=', 'video_views.student_id')
-                    ->where('student_subjects.subject_id', $playlist->subject_id);
+                    ->where('student_subjects.subject_id', $playlist->subject_id)
+                    ->whereNull('student_subjects.deleted_at');
             })
             ->leftJoin('groups', 'groups.id', '=', 'student_subjects.group_id')
             ->leftJoin('students', 'students.id', '=', 'video_views.student_id')

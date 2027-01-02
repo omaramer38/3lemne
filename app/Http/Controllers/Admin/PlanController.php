@@ -15,17 +15,23 @@ class PlanController extends Controller
     {
         $plans = Plan::query()
             ->withCount(['users', 'subscriptions'])
-            ->orderByDesc('status')
+            ->orderByRaw("CASE WHEN status = 'active' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate(18);
 
-        $stats = [
-            'total_plans' => Plan::count(),
-            'active_plans' => Plan::where('status', 'active')->count(),
-            'video_plans' => Plan::where('has_protected_video', true)->count(),
-            'assigned_teachers' => (int) \App\Models\User::where('role', 'teacher')->whereNotNull('plan_id')->count(),
-        ];
+        $stats = Cache::remember('admin:plans_overview_stats', 30, function () {
+            $planAgg = Plan::query()
+                ->selectRaw("COUNT(*) as total_plans, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_plans, SUM(CASE WHEN has_protected_video = 1 THEN 1 ELSE 0 END) as video_plans")
+                ->first();
+
+            return [
+                'total_plans' => (int) ($planAgg->total_plans ?? 0),
+                'active_plans' => (int) ($planAgg->active_plans ?? 0),
+                'video_plans' => (int) ($planAgg->video_plans ?? 0),
+                'assigned_teachers' => (int) \App\Models\User::where('role', 'teacher')->whereNotNull('plan_id')->count(),
+            ];
+        });
 
         return view('admin.plans.index', compact('plans', 'stats'));
     }
@@ -41,6 +47,7 @@ class PlanController extends Controller
     {
         Plan::create($this->validatePlan($request));
         Cache::forget('admin:plans_filter_list');
+        Cache::forget('admin:plans_overview_stats');
 
         return redirect()->route('admin.plans.index')
             ->with('success', __('Plan created successfully.'));
@@ -79,6 +86,7 @@ class PlanController extends Controller
         $copy->save();
 
         Cache::forget('admin:plans_filter_list');
+        Cache::forget('admin:plans_overview_stats');
 
         return redirect()->route('admin.plans.edit', $copy)
             ->with('success', __('Plan duplicated as inactive draft.'));
@@ -87,6 +95,7 @@ class PlanController extends Controller
     private function invalidatePlanCaches(Plan $plan): void
     {
         Cache::forget('admin:plans_filter_list');
+        Cache::forget('admin:plans_overview_stats');
         // O(1) cache invalidation — works for 10 or 1,000,000 teachers on database or Redis cache.
         Cache::forever("plan_cache_version:{$plan->id}", now()->timestamp . '.' . uniqid('', true));
     }
@@ -106,7 +115,6 @@ class PlanController extends Controller
             }
 
             $locked->delete();
-            Cache::forget('admin:plans_filter_list');
 
             return true;
         });
@@ -115,6 +123,9 @@ class PlanController extends Controller
             return redirect()->route('admin.plans.index')
                 ->with('error', __('Cannot delete a plan that has linked teachers or subscriptions. Deactivate it instead to preserve billing history.'));
         }
+
+        Cache::forget('admin:plans_filter_list');
+        Cache::forget('admin:plans_overview_stats');
 
         return redirect()->route('admin.plans.index')
             ->with('success', __('Plan deleted successfully.'));

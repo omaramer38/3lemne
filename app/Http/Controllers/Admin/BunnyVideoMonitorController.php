@@ -42,6 +42,10 @@ class BunnyVideoMonitorController extends Controller
             ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
             ->whereNull('subjects.deleted_at')
             ->where('materiales.file_type', 'bunny_video')
+            ->where(function ($q) {
+                $q->whereNull('materiales.video_status')
+                    ->orWhereNotIn('materiales.video_status', ['rejected_quota', 'rejected_quota_delete_pending']);
+            })
             ->selectRaw('COUNT(*) as videos_count, COALESCE(SUM(materiales.file_size_bytes), 0) as total_bytes, SUM(CASE WHEN materiales.file_size_bytes IS NULL THEN 1 ELSE 0 END) as unknown_size_count')
             ->first();
 
@@ -55,6 +59,10 @@ class BunnyVideoMonitorController extends Controller
             ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
             ->whereNull('subjects.deleted_at')
             ->where('materiales.file_type', 'bunny_video')
+            ->where(function ($q) {
+                $q->whereNull('materiales.video_status')
+                    ->orWhereNotIn('materiales.video_status', ['rejected_quota', 'rejected_quota_delete_pending']);
+            })
             ->groupBy('subjects.user_id')
             ->selectRaw('
                 subjects.user_id as teacher_id,
@@ -66,7 +74,7 @@ class BunnyVideoMonitorController extends Controller
         $bytesPerGb = 1073741824.0; // 1024^3
         $bwUsedGbExpr = "(COALESCE(tvu.estimated_bandwidth_bytes, 0) * 1.0 / {$bytesPerGb})";
         $storageUsedGbExpr = "(COALESCE(st.total_bytes, 0) * 1.0 / {$bytesPerGb})";
-        $effectiveBwLimitExpr = "(COALESCE(plans.video_bandwidth_gb, 0) + COALESCE(tvu.bonus_bandwidth_gb, 0))";
+        $effectiveBwLimitExpr = "(CASE WHEN COALESCE(plans.video_bandwidth_gb, 0) > 0 THEN COALESCE(plans.video_bandwidth_gb, 0) + COALESCE(tvu.bonus_bandwidth_gb, 0) ELSE 0 END)";
         $storageLimitExpr = "COALESCE(plans.video_storage_gb, 0)";
 
         $statusCaseExpr = "CASE
@@ -227,21 +235,20 @@ class BunnyVideoMonitorController extends Controller
         $period = TeacherVideoUsage::currentPeriod();
 
         $result = DB::transaction(function () use ($user, $period, $requestedGb, $maxMonthlyCumulative) {
+            TeacherVideoUsage::firstOrCreate(
+                ['teacher_id' => $user->id, 'period_month' => $period],
+                [
+                    'storage_bytes' => 0,
+                    'estimated_bandwidth_bytes' => 0,
+                    'playback_sessions_count' => 0,
+                ]
+            );
+
             $usage = TeacherVideoUsage::query()
                 ->where('teacher_id', $user->id)
                 ->where('period_month', $period)
                 ->lockForUpdate()
-                ->first();
-
-            if (! $usage) {
-                $usage = TeacherVideoUsage::create([
-                    'teacher_id' => $user->id,
-                    'period_month' => $period,
-                    'storage_bytes' => 0,
-                    'estimated_bandwidth_bytes' => 0,
-                    'playback_sessions_count' => 0,
-                ]);
-            }
+                ->firstOrFail();
 
             $currentBonusGb = (float) $usage->bonus_bandwidth_gb;
             if (($currentBonusGb + $requestedGb) > $maxMonthlyCumulative) {
@@ -265,11 +272,26 @@ class BunnyVideoMonitorController extends Controller
     {
         abort_unless($user->role === 'teacher', 404);
 
-        $usage = TeacherVideoUsage::forTeacherCurrentMonth($user->id);
-        $usage->update([
-            'estimated_bandwidth_bytes' => 0,
-            'playback_sessions_count' => 0,
-        ]);
+        $period = TeacherVideoUsage::currentPeriod();
+        DB::transaction(function () use ($user, $period): void {
+            TeacherVideoUsage::firstOrCreate(
+                ['teacher_id' => $user->id, 'period_month' => $period],
+                [
+                    'storage_bytes' => 0,
+                    'estimated_bandwidth_bytes' => 0,
+                    'playback_sessions_count' => 0,
+                ]
+            );
+
+            TeacherVideoUsage::query()
+                ->where('teacher_id', $user->id)
+                ->where('period_month', $period)
+                ->lockForUpdate()
+                ->update([
+                    'estimated_bandwidth_bytes' => 0,
+                    'playback_sessions_count' => 0,
+                ]);
+        });
 
         return back()->with('success', "تم تصفير عداد المشاهدة التقديري للمدرس {$user->name} لهذا الشهر (تنبيه: لا يصفّر فاتورة Bunny الفعلية).");
     }

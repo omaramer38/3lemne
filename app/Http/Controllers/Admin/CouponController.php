@@ -9,6 +9,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -18,8 +19,10 @@ class CouponController extends Controller
 {
     public function index(Request $request): View
     {
-        $search = trim((string) $request->query('q', ''));
-        $statusFilter = (string) $request->query('status', 'all');
+        $rawQ = $request->query('q', '');
+        $search = is_string($rawQ) ? mb_substr(trim($rawQ), 0, 100) : '';
+        $rawStatus = $request->query('status', 'all');
+        $statusFilter = is_string($rawStatus) ? $rawStatus : 'all';
         $allowedStatuses = ['all', 'active', 'inactive', 'expired', 'exhausted'];
         if (! in_array($statusFilter, $allowedStatuses, true)) {
             $statusFilter = 'all';
@@ -124,14 +127,18 @@ class CouponController extends Controller
     {
         $validated = $this->validateCoupon($request, $coupon);
 
-        $usedCount = $coupon->successfulRedemptionsCount();
-        if ((int) $validated['max_redemptions'] < $usedCount) {
-            throw ValidationException::withMessages([
-                'max_redemptions' => __('Max redemptions cannot be lower than already used count (:count).', ['count' => $usedCount]),
-            ]);
-        }
+        DB::transaction(function () use ($coupon, $validated): void {
+            $locked = Coupon::query()->whereKey($coupon->id)->lockForUpdate()->firstOrFail();
+            $usedCount = $locked->successfulRedemptionsCount();
 
-        $coupon->update($validated);
+            if ((int) $validated['max_redemptions'] < $usedCount) {
+                throw ValidationException::withMessages([
+                    'max_redemptions' => __('Max redemptions cannot be lower than already used count (:count).', ['count' => $usedCount]),
+                ]);
+            }
+
+            $locked->update($validated);
+        });
 
         return redirect()->route('admin.coupons.index')
             ->with('success', __('Coupon updated successfully.'));
@@ -150,12 +157,14 @@ class CouponController extends Controller
 
     public function destroy(Coupon $coupon): RedirectResponse
     {
-        // Soft-delete to preserve historical coupon_id audit references on subscriptions.
-        if ($coupon->status === 'active') {
-            $coupon->update(['status' => 'inactive']);
-        }
+        DB::transaction(function () use ($coupon): void {
+            // Soft-delete to preserve historical coupon_id audit references on subscriptions.
+            if ($coupon->status === 'active') {
+                $coupon->update(['status' => 'inactive']);
+            }
 
-        $coupon->delete();
+            $coupon->delete();
+        });
 
         return redirect()->route('admin.coupons.index')
             ->with('success', __('Coupon deleted successfully.'));
@@ -163,9 +172,9 @@ class CouponController extends Controller
 
     private function validateCoupon(Request $request, ?Coupon $coupon = null): array
     {
-        if ($request->has('code')) {
+        if ($request->has('code') && is_string($request->input('code'))) {
             $request->merge([
-                'code' => Str::upper(trim((string) $request->input('code'))),
+                'code' => Str::upper(trim($request->input('code'))),
             ]);
         }
 

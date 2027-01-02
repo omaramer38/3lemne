@@ -105,7 +105,34 @@ class SystemTutorial extends Model
 
     public static function latestForUser(int $userId): ?self
     {
-        return static::allForUser($userId)->first();
+        $firstGlobal = static::activeCachedList()->first();
+
+        if (! static::hasActiveTargetedTutorials()) {
+            return $firstGlobal;
+        }
+
+        $firstTargeted = static::query()
+            ->where('is_active', true)
+            ->where('target_user_id', $userId)
+            ->orderBy('order', 'asc')
+            ->orderBy('created_at', 'desc')
+            ->first(['id', 'title', 'description', 'video_url', 'order', 'target_user_id', 'is_active', 'created_at']);
+
+        if (! $firstGlobal) {
+            return $firstTargeted;
+        }
+        if (! $firstTargeted) {
+            return $firstGlobal;
+        }
+
+        if ($firstTargeted->order < $firstGlobal->order) {
+            return $firstTargeted;
+        }
+        if ($firstTargeted->order === $firstGlobal->order && $firstTargeted->created_at > $firstGlobal->created_at) {
+            return $firstTargeted;
+        }
+
+        return $firstGlobal;
     }
 
     public function targetUser(): BelongsTo

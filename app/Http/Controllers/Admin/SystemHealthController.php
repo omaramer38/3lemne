@@ -36,6 +36,10 @@ class SystemHealthController extends Controller
 
     public function resumeQuizzes()
     {
+        if (config('app.quiz_mode') === 'paused') {
+            return redirect()->back()->with('error', __('Quiz entry is forced to paused by QUIZ_MODE environment configuration.'));
+        }
+
         $this->monitor->setQuizMode('normal');
 
         return redirect()->back()->with('success', __('Quiz entry has been resumed.'));

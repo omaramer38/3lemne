@@ -295,6 +295,7 @@
                                 data-type="{{ $announcement->type }}"
                                 data-target-type="{{ $announcement->target_type }}"
                                 data-target-plan-id="{{ $announcement->target_plan_id ?? '' }}"
+                                data-users-url="{{ route('admin.announcements.users', $announcement) }}"
                                 data-is-active="{{ $announcement->is_active ? '1' : '0' }}">
                                 <i data-lucide="edit-3" class="w-4 h-4"></i>
                             </button>

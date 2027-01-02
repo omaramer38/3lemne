@@ -227,7 +227,11 @@ class TeacherController extends Controller
             return $teacher;
         });
 
-        $plans = Plan::orderBy('name')->get(['id', 'name']);
+        $plans = Cache::remember(
+            'admin:plans_filter_list',
+            300,
+            fn () => Plan::orderBy('name')->get(['id', 'name'])
+        );
 
         return view('admin.teachers.index', compact('teachers', 'plans', 'overview', 'search', 'planId', 'status'));
     }
@@ -280,35 +284,12 @@ class TeacherController extends Controller
             ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
             ->where('subjects.user_id', $teacher->id)
             ->whereNull('subjects.deleted_at')
-            ->where('materiales.file_type', '!=', 'youtube_video')
+            ->whereNotIn('materiales.file_type', ['youtube_video', 'bunny_video'])
             ->selectRaw('COALESCE(SUM(materiales.file_size_bytes), 0) as known_bytes, SUM(CASE WHEN materiales.file_size_bytes IS NULL THEN 1 ELSE 0 END) as unknown_count')
             ->first();
 
         $storageUsedBytes = (int) ($storageAgg->known_bytes ?? 0);
         $storageUnknownCount = (int) ($storageAgg->unknown_count ?? 0);
-
-        // Lazily backfill legacy materials missing file_size_bytes (bounded batch avoids request stalls).
-        if ($storageUnknownCount > 0) {
-            $legacyMaterials = \App\Models\Material::query()
-                ->select(['materiales.id', 'materiales.file_path', 'materiales.file_size_bytes'])
-                ->join('subjects', 'subjects.id', '=', 'materiales.subject_id')
-                ->where('subjects.user_id', $teacher->id)
-                ->whereNull('subjects.deleted_at')
-                ->where('materiales.file_type', '!=', 'youtube_video')
-                ->whereNull('materiales.file_size_bytes')
-                ->limit(50)
-                ->get();
-
-            $disk = Storage::disk('public');
-            foreach ($legacyMaterials as $material) {
-                if ($material->file_path && $disk->exists($material->file_path)) {
-                    $size = (int) $disk->size($material->file_path);
-                    $material->updateQuietly(['file_size_bytes' => $size]);
-                    $storageUsedBytes += $size;
-                    $storageUnknownCount--;
-                }
-            }
-        }
 
         $now = Carbon::now();
         $monthStart = $now->copy()->startOfMonth()->toDateTimeString();
@@ -387,11 +368,11 @@ class TeacherController extends Controller
             'phone' => ['nullable', 'string', 'max:30', 'unique:users,phone'],
             'address' => ['nullable', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive', 'suspended'])],
-            'plan_id' => ['nullable', 'exists:plans,id'],
+            'plan_id' => ['nullable', 'integer', 'exists:plans,id'],
             'subscription_duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'subscription_amount' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'max_students_override' => ['nullable', 'integer', 'min:0', 'max:100000'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', 'min:8', 'max:255', 'confirmed'],
         ]);
 
         $teacher = DB::transaction(function () use ($validated) {
@@ -449,11 +430,11 @@ class TeacherController extends Controller
             'phone' => ['nullable', 'string', 'max:30', Rule::unique('users', 'phone')->ignore($teacher->id)],
             'address' => ['nullable', 'string', 'max:255'],
             'status' => ['required', Rule::in(['active', 'inactive', 'suspended'])],
-            'plan_id' => ['nullable', 'exists:plans,id'],
+            'plan_id' => ['nullable', 'integer', 'exists:plans,id'],
             'subscription_duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'subscription_amount' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'max_students_override' => ['nullable', 'integer', 'min:0', 'max:100000'],
-            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
+            'password' => ['nullable', 'string', 'min:8', 'max:255', 'confirmed'],
         ]);
 
         if (blank($validated['password'] ?? null)) {
@@ -490,6 +471,14 @@ class TeacherController extends Controller
                             'original_amount' => $amount,
                         ]);
                     } else {
+                        $teacher->subscriptions()
+                            ->where('status', 'paid')
+                            ->where('ended_at', '>', now())
+                            ->update([
+                                'status' => 'expired',
+                                'ended_at' => now(),
+                            ]);
+
                         $teacher->subscriptions()->create([
                             'plan_id' => $teacher->plan_id,
                             'status' => 'paid',
@@ -503,9 +492,18 @@ class TeacherController extends Controller
                         ]);
                     }
                 }
+            } elseif ($previousPlanId !== null) {
+                $teacher->subscriptions()
+                    ->where('status', 'paid')
+                    ->where('ended_at', '>', now())
+                    ->update([
+                        'status' => 'expired',
+                        'ended_at' => now(),
+                    ]);
             }
         });
 
+        Cache::forget("user_subscription:{$teacher->id}");
         $this->forgetDirectoryCaches();
 
         return redirect()->route('admin.teachers.index')
@@ -532,16 +530,38 @@ class TeacherController extends Controller
 
         $publicFilesToDelete = [];
         $localFilesToDelete = [];
+        $bunnyVideoIdsToDelete = [];
+        $teacherId = $teacher->id;
 
-        DB::transaction(function () use ($teacher, &$publicFilesToDelete, &$localFilesToDelete) {
+        $schema = DB::getSchemaBuilder();
+        $hasAssignments = $schema->hasTable('assignments');
+        $hasAssignmentSubmissions = $hasAssignments && $schema->hasTable('assignment_submissions');
+        $hasQuestions = $schema->hasTable('questions');
+        $hasCertificateTemplates = $schema->hasTable('certificate_templates');
+        $hasStudentCertificates = $schema->hasTable('student_certificates');
+
+        DB::transaction(function () use (
+            $teacher,
+            &$publicFilesToDelete,
+            &$localFilesToDelete,
+            &$bunnyVideoIdsToDelete,
+            $hasAssignments,
+            $hasAssignmentSubmissions,
+            $hasQuestions,
+            $hasCertificateTemplates,
+            $hasStudentCertificates
+        ) {
             foreach ($teacher->subjects as $subject) {
-                $materials = $subject->materials()->get(['id', 'file_path']);
+                $materials = $subject->materials()->get(['id', 'file_path', 'file_type', 'external_video_id']);
                 $materialIds = $materials->pluck('id');
                 if ($materialIds->isNotEmpty()) {
                     DB::table('video_views')->whereIn('material_id', $materialIds)->delete();
                 }
 
                 foreach ($materials as $material) {
+                    if ($material->file_type === 'bunny_video' && ! empty($material->external_video_id)) {
+                        $bunnyVideoIdsToDelete[] = (string) $material->external_video_id;
+                    }
                     if (! empty($material->file_path) && ! str_starts_with($material->file_path, 'http')) {
                         $publicFilesToDelete[] = $material->file_path;
                         $localFilesToDelete[] = $material->file_path;
@@ -550,7 +570,7 @@ class TeacherController extends Controller
                 $subject->materials()->delete();
 
                 // Collect assignment attachment & submission file paths before deleting subject
-                if (DB::getSchemaBuilder()->hasTable('assignments')) {
+                if ($hasAssignments) {
                     $assignmentRows = DB::table('assignments')
                         ->where('subject_id', $subject->id)
                         ->get(['id', 'attachment_path']);
@@ -563,7 +583,7 @@ class TeacherController extends Controller
                         }
                     }
 
-                    if (! empty($assignmentIds) && DB::getSchemaBuilder()->hasTable('assignment_submissions')) {
+                    if (! empty($assignmentIds) && $hasAssignmentSubmissions) {
                         $submissionPaths = DB::table('assignment_submissions')
                             ->whereIn('assignment_id', $assignmentIds)
                             ->whereNotNull('file_path')
@@ -574,6 +594,17 @@ class TeacherController extends Controller
                             $publicFilesToDelete[] = $path;
                             $localFilesToDelete[] = $path;
                         }
+                    }
+                }
+
+                if ($hasQuestions) {
+                    $questionImages = DB::table('questions')
+                        ->where('subject_id', $subject->id)
+                        ->whereNotNull('image_path')
+                        ->pluck('image_path')
+                        ->all();
+                    foreach ($questionImages as $imgPath) {
+                        $publicFilesToDelete[] = $imgPath;
                     }
                 }
 
@@ -589,7 +620,13 @@ class TeacherController extends Controller
                     }
                     $quiz->attempts()->delete();
                     $quiz->groups()->detach();
-                    $questionIds = $quiz->questions()->pluck('id');
+                    $quizQuestions = $quiz->questions()->get(['id', 'image_path']);
+                    foreach ($quizQuestions as $qq) {
+                        if (! empty($qq->image_path)) {
+                            $publicFilesToDelete[] = $qq->image_path;
+                        }
+                    }
+                    $questionIds = $quizQuestions->pluck('id');
                     if ($questionIds->isNotEmpty()) {
                         DB::table('quiz_options')->whereIn('quiz_question_id', $questionIds)->delete();
                     }
@@ -602,6 +639,37 @@ class TeacherController extends Controller
                 $subject->groups()->delete();
                 $subject->payments()->delete();
                 $subject->delete();
+            }
+
+            if ($hasCertificateTemplates) {
+                $bgPaths = DB::table('certificate_templates')
+                    ->where('user_id', $teacher->id)
+                    ->whereNotNull('background_path')
+                    ->pluck('background_path')
+                    ->all();
+                foreach ($bgPaths as $bg) {
+                    $localFilesToDelete[] = $bg;
+                }
+            }
+
+            if ($hasStudentCertificates) {
+                $pdfPaths = DB::table('student_certificates')
+                    ->where('user_id', $teacher->id)
+                    ->whereNotNull('pdf_path')
+                    ->pluck('pdf_path')
+                    ->all();
+                foreach ($pdfPaths as $pdf) {
+                    $localFilesToDelete[] = $pdf;
+                }
+            }
+
+            $receiptPaths = DB::table('subscriptions')
+                ->where('user_id', $teacher->id)
+                ->whereNotNull('receipt_path')
+                ->pluck('receipt_path')
+                ->all();
+            foreach ($receiptPaths as $receipt) {
+                $localFilesToDelete[] = $receipt;
             }
 
             // Reassign shared students (including soft-deleted) who are still enrolled with another teacher
@@ -641,6 +709,27 @@ class TeacherController extends Controller
             Storage::disk('local')->delete($localFilesToDelete);
         }
 
+        // Clean up Bunny Stream videos after DB commit (best effort)
+        $bunnyVideoIdsToDelete = array_values(array_unique($bunnyVideoIdsToDelete));
+        if (! empty($bunnyVideoIdsToDelete)) {
+            $bunnyService = app(\App\Services\BunnyStreamService::class);
+            foreach ($bunnyVideoIdsToDelete as $videoId) {
+                try {
+                    $bunnyService->deleteVideo($videoId);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Failed to delete Bunny video during teacher deletion.', [
+                        'teacher_id' => $teacherId,
+                        'video_id' => $videoId,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
+
+        Cache::forget("user_subscription:{$teacherId}");
+        Cache::forget('admin_pending_subscriptions_count');
+        Cache::forget('admin:subscriptions_overview_stats:v2');
+        Cache::forget('admin:students_total_count');
         $this->forgetDirectoryCaches();
 
         return redirect()->route('admin.teachers.index')
