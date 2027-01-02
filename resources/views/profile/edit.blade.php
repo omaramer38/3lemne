@@ -21,12 +21,14 @@
         </div>
     </div>
 
-    <div class="surface-card border-rose-200/80 p-6 sm:p-8 dark:border-rose-500/20">
-        <h2 class="mb-5 text-lg font-bold text-rose-600 dark:text-rose-300">{{ __('Delete Account') }}</h2>
-        <div class="max-w-3xl">
-            @include('profile.partials.delete-user-form')
+    @if (! auth()->user()->isAdmin())
+        <div class="surface-card border-rose-200/80 p-6 sm:p-8 dark:border-rose-500/20">
+            <h2 class="mb-5 text-lg font-bold text-rose-600 dark:text-rose-300">{{ __('Delete Account') }}</h2>
+            <div class="max-w-3xl">
+                @include('profile.partials.delete-user-form')
+            </div>
         </div>
-    </div>
+    @endif
 </div>
 
 @endsection

@@ -185,7 +185,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             Route::prefix('settings')->name('settings.')->group(function () {
                 Route::get('/', [\App\Http\Controllers\Admin\SettingsController::class, 'index'])->name('index');
-                Route::patch('/update', [\App\Http\Controllers\Admin\SettingsController::class, 'update'])->name('update');
+                Route::patch('/update', [\App\Http\Controllers\Admin\SettingsController::class, 'update'])->name('update')->middleware('throttle:20,1');
             });
 
             // Bunny Stream Protected Video Monitor & Quota Controls
@@ -197,7 +197,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             });
         });
 
-    Route::post('/announcements/dismiss', [ProfileController::class, 'dismissAnnouncement'])->name('announcements.dismiss');
+    Route::post('/announcements/dismiss', [ProfileController::class, 'dismissAnnouncement'])
+        ->middleware('throttle:20,1')
+        ->name('announcements.dismiss');
 
     // Profile routes
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

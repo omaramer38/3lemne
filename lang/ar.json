@@ -1269,5 +1269,12 @@
     "Profile": "الملف الشخصي",
     "Settings": "الإعدادات",
     "Please select a teacher from the list, or clear the search field to target all teachers.": "يرجى اختيار المدرس من القائمة، أو مسح خانة البحث لإتاحة الفيديو لجميع المدرسين.",
-    "Failed to load teachers. Please try again.": "تعذر تحميل قائمة المدرسين. يرجى المحاولة مرة أخرى."
+    "Failed to load teachers. Please try again.": "تعذر تحميل قائمة المدرسين. يرجى المحاولة مرة أخرى.",
+    "Administrator accounts cannot be deleted.": "لا يمكن حذف حساب مدير النظام.",
+    "Changing your email requires re-verifying it before continuing to use the dashboard.": "تغيير البريد الإلكتروني يتطلب إعادة تفعيله قبل متابعة استخدام لوحة التحكم.",
+    "Profile updated. Please verify your new email address using the link sent to your inbox.": "تم تحديث البيانات. يرجى تأكيد بريدك الإلكتروني الجديد عبر الرابط المرسل إلى بريدك.",
+    "Password updated successfully": "تم تحديث كلمة المرور بنجاح",
+    "Please review the highlighted fields before saving.": "يرجى مراجعة الحقول الموضحة قبل الحفظ.",
+    "Settings updated successfully.": "تم تحديث الإعدادات بنجاح.",
+    "No valid settings were provided.": "لم يتم إرسال إعدادات صالحة."
 }
